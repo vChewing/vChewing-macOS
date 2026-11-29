@@ -660,7 +660,7 @@
 "i18n:UserDef.kUpperCaseLetterKeyBehavior.option.4" = "直接遞交大寫字母，除非組字區不為空";
 "i18n:UserDef.kUpperCaseLetterKeyBehavior.shortTitle" = "Shift+字母鍵:";
 "i18n:UserDef.kUseDynamicCandidateWindowOrigin.shortTitle" = "根據當前位置的字詞長度，自動調整選字窗的位置";
-"i18n:UserDef.kUseExternalFactoryDict.description" = "這將會優先使用由 vChewing-VanguardLexicon 的 make install 部署的原廠辭典檔案。";
+"i18n:UserDef.kUseExternalFactoryDict.description" = "這將會優先使用由 vChewing-VanguardLexicon 的 make install 部署的原廠辭典檔案。\n其他輸入法辭典提供者所建置的 TextMap 亦在該路徑手動部署： `~/Library/Containers/org.atelierInmu.inputmethod.vChewing/Data/Library/Application Support/vChewingFactoryData/VanguardFactoryDict4Typing.txtMap`。\n另：如果是您自己編譯了輸入法自己用、且有關掉 App Sandbox 的話，該目錄為 `~/Library/Application Support/vChewingFactoryData/VanguardFactoryDict4Typing.txtMap`。";
 "i18n:UserDef.kUseExternalFactoryDict.shortTitle" = "盡量使用外置原廠辭典檔案";
 "i18n:UserDef.kUseFixedCandidateOrderOnSelection.description" = "這將阻止漸退記憶模組影響候選字詞的陳列順序。";
 "i18n:UserDef.kUseFixedCandidateOrderOnSelection.shortTitle" = "以固定順序來陳列選字窗內的候選字";

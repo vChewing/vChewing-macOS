@@ -565,19 +565,19 @@
       "key" : "kUseExternalFactoryDict",
       "labels" : {
         "en" : {
-          "description" : "This will use the SQLite database deployed by the “make install” command from vChewing-VanguardLexicon if possible.",
+          "description" : "This will use the SQLite database deployed by the “make install” command from vChewing-VanguardLexicon if possible.\nTextMaps built by other input-method lexicon providers are also deployed manually at this path: `~\/Library\/Containers\/org.atelierInmu.inputmethod.vChewing\/Data\/Library\/Application Support\/vChewingFactoryData\/VanguardFactoryDict4Typing.txtMap`.\nAlso: if you compiled the input method for your own use and have disabled App Sandbox, that directory is `~\/Library\/Application Support\/vChewingFactoryData\/VanguardFactoryDict4Typing.txtMap`.",
           "shortTitle" : "Read external factory dictionary files if possible"
         },
         "ja" : {
-          "description" : "これで vChewing-VanguardLexicon の make install にて設置した公式辞書ファイルを優先的に用いる。",
+          "description" : "これで vChewing-VanguardLexicon の make install にて設置した公式辞書ファイルを優先的に用いる。\n他の入力メソッドの辞書提供者がビルドした TextMap も、このパスに手動で配置されている： `~\/Library\/Containers\/org.atelierInmu.inputmethod.vChewing\/Data\/Library\/Application Support\/vChewingFactoryData\/VanguardFactoryDict4Typing.txtMap`。\nなお、入力メソッドを自分用にビルドし、App Sandbox を無効にしている場合、そのディレクトリは `~\/Library\/Application Support\/vChewingFactoryData\/VanguardFactoryDict4Typing.txtMap` となる。",
           "shortTitle" : "なるべく（内蔵辞書より）外部の公式辞書ファイルを利用"
         },
         "zh-Hans" : {
-          "description" : "这将会优先使用由 vChewing-VanguardLexicon 的 make install 部署的原厂辞典档案。",
+          "description" : "这将会优先使用由 vChewing-VanguardLexicon 的 make install 部署的原厂辞典档案。\n其他输入法辞典提供者所建置的 TextMap 亦在该路径手动部署： `~\/Library\/Containers\/org.atelierInmu.inputmethod.vChewing\/Data\/Library\/Application Support\/vChewingFactoryData\/VanguardFactoryDict4Typing.txtMap`。\n另：如果是您自己编译了输入法自己用、且有关掉 App Sandbox 的话，该目录为 `~\/Library\/Application Support\/vChewingFactoryData\/VanguardFactoryDict4Typing.txtMap`。",
           "shortTitle" : "尽量使用外置原厂辞典档案"
         },
         "zh-Hant" : {
-          "description" : "這將會優先使用由 vChewing-VanguardLexicon 的 make install 部署的原廠辭典檔案。",
+          "description" : "這將會優先使用由 vChewing-VanguardLexicon 的 make install 部署的原廠辭典檔案。\n其他輸入法辭典提供者所建置的 TextMap 亦在該路徑手動部署： `~\/Library\/Containers\/org.atelierInmu.inputmethod.vChewing\/Data\/Library\/Application Support\/vChewingFactoryData\/VanguardFactoryDict4Typing.txtMap`。\n另：如果是您自己編譯了輸入法自己用、且有關掉 App Sandbox 的話，該目錄為 `~\/Library\/Application Support\/vChewingFactoryData\/VanguardFactoryDict4Typing.txtMap`。",
           "shortTitle" : "盡量使用外置原廠辭典檔案"
         }
       },
@@ -1883,16 +1883,16 @@
       "key" : "kCNS11643Enabled",
       "labels" : {
         "en" : {
-          "shortTitle" : "Enable CNS+GBEX Mode Support (2026-10-05)"
+          "shortTitle" : "Enable CNS+GBEX Mode Support (2026-11-16)"
         },
         "ja" : {
-          "shortTitle" : "CNS+GBEXモード支援を有効にする (2026-10-05)"
+          "shortTitle" : "CNS+GBEXモード支援を有効にする (2026-11-16)"
         },
         "zh-Hans" : {
-          "shortTitle" : "启用 CNS+GBEX 模式支援 (2026-10-05)"
+          "shortTitle" : "启用 CNS+GBEX 模式支援 (2026-11-16)"
         },
         "zh-Hant" : {
-          "shortTitle" : "啟用 CNS+GBEX 模式支援 (2026-10-05)"
+          "shortTitle" : "啟用 CNS+GBEX 模式支援 (2026-11-16)"
         }
       },
       "metadataPending" : false,

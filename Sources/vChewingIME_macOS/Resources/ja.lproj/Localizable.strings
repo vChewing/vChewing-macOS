@@ -660,7 +660,7 @@
 "i18n:UserDef.kUpperCaseLetterKeyBehavior.option.4" = "入力緩衝列がからっぽの時、ローマ字（大文字）を直接出力";
 "i18n:UserDef.kUpperCaseLetterKeyBehavior.shortTitle" = "Shift+文字キー:";
 "i18n:UserDef.kUseDynamicCandidateWindowOrigin.shortTitle" = "カーソル所在位置の単語の長さによって候補陳列ウィンドウの位置を調整";
-"i18n:UserDef.kUseExternalFactoryDict.description" = "これで vChewing-VanguardLexicon の make install にて設置した公式辞書ファイルを優先的に用いる。";
+"i18n:UserDef.kUseExternalFactoryDict.description" = "これで vChewing-VanguardLexicon の make install にて設置した公式辞書ファイルを優先的に用いる。\n他の入力メソッドの辞書提供者がビルドした TextMap も、このパスに手動で配置されている： `~/Library/Containers/org.atelierInmu.inputmethod.vChewing/Data/Library/Application Support/vChewingFactoryData/VanguardFactoryDict4Typing.txtMap`。\nなお、入力メソッドを自分用にビルドし、App Sandbox を無効にしている場合、そのディレクトリは `~/Library/Application Support/vChewingFactoryData/VanguardFactoryDict4Typing.txtMap` となる。";
 "i18n:UserDef.kUseExternalFactoryDict.shortTitle" = "なるべく（内蔵辞書より）外部の公式辞書ファイルを利用";
 "i18n:UserDef.kUseFixedCandidateOrderOnSelection.description" = "これで臨時記憶モジュールは候補陳列の順番に影響を与えなくなる。";
 "i18n:UserDef.kUseFixedCandidateOrderOnSelection.shortTitle" = "候補文字を固定順番で陳列する";
