@@ -41,7 +41,8 @@ extension InputHandlerProtocol {
   ///   暫態結果；閘門不符或試算失敗時回傳 nil。
   var furiousFrontContext: (
     bucket: [String], preview: String, crossingPair: CandidateInState?,
-    assembledMainValues: [String], tailReading: String?
+    assembledMainValues: [String], tailReading: String?,
+    assembledSentence: [Homa.GramInPath], copilotLength: Int
   )? {
     // 閘門即「狂打之讀音素材確實存在」（純狂打之注拼槽，或中英混合輸入回退之緩衝區）。
     guard isFuriousCopilotEligible else { return nil }
@@ -139,7 +140,10 @@ extension InputHandlerProtocol {
         crossingPair = (keyArray: lastGram.keyArray, value: lastGram.value)
       }
     }
-    return (bucket, tailText, crossingPair, mainValues, tailReading)
+    return (
+      bucket, tailText, crossingPair, mainValues, tailReading,
+      copilot.assembledSentence, copilot.length
+    )
   }
 
   /// 狂拼模式的前方候選清單：置頂為 copilot 預覽猜測值，其餘取自語言模組對讀音桶的查詢。
@@ -270,7 +274,8 @@ extension InputHandlerProtocol {
   private func buildFuriousFrontCandidates(
     from furiousContext: (
       bucket: [String], preview: String, crossingPair: CandidateInState?,
-      assembledMainValues: [String], tailReading: String?
+      assembledMainValues: [String], tailReading: String?,
+      assembledSentence: [Homa.GramInPath], copilotLength: Int
     )
   )
     -> [CandidateInState] {
@@ -293,14 +298,14 @@ extension InputHandlerProtocol {
     // 依分數降冪、按 value 去重置頂。
     // 「以固定順序來陳列選字窗內的候選字」啟用時亦不置頂（POM 不影響候選陳列順序）。
     if prefs.fetchSuggestionsFromPerceptionOverrideModel, !prefs.useFixedCandidateOrderOnSelection {
-      let copilot = assembler.copy
-      copilot.gramQuerier = { [weak self] keyArray in
-        self?.copilotFrontGrams(for: keyArray) ?? []
-      }
-      if (try? copilot.insertKeys([.multipleKeys(bucket)])) != nil {
+      // 組句預覽的 copilot 與此處所需的 copilot 是同一份（同一讀音桶、同一組字器現況），
+      // 故直接沿用其組句結果，不再另開一個副本重跑一次推導。
+      let copilotSentence = furiousContext.assembledSentence
+      let copilotLength = furiousContext.copilotLength
+      if !copilotSentence.isEmpty {
         let suggestion = currentLM.fetchPOMSuggestion(
-          assembledResult: copilot.assembledSentence,
-          cursor: copilot.length - 1,
+          assembledResult: copilotSentence,
+          cursor: copilotLength - 1,
           timestamp: Date().timeIntervalSince1970,
           matchMode: .toneInsensitivePrefix
         )
@@ -611,7 +616,8 @@ extension InputHandlerProtocol {
     let noReading = sansReading || [.codePoint, .romanNumerals].contains(currentTypingMethod)
     let furiousContext: (
       bucket: [String], preview: String, crossingPair: CandidateInState?,
-      assembledMainValues: [String], tailReading: String?
+      assembledMainValues: [String], tailReading: String?,
+      assembledSentence: [Homa.GramInPath], copilotLength: Int
     )? = noReading ? nil : furiousFrontContext
     let furiousPreview: String? = furiousContext?.preview
     /// 「更新內文組字區 (Update the composing buffer)」是指要求客體軟體將組字緩衝區的內容

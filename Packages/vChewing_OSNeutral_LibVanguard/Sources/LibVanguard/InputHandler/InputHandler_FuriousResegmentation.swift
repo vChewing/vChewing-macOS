@@ -703,8 +703,10 @@ extension InputHandlerProtocol {
       preview: String,
       crossingPair: CandidateInState?,
       assembledMainValues: [String],
-      tailReading: String?
-    ) = fetchedContext ?? ([], "", nil, [], nil)
+      tailReading: String?,
+      assembledSentence: [Homa.GramInPath],
+      copilotLength: Int
+    ) = fetchedContext ?? ([], "", nil, [], nil, [], 0)
     let scratch = assembler.copy
     let outcome = applyFuriousFrontCandidate(
       candidate, to: scratch, bucket: furiousContext.bucket,

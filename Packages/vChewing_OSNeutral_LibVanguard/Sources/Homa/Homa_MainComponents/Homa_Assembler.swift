@@ -28,6 +28,7 @@ extension Homa {
       self.perceptor = perceptor
       self.gramQueryCache = [:]
       self.gramQueryCacheOrder = []
+      self.pathFinderPlanCache = [:]
     }
 
     /// 複製指定的組字引擎處理器。
@@ -40,6 +41,7 @@ extension Homa {
       self.perceptor = target.perceptor
       self.gramQueryCache = target.gramQueryCache
       self.gramQueryCacheOrder = target.gramQueryCacheOrder
+      self.pathFinderPlanCache = target.pathFinderPlanCache
       self.mostRecentPathScore = target.mostRecentPathScore
     }
 
@@ -373,6 +375,7 @@ extension Homa {
       if refreshingExisting {
         gramQueryCache.removeAll(keepingCapacity: true)
         gramQueryCacheOrder.removeAll(keepingCapacity: true)
+        pathFinderPlanCache.removeAll(keepingCapacity: true)
       }
       var maxSegLength = maxSegLength
       let rangeOfPositions: Range<Int>
@@ -456,6 +459,14 @@ extension Homa {
     public func restoreFromNodeOverrideStatusMirror(_ mirror: [FIUUID: Homa.NodeOverrideStatus]) {
       config.restoreFromNodeOverrideStatusMirror(mirror)
     }
+
+    // MARK: Internal
+
+    /// 依節點元圖陣列之首筆識別碼快取的組句候選索引。
+    ///
+    /// 識別碼於節點每次重新收治時都會更新，故舊條目自然失效、不會誤用；組字器副本
+    /// （copilot）以值拷貝繼承本快取，未經重新收治的節點因此不必重編索引。
+    internal var pathFinderPlanCache: [FIUUID: Homa.PathFinder.CachedPlan] = [:]
 
     // MARK: Private
 

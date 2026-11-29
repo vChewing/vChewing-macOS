@@ -309,6 +309,15 @@ extension Homa.Node {
     currentGramIndex = index
   }
 
+  /// 以元圖在陣列內的位置直接採用之。
+  ///
+  /// 組句器推導時本來就握有該位置（候選索引只存位置），無須再以 `firstIndex(of:)`
+  /// 逐筆比對整個元圖陣列——那在帶前文元圖數以百計的節點上是純浪費。
+  internal mutating func adopt(gramIndex: Int) {
+    guard grams.indices.contains(gramIndex) else { return }
+    currentGramIndex = gramIndex
+  }
+
   /// 重設該節點的覆寫狀態、及其內部的元圖索引位置指向。
   internal mutating func reset() {
     currentGramIndex = 0

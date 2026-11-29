@@ -12,7 +12,11 @@ extension Homa.Assembler {
   @discardableResult
   public func assemble() -> [Homa.GramInPath] {
     var finalScore = Double(Int32.min)
-    let result = Homa.PathFinder.run(config: &config, finalScore: &finalScore)
+    let result = Homa.PathFinder.run(
+      config: &config,
+      cache: &pathFinderPlanCache,
+      finalScore: &finalScore
+    )
     mostRecentPathScore = finalScore
     assembledSentence = result
     return assembledSentence
@@ -36,25 +40,130 @@ extension Homa {
   /// 「要」，「再這樣」的加成要等到「這樣」被加入時才知道，於是「在」那條路早已被砍，
   /// 正向文脈的 n-gram 永遠沒有機會生效。把「前文」納入狀態之後，「在」與「再」兩條
   /// 假設都會活到「這樣」被評分的那一刻，再一起比較。
+  ///
+  /// ## 為何要「先編索引、再推導」
+  ///
+  /// 每個節點底下可能掛著為數可觀的帶前文元圖（同一讀音之下，每個前驗詞各一條）。
+  /// 若每一筆 DP 狀態都把整個節點的元圖陣列掃一遍、逐條比對字串，成本即
+  /// 「狀態數 × 節點元圖數」；且字串雜湊在推導期間會反覆發生。故：
+  ///
+  /// 1. 推導期間的狀態鍵只碰 `ContextToken`（字串＋預先算好的 UTF-8 FNV-1a 雜湊），
+  ///    不觸發標準字串雜湊的正規化檢查——那是本路徑上最貴的單一操作。
+  /// 2. 每個節點只編一次候選索引（`NodePlan`）：帶前文元圖分四類桶（雙元圖、三元圖、
+  ///    兩類缺口列）、單元圖只記索引。任一狀態只要幾次查表即可取出**同一批、同次序**的
+  ///    候選。
+  /// 3. 候選索引與「哪些詞值會被當成前文」都只取決於節點的元圖內容，故按元圖陣列之
+  ///    首筆識別碼（每次重新收治都會換新）放進組字器的 `pathFinderPlanCache`。組字器
+  ///    副本（copilot）繼承同一個索引，故同一批節點在副本之間不重編；只有新收治的
+  ///    節點（連同其新識別碼）需要補編。
   enum PathFinder {
-    // MARK: Internal
-
     /// 一筆 DP 狀態：到達 `position` 時，前兩詞分別是 `previous` 與 `anterior`。
     struct State {
       let position: Int
-      let previous: String?
-      let anterior: String?
+      let previous: ContextToken?
+      let anterior: ContextToken?
       let score: Double
       let parentID: Int
       let gram: Homa.Gram?
+      let gramOrder: Int32
       let isExplicit: Bool
       let segLength: Int
     }
 
-    /// DP 狀態鍵當中的前文部分。
+    /// DP 狀態鍵當中的前文部分；`nil` 代表「無」。
     struct Ctxt: Hashable {
-      let previous: String?
-      let anterior: String?
+      let previous: ContextToken?
+      let anterior: ContextToken?
+    }
+
+    /// 文脈詞值。自家雜湊只讀 UTF-8 bytes，不觸發字串正規化檢查。
+    struct ContextToken: Hashable {
+      // MARK: Lifecycle
+
+      init(_ raw: String) {
+        self.raw = raw
+        var hash: UInt64 = 0xCBF2_9CE4_8422_2325
+        for byte in raw.utf8 {
+          hash ^= UInt64(byte)
+          hash = hash &* 0x0000_0100_0000_01B3
+        }
+        self.precomputedHash = hash
+      }
+
+      // MARK: Internal
+
+      let raw: String
+      let precomputedHash: UInt64
+
+      static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.precomputedHash == rhs.precomputedHash && lhs.raw == rhs.raw
+      }
+
+      func hash(into hasher: inout Hasher) {
+        hasher.combine(precomputedHash)
+      }
+    }
+
+    /// 一筆候選：節點元圖陣列內的位置與其計分。
+    struct ContextEntry {
+      let order: Int32
+      let score: Double
+    }
+
+    /// 一筆單元圖之暫存資料：供按文脈表取捨。
+    struct UnigramRef {
+      let order: Int32
+      let current: String
+      let probability: Double
+    }
+
+    /// 節點層級的候選索引。只取決於節點的元圖內容，故可跨組字器副本重用。
+    ///
+    /// 以參考型別存放：快取內的同一份索引會先後交給多個組字器副本使用，
+    /// 若用值型別，每次取用都得逐欄複製（三份字典、兩份陣列、一份集合）。
+    final class NodePlan {
+      // MARK: Lifecycle
+
+      init(
+        fallbackOrder: Int32?,
+        unigramBaseline: Double?,
+        unigramRefs: [UnigramRef],
+        hasUnigram: Bool
+      ) {
+        self.fallbackOrder = fallbackOrder
+        self.unigramBaseline = unigramBaseline
+        self.unigramRefs = unigramRefs
+        self.hasUnigram = hasUnigram
+      }
+
+      // MARK: Internal
+
+      /// 節點連一條單元圖都沒有時，各狀態共用的退路（元圖陣列之首條）。
+      let fallbackOrder: Int32?
+      /// 陣列順序上的第一條單元圖之機率；nil 即「本節點無單元圖」。
+      let unigramBaseline: Double?
+      var unigramRefs: [UnigramRef]
+      let hasUnigram: Bool
+      /// 雙元圖（anterior 為空）：只管 previous。anterior 為空者對任何 anterior 都成立，
+      /// 故不可與三元圖同桶——否則前前驗詞在場時雙元圖會整批失配。
+      var bigrams: [ContextToken: [ContextEntry]] = [:]
+      /// 三元圖：previous 與 anterior 皆指定。
+      var trigrams: [Ctxt: [ContextEntry]] = [:]
+      /// 缺口列且 anterior 為空：previous 與 anterior 皆不拘。
+      var wildcardAny: [ContextEntry] = []
+      /// 缺口列且 anterior 指定：previous 不拘、anterior 須相符。
+      var wildcardByAnterior: [ContextToken: [ContextEntry]] = [:]
+      /// 本節點所有被當作前驗詞／前前驗詞使用過的詞值。
+      var contextTokens: Set<ContextToken> = []
+    }
+
+    /// 快取條目：索引本體＋其對應的元圖筆數。
+    ///
+    /// 元圖陣列只會整批換新（`syncingGrams` 逐筆重發識別碼），故首筆識別碼即足以辨識
+    /// 內容；筆數是額外的絆線，用來擋住「首筆未換、長度卻變了」一類未來的改動。
+    struct CachedPlan {
+      let gramCount: Int
+      let plan: NodePlan
     }
 
     /// 組句工具，會以 DAG 動態規劃演算法更新當前組字器的 assembledSentence。
@@ -63,10 +172,16 @@ extension Homa {
     /// - Parameters:
     ///   - config: 組字器組態。此函式只會在回溯出勝出路徑之後，把路徑上各節點的
     ///     當前元圖同步成該路徑的選擇；推導期間不動任何節點狀態。
+    ///   - cache: 節點候選索引之快取（以節點元圖陣列之首筆識別碼為鍵）。
     ///   - finalScore: 寫出本次 DP 的整句最佳路徑總分（不可達時為 `Double(Int32.min)`）。
     /// - Returns: 組句結果（已選字詞陣列）。
     @discardableResult
-    static func run(config: inout Homa.Config, finalScore: inout Double) -> [Homa.GramInPath] {
+    static func run(
+      config: inout Homa.Config,
+      cache: inout [FIUUID: CachedPlan],
+      finalScore: inout Double
+    )
+      -> [Homa.GramInPath] {
       var newAssembledSentence = [Homa.GramInPath]()
       guard !config.segments.isEmpty else {
         finalScore = Double(Int32.min)
@@ -75,15 +190,54 @@ extension Homa {
 
       let keyCount = config.keys.count
 
-      // 只有出現在某條 gram 的前驗／前前驗欄位當中的詞值，才可能影響之後的估值。
-      // 其餘詞值即使被記進狀態，也永遠命不中任何 n-gram，對未來等價於「沒有前文」，
-      // 故一律收斂成 nil。這讓「沒有 n-gram 資料」的普通句子永遠只有一個狀態
-      // （與 P324 之前的 1D DP 完全等價、不多花任何成本），真的有 n-gram 資料時
-      // 才會分裂成多條假設。
-      let relevantValues = Self.contextValues(in: config.segments)
-      func canonicalized(_ value: String?) -> String? {
-        guard let value, !value.isEmpty, relevantValues.contains(value) else { return nil }
-        return value
+      // 先替每個節點取得（或補編）候選索引，同時收集「會被當作前文引用」的詞值。
+      // 只有這些詞值才可能影響之後的估值；其餘詞值即使被記進狀態，也永遠命不中任何
+      // n-gram，對未來等價於「沒有前文」。這讓「沒有 n-gram 資料」的普通句子永遠
+      // 只有一個狀態（與 P324 之前的 1D DP 完全等價），真的有 n-gram 資料時才會分裂。
+      var relevantTokens = Set<ContextToken>()
+      var plans = [[Int: NodePlan]](repeating: [:], count: keyCount + 1)
+      var unigramPlans = [[Int: [ContextEntry]]](repeating: [:], count: keyCount + 1)
+      for (position, segment) in config.segments.enumerated() where position <= keyCount {
+        for (segLength, node) in segment {
+          guard let firstGram = node.grams.first else { continue }
+          let plan: NodePlan
+          if let cached = cache[firstGram.id], cached.gramCount == node.grams.count {
+            plan = cached.plan
+          } else {
+            let built = buildPlan(for: node)
+            cache[firstGram.id] = CachedPlan(gramCount: node.grams.count, plan: built)
+            plan = built
+          }
+          plans[position][segLength] = plan
+          if !plan.contextTokens.isEmpty { relevantTokens.formUnion(plan.contextTokens) }
+        }
+      }
+      // 節點來來去去；快取不參與語義，超過上限即整批丟棄（下次推導再補編）。
+      if cache.count > 1_024 { cache.removeAll(keepingCapacity: true) }
+
+      // 第二遍只走單元圖：文脈表至此已齊，故可以按「該詞值是否會被之後的 n-gram 引用」
+      // 取捨。單元圖為數不多，這一步與節點元圖總量脫鉤。
+      for position in plans.indices {
+        for segLength in plans[position].keys {
+          guard let plan = plans[position][segLength], plan.hasUnigram else { continue }
+          var bestRelevant = [String: (order: Int32, current: String, score: Double)]()
+          var bestIrrelevant: (order: Int32, current: String, score: Double)?
+          for ref in plan.unigramRefs {
+            if relevantTokens.contains(ContextToken(ref.current)) {
+              if let existing = bestRelevant[ref.current], existing.score >= ref.probability { continue }
+              bestRelevant[ref.current] = (ref.order, ref.current, ref.probability)
+            } else if ref.probability > (bestIrrelevant?.score ?? -.infinity) {
+              bestIrrelevant = (ref.order, ref.current, ref.probability)
+            }
+          }
+          var unigrams = bestRelevant.values
+            .sorted { $0.current < $1.current }
+            .map { ContextEntry(order: $0.order, score: $0.score) }
+          if let bestIrrelevant {
+            unigrams.append(ContextEntry(order: bestIrrelevant.order, score: bestIrrelevant.score))
+          }
+          unigramPlans[position][segLength] = unigrams
+        }
       }
 
       var states = [State]()
@@ -98,12 +252,63 @@ extension Homa {
           score: 0,
           parentID: -1,
           gram: nil,
+          gramOrder: 0,
           isExplicit: false,
           segLength: 0
         )
       )
       layers[0].append(0)
       layerLookup[0][Ctxt(previous: nil, anterior: nil)] = 0
+
+      /// 把一筆候選接到 `parentID` 之後；同一 (位置, 前文) 只留分數最高者、同分首見者勝。
+      func expand(
+        order: Int32,
+        score: Double,
+        parentID: Int,
+        segLength: Int,
+        nextStart: Int,
+        isExplicit: Bool,
+        node: Homa.Node
+      ) {
+        let parent = states[parentID]
+        let gram = node.grams[Int(order)]
+        let candidateScore = parent.score + score
+        let currentToken = ContextToken(gram.current)
+        let ctxt = Ctxt(
+          previous: relevantTokens.contains(currentToken) ? currentToken : nil,
+          anterior: parent.previous
+        )
+        if let existingID = layerLookup[nextStart][ctxt] {
+          guard candidateScore > states[existingID].score else { return }
+          states[existingID] = State(
+            position: nextStart - segLength,
+            previous: ctxt.previous,
+            anterior: ctxt.anterior,
+            score: candidateScore,
+            parentID: parentID,
+            gram: gram,
+            gramOrder: order,
+            isExplicit: isExplicit,
+            segLength: segLength
+          )
+        } else {
+          layerLookup[nextStart][ctxt] = states.count
+          layers[nextStart].append(states.count)
+          states.append(
+            State(
+              position: nextStart - segLength,
+              previous: ctxt.previous,
+              anterior: ctxt.anterior,
+              score: candidateScore,
+              parentID: parentID,
+              gram: gram,
+              gramOrder: order,
+              isExplicit: isExplicit,
+              segLength: segLength
+            )
+          )
+        }
+      }
 
       for currentStart in 0 ..< keyCount {
         guard !layers[currentStart].isEmpty else { continue }
@@ -115,39 +320,85 @@ extension Homa {
           let state = states[stateID]
           for segLength in lengths {
             let nextStart = currentStart + segLength
-            guard segLength > 0, nextStart <= keyCount, let node = segment[segLength] else { continue }
-            for candidate in Self.candidates(
-              of: node,
-              previous: state.previous,
-              anterior: state.anterior,
-              relevantValues: relevantValues
-            ) {
-              let candidateScore = state.score + candidate.score
-              // 新狀態的前文＝「剛選中的詞」與「原狀態的前驗詞」；兩者都得過同一道
-              // 正規化，否則狀態鍵會被無關詞值撐爆。
-              let ctxt = Ctxt(
-                previous: canonicalized(candidate.gram.current),
-                anterior: canonicalized(state.previous)
-              )
-              let next = State(
-                position: currentStart,
-                previous: ctxt.previous,
-                anterior: ctxt.anterior,
-                score: candidateScore,
+            guard segLength > 0, nextStart <= keyCount,
+                  let plan = plans[currentStart][segLength],
+                  let node = segment[segLength]
+            else { continue }
+            let isExplicit = node.isExplicitlyOverridden
+            // `currentGramIndex` 於正常路徑恆在界內；此處仍先驗一次，免得任何未來的
+            // 狀態改動把它弄成越界索引（`grams[order]` 會直接崩潰）。
+            let currentOrder: Int32? = node.grams.indices.contains(node.currentGramIndex)
+              ? Int32(node.currentGramIndex) : nil
+            switch node.currentOverrideType {
+            case .withSpecified:
+              // 舊制：取不到 `currentGram` 即無候選。
+              guard let order = currentOrder else { continue }
+              expand(
+                order: order,
+                score: node.overridingScore,
                 parentID: stateID,
-                gram: candidate.gram,
-                isExplicit: node.isExplicitlyOverridden,
-                segLength: segLength
+                segLength: segLength,
+                nextStart: nextStart,
+                isExplicit: isExplicit,
+                node: node
               )
-              if let existingID = layerLookup[nextStart][ctxt] {
-                // 同一狀態只保留分數最高者；同分時首見者勝，與既有行為一致。
-                guard candidateScore > states[existingID].score else { continue }
-                states[existingID] = next
-              } else {
-                layerLookup[nextStart][ctxt] = states.count
-                layers[nextStart].append(states.count)
-                states.append(next)
+              continue
+            case .withTopGramScore:
+              // 舊制：取不到 `currentGram` 時退回元圖陣列之首條，分數取單元圖基線。
+              let order = currentOrder ?? 0
+              let fallback = plan.unigramBaseline ?? node.grams[Int(order)].probability
+              expand(
+                order: order,
+                score: fallback,
+                parentID: stateID,
+                segLength: segLength,
+                nextStart: nextStart,
+                isExplicit: isExplicit,
+                node: node
+              )
+              continue
+            case nil:
+              break
+            }
+            let matched = Self.contextualCandidates(
+              of: plan,
+              ctxt: Ctxt(previous: state.previous, anterior: state.anterior)
+            )
+            if matched.isEmpty, !plan.hasUnigram {
+              if let fallbackOrder = plan.fallbackOrder {
+                expand(
+                  order: fallbackOrder,
+                  score: node.grams[Int(fallbackOrder)].probability,
+                  parentID: stateID,
+                  segLength: segLength,
+                  nextStart: nextStart,
+                  isExplicit: isExplicit,
+                  node: node
+                )
               }
+              continue
+            }
+            for entry in matched {
+              expand(
+                order: entry.order,
+                score: entry.score,
+                parentID: stateID,
+                segLength: segLength,
+                nextStart: nextStart,
+                isExplicit: isExplicit,
+                node: node
+              )
+            }
+            for entry in unigramPlans[currentStart][segLength] ?? [] {
+              expand(
+                order: entry.order,
+                score: entry.score,
+                parentID: stateID,
+                segLength: segLength,
+                nextStart: nextStart,
+                isExplicit: isExplicit,
+                node: node
+              )
             }
           }
         }
@@ -170,7 +421,7 @@ extension Homa {
           resultReversed.append(.init(gram: gram, isExplicit: state.isExplicit))
           // 只在已經確定的勝出路徑上寫回節點狀態。推導期間不去動節點，
           // 否則同一節點會被「最後一次估值」污染，多假設之間的比較就不再可信。
-          config.segments[state.position][state.segLength]?.adopt(gram: gram)
+          config.segments[state.position][state.segLength]?.adopt(gramIndex: Int(state.gramOrder))
         }
         cursor = state.parentID
       }
@@ -182,28 +433,7 @@ extension Homa {
       return newAssembledSentence
     }
 
-    /// 收集節點格裡所有被當作前驗詞／前前驗詞使用過的詞值。
-    static func contextValues(in segments: [Homa.Segment]) -> Set<String> {
-      var result = Set<String>()
-      for segment in segments {
-        for node in segment.values {
-          for gram in node.grams {
-            if let previous = gram.previous, !previous.isEmpty, !gram.hasWildcardPrevious {
-              result.insert(previous)
-            }
-            if let anterior = gram.anterior, !anterior.isEmpty { result.insert(anterior) }
-          }
-        }
-      }
-      return result
-    }
-
-    /// 枚舉一個節點在此前文下「所有值得繼續走下去的候選元圖」。
-    ///
-    /// 只把「前文」塞進 DP 狀態還不夠：同一個節點（同一組讀音）底下掛著多個同音詞時，
-    /// 若還是讓節點自己「挑一個最好的元圖」，那麼「在」與「再」在節點內部就已經分出
-    /// 勝負了，正向文脈的加成永遠沒有機會表態。故這裡把「節點挑一個」改成
-    /// 「節點列出候選」，由 DP 帶著每條假設往前走。
+    /// 替節點編一份候選索引。只掃一遍元圖陣列。
     ///
     /// 候選的取捨（皆為精確規則，不是 beam）：
     /// - 每個「會被之後的 n-gram 引用到的詞值」各留一條假設（同詞值取機率最高的那條）。
@@ -214,65 +444,107 @@ extension Homa {
     ///   雙元圖的增益算一次（與舊行為相同）、三元圖算兩次。
     /// - 整個節點連一條單元圖都沒有時，退回排序後的第一條元圖，與
     ///   `Homa.Node.evaluate` 的無前文分支一致。
-    static func candidates(
-      of node: Homa.Node,
-      previous: String?,
-      anterior: String?,
-      relevantValues: Set<String>
-    )
-      -> [(gram: Homa.Gram, score: Double)] {
-      guard !node.grams.isEmpty else { return [] }
-      switch node.currentOverrideType {
-      case .withSpecified:
-        guard let gram = node.currentGram else { return [] }
-        return [(gram, node.overridingScore)]
-      case .withTopGramScore:
-        let gram = node.currentGram ?? node.grams[0]
-        return [(gram, Self.unigramBaseline(of: node) ?? gram.probability)]
-      case nil:
-        break
+    static func buildPlan(for node: Homa.Node) -> NodePlan {
+      guard !node.grams.isEmpty else {
+        return NodePlan(
+          fallbackOrder: nil,
+          unigramBaseline: nil,
+          unigramRefs: [],
+          hasUnigram: false
+        )
       }
-
-      let baseline = Self.unigramBaseline(of: node) ?? -.infinity
-      var result = [(gram: Homa.Gram, score: Double)]()
-      var bestIrrelevantUnigram: (gram: Homa.Gram, score: Double)?
-      var bestRelevantUnigrams = [String: (gram: Homa.Gram, score: Double)]()
+      let baseline = node.grams.first(where: \.isUnigram)?.probability
+      let baselineScore = baseline ?? -.infinity
+      var unigramRefs = [UnigramRef]()
       var hasUnigram = false
-      for gram in node.grams {
+      var bigrams = [ContextToken: [ContextEntry]]()
+      var trigrams = [Ctxt: [ContextEntry]]()
+      var wildcardAny = [ContextEntry]()
+      var wildcardByAnterior = [ContextToken: [ContextEntry]]()
+      var contextTokens = Set<ContextToken>()
+      for (order, gram) in node.grams.enumerated() {
         guard gram.isUnigram else {
-          // 缺口列（`[x, *]`）不讀 previous，故不因 previous 為 nil 而出局——否則
-          // 該列在「前詞不在 relevantValues 而被正規化成 nil」的稀疏狀態下永不觸發。
-          let matchesPrevious = gram.hasWildcardPrevious
-            || (previous.map { !$0.isEmpty && gram.previous == $0 } ?? false)
-          guard matchesPrevious else { continue }
-          guard gram.anterior == nil || gram.anterior == anterior else { continue }
-          guard gram.probability > baseline else { continue }
-          result.append((gram, gram.weightedScore(against: baseline)))
+          // 前文兩格都得先進文脈表——即使這條元圖最後因分數過低而不成為候選：
+          // 「某詞值是否被當成前文引用過」是節點層級的性質，與該條之分數無關。
+          // 空字串一律視同 nil：`Gram` 之 `Decodable` 路徑不會正規化空字串，而舊制之
+          // `contextValues` 與候選比對都把空字串當成「沒有這一格」。
+          let anteriorToken = gram.anterior.flatMap { $0.isEmpty ? nil : ContextToken($0) }
+          if let anteriorToken { contextTokens.insert(anteriorToken) }
+          let previousToken: ContextToken?
+          if gram.hasWildcardPrevious {
+            // 缺口列：`previous` 是萬用符，不進文脈表。
+            previousToken = nil
+          } else if let previous = gram.previous, !previous.isEmpty {
+            let token = ContextToken(previous)
+            contextTokens.insert(token)
+            previousToken = token
+          } else {
+            // 沒有前驗詞可匹配者，在任何狀態下都不會入選。
+            continue
+          }
+          guard gram.probability > baselineScore else { continue }
+          let entry = ContextEntry(
+            order: Int32(order),
+            score: gram.weightedScore(against: baselineScore)
+          )
+          switch (previousToken, anteriorToken) {
+          case (nil, nil):
+            wildcardAny.append(entry)
+          case (nil, let anteriorToken?):
+            wildcardByAnterior[anteriorToken, default: []].append(entry)
+          case (let previousToken?, nil):
+            bigrams[previousToken, default: []].append(entry)
+          case let (previousToken?, anteriorToken?):
+            trigrams[Ctxt(previous: previousToken, anterior: anteriorToken), default: []].append(entry)
+          }
           continue
         }
         hasUnigram = true
-        if relevantValues.contains(gram.current) {
-          if let existing = bestRelevantUnigrams[gram.current], existing.score >= gram.probability { continue }
-          bestRelevantUnigrams[gram.current] = (gram, gram.probability)
-        } else if gram.probability > (bestIrrelevantUnigram?.score ?? -.infinity) {
-          bestIrrelevantUnigram = (gram, gram.probability)
-        }
+        unigramRefs.append(
+          UnigramRef(order: Int32(order), current: gram.current, probability: gram.probability)
+        )
       }
-      result.append(contentsOf: bestRelevantUnigrams.values.sorted { $0.gram.current < $1.gram.current })
-      if let bestIrrelevantUnigram { result.append(bestIrrelevantUnigram) }
-      // 一條單元圖都沒有的節點：退回陣列順序上的第一條元圖，與 `Node.evaluate` 一致。
-      guard hasUnigram || !result.isEmpty else { return [(node.grams[0], node.grams[0].probability)] }
-      return result
+      let plan = NodePlan(
+        fallbackOrder: hasUnigram ? nil : 0,
+        unigramBaseline: baseline,
+        unigramRefs: unigramRefs,
+        hasUnigram: hasUnigram
+      )
+      plan.bigrams = bigrams
+      plan.trigrams = trigrams
+      plan.wildcardAny = wildcardAny
+      plan.wildcardByAnterior = wildcardByAnterior
+      plan.contextTokens = contextTokens
+      return plan
     }
 
-    // MARK: Private
-
-    /// 陣列順序上的第一條單元圖之機率（與 `Homa.Node.evaluate` 的無前述內容分支同一定義）。
-    private static func unigramBaseline(of node: Homa.Node) -> Double? {
-      for gram in node.grams where gram.isUnigram {
-        return gram.probability
+    /// 取出某一狀態在此節點下命中的帶前文候選，並按元圖在節點陣列內的次序合流。
+    ///
+    /// 四路來源（皆已按原陣列次序排列）：雙元圖、三元圖、兩類缺口列。
+    /// 之所以把雙元圖獨立於三元圖之外：`anterior == nil` 在原始判準裡是「不限前前驗詞」，
+    /// 不是「前前驗詞必須為空」——兩者混用會讓雙元圖在更長的前文鏈下整批失配。
+    @inline(__always)
+    static func contextualCandidates(of plan: NodePlan, ctxt: Ctxt) -> [ContextEntry] {
+      var sources = [[ContextEntry]]()
+      if let previous = ctxt.previous, let entries = plan.bigrams[previous] { sources.append(entries) }
+      if let entries = plan.trigrams[ctxt] { sources.append(entries) }
+      if !plan.wildcardAny.isEmpty { sources.append(plan.wildcardAny) }
+      if let anterior = ctxt.anterior, let entries = plan.wildcardByAnterior[anterior] {
+        sources.append(entries)
       }
-      return nil
+      switch sources.count {
+      case 0:
+        return []
+      case 1:
+        return sources[0]
+      default:
+        var merged = sources[0]
+        for index in 1 ..< sources.count {
+          merged.append(contentsOf: sources[index])
+        }
+        merged.sort { $0.order < $1.order }
+        return merged
+      }
     }
   }
 }
