@@ -166,7 +166,9 @@ extension GSI4AppKit {
 
       // 內容去重：候選字詞與顯示組態皆未變時跳過資料池重建（僅刷新顯示），
       // 以節省游標移動、重開選字窗等場合下不必要的重建開銷。
-      let candidates = delegate.candidatePairs(conv: true)
+      // 狂打 copilot 窗（有未完成讀音者）只灌滿第一頁；其餘選字窗不受限。
+      let allCandidates = delegate.candidatePairs(conv: true)
+      let isFuriousFrontWindow = !(delegate.unfinishedReading ?? "").isEmpty
       let displayConfig = TDK4AppKit.CandidateDisplayConfig(
         maxLinesPerPage: maxLinesPerPage,
         isExpanded: delegate.shouldAutoExpandCandidates,
@@ -175,18 +177,21 @@ extension GSI4AppKit {
         locale: delegate.localeForFontFallbacks,
         textSize: TDK4AppKit.CandidateCellData4AppKit.unifiedSize
       )
-      if candidates.isEmpty || !candidatesEqual(candidates, lastCandidates)
-        || displayConfig != lastDisplayConfig {
+      if allCandidates.isEmpty || !candidatesEqual(allCandidates, lastCandidates)
+        || displayConfig != lastDisplayConfig
+        || isFuriousFrontWindow != lastIsFuriousFrontWindow {
+        Self.thePool.isFuriousFrontWindow = isFuriousFrontWindow
         Self.thePool.reinit(
-          candidates: candidates,
+          candidates: allCandidates,
           lines: maxLinesPerPage,
           isExpanded: delegate.shouldAutoExpandCandidates,
           selectionKeys: delegate.selectionKeys,
           layout: currentLayout,
           locale: delegate.localeForFontFallbacks
         )
-        lastCandidates = candidates
+        lastCandidates = allCandidates
         lastDisplayConfig = displayConfig
+        lastIsFuriousFrontWindow = isFuriousFrontWindow
       }
       Self.thePool.tooltip = tooltip
       Self.thePool.reverseLookupResult = reverseLookupResult
@@ -361,6 +366,7 @@ extension GSI4AppKit {
 
     /// 上次 reloadData 時取得的候選字詞內容，用於跳過內容未變的重建。
     private var lastCandidates: [CandidateInState] = []
+    private var lastIsFuriousFrontWindow: Bool = false
 
     /// 上次建池時的顯示組態快照；與現行組態不符時必須重建資料池。
     private var lastDisplayConfig: TDK4AppKit.CandidateDisplayConfig?

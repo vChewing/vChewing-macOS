@@ -144,6 +144,12 @@ extension TDK4AppKit {
       return 2
     }()
 
+    /// 是否為狂打 copilot 窗（有未完成讀音者）：只灌滿第一頁，其餘候選留給標準選字窗。
+    var isFuriousFrontWindow: Bool = false
+
+    /// 候選清單是否因狂打 copilot 窗只灌一頁而被截斷（僅影響頁碼顯示）。
+    var isCandidateListTruncated: Bool = false
+
     /// 候選字 cell 的文字高度（跟隨偏好中的候選字字級即時浮動）。
     /// 不得自範本 cell（`shitCell`）取值：範本 cell 的 `textDimension` 只在該靜態成員初次
     /// 初始化時定影一次，行程存活期間更動字級不會更新它，一旦快照化即會讓行步進（連帶
@@ -231,9 +237,15 @@ extension TDK4AppKit {
     /// 注意：該參數不用來計算視窗寬度，所以無須算上候選字詞間距。
     var maxRowWidth: Double { ceil(Double(maxLineCapacity) * Self.blankCell.cellLength()) }
 
-    /// 當前高亮的候選字詞的順序標籤（同時顯示資料池內已有的全部的候選字詞的數量）
+    /// 當前高亮的候選字詞的順序標籤（同時顯示資料池內已有的全部的候選字詞的數量）。
+    /// 狂打 copilot 窗之候選清單若被截斷，則以「>= 現有筆數」表示仍有未載入者。
     var currentPositionLabelText: String {
-      (highlightedIndex + 1).description + "/" + candidateDataAll.count.description
+      if isCandidateListTruncated {
+        // 只有一行時改以省略號示意仍有更多候選，避免 `>= n` 擠壓單行版面。
+        if candidateLines.count <= 1 { return "…" }
+        return ">=" + candidateDataAll.count.description
+      }
+      return (highlightedIndex + 1).description + "/" + candidateDataAll.count.description
     }
 
     /// 當前高亮的候選字詞。
@@ -489,7 +501,13 @@ extension TDK4AppKit {
       self.selectionKeys = selectionKeys.isEmpty ? "123456789" : selectionKeys
       cleanDataOnMain()
       isExpanded = expanded
-      var allCandidates = candidates.map {
+      // 狂打 copilot 窗只灌滿第一頁：鍵盤可及範圍本就只有第一頁，其餘候選由標準選字窗負責。
+      let firstPageCapacity = maxLineCapacity * _maxLinesPerPage
+      isCandidateListTruncated = isFuriousFrontWindow && candidates.count > firstPageCapacity
+      let visibleCandidates = isCandidateListTruncated
+        ? Array(candidates.prefix(firstPageCapacity))
+        : candidates
+      var allCandidates = visibleCandidates.map {
         CandidateCellData4AppKit(
           key: " ", displayedText: $0.value, keyArray: $0.keyArray,
           segLength: $0.keyArray.count, locale: cellLocale
