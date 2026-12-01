@@ -43,6 +43,9 @@ extension Homa {
       self.gramQueryCacheOrder = target.gramQueryCacheOrder
       self.pathFinderPlanCache = target.pathFinderPlanCache
       self.mostRecentPathScore = target.mostRecentPathScore
+      self.contextWordTokens = target.contextWordTokens
+      self.contextFilterActive = target.contextFilterActive
+      self.contextFilterNeedsRefresh = target.contextFilterNeedsRefresh
     }
 
     // MARK: Public
@@ -59,6 +62,11 @@ extension Homa {
       /// 該模式可以用於「在選字窗內屏蔽了某個詞之後，立刻生效」這樣的軟體功能需求的實現。
       case refreshExisting
     }
+
+    /// 診斷用：全域停用前文過濾（供對照量測；預設 false）。
+    ///
+    /// 何以不用環境變數：Homa 本體不得依賴 Foundation。
+    nonisolated(unsafe) public static var isContextFilterDisabledForTesting = false
 
     /// 單元圖資料存取專用介面。
     public var gramQuerier: Homa.GramQuerier
@@ -170,6 +178,9 @@ extension Homa {
       config.clear()
       gramQueryCache.removeAll(keepingCapacity: true)
       gramQueryCacheOrder.removeAll(keepingCapacity: true)
+      contextWordTokens.removeAll(keepingCapacity: true)
+      contextFilterActive = true
+      contextFilterNeedsRefresh = false
       mostRecentPathScore = Double(Int32.min)
     }
 
@@ -193,6 +204,10 @@ extension Homa {
         throw Homa.Exception.givenKeyIsEmpty
       }
       let gridBackup = segments
+      if cursor != keys.count {
+        // 中途插入會令既有前綴變更：下次重建須走無過濾之全量路徑。
+        contextFilterNeedsRefresh = true
+      }
       var keyExistenceChecked = [GramQueryCacheKey: Bool]()
       for (cursorAdvancedPosition, possibleKey) in givenKeys.enumerated() {
         let altValues = possibleKey.allValues
@@ -251,7 +266,12 @@ extension Homa {
         throw Homa.Exception.deleteKeyAgainstBorder
       }
       let isBackSpace: Bool = direction == .rear ? true : false
-      keys.remove(at: cursor - (isBackSpace ? 1 : 0))
+      let removedIndex = cursor - (isBackSpace ? 1 : 0)
+      // 刪鍵**不必**令前文過濾失效：候選詞集合只增不減（超集），而刪鍵只會令
+      // 「可能被選為前驗詞」的集合縮小；既有節點當初是以更大的超集過濾，故不可能
+      // 漏掉刪鍵後才可達的詞。位置平移亦不影響——集合是全域的，非逐位置。
+      // （新增鍵才可能令前綴集合變大，故 insertKeys 仍保留失效標記。）
+      keys.remove(at: removedIndex)
       cursor -= isBackSpace ? 1 : 0 // 在縮節之前。
       resizeGrid(at: cursor, do: .shrink)
       do {
@@ -371,7 +391,16 @@ extension Homa {
     /// 根據當前狀況更新整個組字器的節點文脈。
     /// - Parameter updateBehavior: 節點資料更新模式，預設僅為空缺幅節建立新節點。
     public func assignNodes(updateBehavior: NodeUpdateBehavior = .fillVacancies) throws {
-      let refreshingExisting = updateBehavior == .refreshExisting
+      var effectiveBehavior = updateBehavior
+      if contextFilterNeedsRefresh {
+        effectiveBehavior = .refreshExisting
+        contextFilterNeedsRefresh = false
+      }
+      let refreshingExisting = effectiveBehavior == .refreshExisting
+      // 全量重建時停用過濾：令重建後的節點與候選詞集合都是完整超集；重建後再開回過濾。
+      // 環境變數僅供對照量測（過濾前後之組句結果須逐位相同）。
+      let filtering =
+        contextFilterActive && !refreshingExisting && !Self.isContextFilterDisabledForTesting
       if refreshingExisting {
         gramQueryCache.removeAll(keepingCapacity: true)
         gramQueryCacheOrder.removeAll(keepingCapacity: true)
@@ -417,7 +446,15 @@ extension Homa {
         rangeOfLengths.forEach { theLength in
           guard position + theLength <= keys.count, position >= 0 else { return }
           let alternativesSlice = keys[position ..< (position + theLength)]
-          let queriedGrams = queryGramsForAlternatives(alternativesSlice)
+          var queriedGrams = queryGramsForAlternatives(
+            alternativesSlice,
+            filter: filtering ? contextWordTokens : nil
+          )
+          if filtering {
+            for gram in queriedGrams {
+              contextWordTokens.insert(.init(gram.current))
+            }
+          }
           if (0 ..< segments.count).contains(position),
              let theNode = segments[position][theLength] {
             if !refreshingExisting { return }
@@ -444,6 +481,10 @@ extension Homa {
           nodesChangedCounter += 1
         }
       }
+      if refreshingExisting {
+        rebuildContextWordTokens()
+        contextFilterActive = true
+      }
       guard nodesChangedCounter != 0 else { throw Homa.Exception.noNodesAssigned }
       assemble()
     }
@@ -467,6 +508,17 @@ extension Homa {
     /// 識別碼於節點每次重新收治時都會更新，故舊條目自然失效、不會誤用；組字器副本
     /// （copilot）以值拷貝繼承本快取，未經重新收治的節點因此不必重編索引。
     internal var pathFinderPlanCache: [FIUUID: Homa.PathFinder.CachedPlan] = [:]
+
+    /// 前文過濾用之候選詞 token 集合。
+    ///
+    /// 僅在「只追加」之組字狀態下有效：此時所有既有節點的前綴都不會再變，故把
+    /// 「不可能被選為前驗詞」的帶前文元圖在排序前剔除是安全的。集合只增不減
+    /// （超集），故即使個別詞被移出也不影響正確性、只少一點過濾。
+    internal var contextWordTokens: Set<Homa.PathFinder.ContextToken> = []
+    /// 是否容許前文過濾。
+    internal var contextFilterActive = true
+    /// 是否需要在下次 assignNodes 先做一次無過濾之全量重建。
+    internal var contextFilterNeedsRefresh = false
 
     // MARK: Private
 
@@ -511,21 +563,48 @@ extension Homa {
       return (lhs.anterior ?? "") < (rhs.anterior ?? "")
     }
 
+    /// 元圖身分雜湊：自家 FNV-1a（只讀 UTF-8 bytes）。
+    ///
+    /// 標準 `String` 雜湊會先做正規化邊界檢查，對大量 CJK 詞值是此處的熱點；
+    /// 身分僅需「同欄位同雜湊」，故改用不需正規化的 FNV。0xFF 不會出現在合法
+    /// UTF-8，用作欄位與陣列元素之界。
     private static func makeGramIdentityHash(_ gram: Homa.Gram) -> Int {
-      var hasher = Hasher()
-      hasher.combine(gram.keyArray)
-      hasher.combine(gram.current)
-      hasher.combine(gram.previous)
-      hasher.combine(gram.anterior)
-      return hasher.finalize()
+      var hash: UInt64 = 0xCBF2_9CE4_8422_2325
+      func combine(_ string: String) {
+        for byte in string.utf8 {
+          hash ^= UInt64(byte)
+          hash = hash &* 0x0000_0100_0000_01B3
+        }
+        hash ^= 0xFF
+        hash = hash &* 0x0000_0100_0000_01B3
+      }
+      for key in gram.keyArray { combine(key) }
+      combine(gram.current)
+      if let previous = gram.previous { combine(previous) }
+      if let anterior = gram.anterior { combine(anterior) }
+      return Int(bitPattern: UInt(truncatingIfNeeded: hash))
+    }
+
+    /// 由現有節點重建候選詞 token 集合（全量重建後呼叫）。
+    private func rebuildContextWordTokens() {
+      var tokens = Set<Homa.PathFinder.ContextToken>()
+      for segment in config.segments {
+        for node in segment.values {
+          for gram in node.grams {
+            tokens.insert(.init(gram.current))
+          }
+        }
+      }
+      contextWordTokens = tokens
     }
 
     /// 對給定替代讀音陣列查詢並合併結果。
     private func queryGramsForAlternatives(
-      _ alternativesSlice: ArraySlice<PossibleKey>
+      _ alternativesSlice: ArraySlice<PossibleKey>,
+      filter: Set<Homa.PathFinder.ContextToken>?
     )
       -> [Homa.Gram] {
-      queryGrams(using: alternativesSlice)
+      queryGrams(using: alternativesSlice, filter: filter)
     }
 
     /// 從元圖存取專用 API 將獲取的結果轉為元圖、以供 Nodes 使用。
@@ -535,22 +614,33 @@ extension Homa {
     /// - Parameter keyArray: 讀音陣列。
     /// - Returns: 元圖陣列。
     private func queryGrams(
-      using keyArray: [PossibleKey]
+      using keyArray: [PossibleKey],
+      filter: Set<Homa.PathFinder.ContextToken>? = nil
     )
       -> [Homa.Gram] {
-      queryGrams(using: keyArray[...])
+      queryGrams(using: keyArray[...], filter: filter)
     }
 
     /// 以讀音陣列切片查詢：快取命中時零配置，未命中時才為 gramQuerier 具體化 Array。
     private func queryGrams(
-      using keyArraySlice: ArraySlice<PossibleKey>
+      using keyArraySlice: ArraySlice<PossibleKey>,
+      filter: Set<Homa.PathFinder.ContextToken>? = nil
     )
       -> [Homa.Gram] {
       let cacheKey = GramQueryCacheKey(keyArraySlice)
-      if let cached = gramQueryCache[cacheKey] {
+      // 過濾結果取決於當下的候選詞集合，故不進共用快取；未過濾之路徑照舊快取。
+      if filter == nil, let cached = gramQueryCache[cacheKey] {
         return cached
       }
       var newResult = gramQuerier(Array(keyArraySlice))
+      if let filter {
+        // 只剔除「previous 必不可能被選中」的帶前文元圖；萬用符與無前文者保留。
+        newResult.removeAll { gram in
+          guard let previous = gram.previous else { return false }
+          if gram.hasWildcardPrevious { return false }
+          return !filter.contains(Homa.PathFinder.ContextToken(previous))
+        }
+      }
       // 穩定排序：同分（且同長、同鍵、同前文）者維持供給端之次序。
       //
       // 此處不得改用 `Array.sort`：其不保證穩定，同分元圖之先後會隨元素數與實作而異。
@@ -558,10 +648,16 @@ extension Homa {
       // `LXAssembly.LXFacade` 之單元圖查詢）——故同分時「最近一次控頻」者勝出；
       // 若此處打亂，同一讀音下同分的兩個詞就會隨機翻盤。去重緊接其後，故穩定性
       // 同時決定「同身份者保留哪一筆」。
-      newResult = newResult.stableSorted(by: Self.sortGram)
+      // 以「索引排序 + 一次物化」取代直接排序元圖陣列：`Homa.Gram` 帶有多個
+      // 參照型別欄位，直接排序會在每次搬移時 retain／release；改排 `Int` 索引後
+      // 只物化一次，且 `stableSorted` 之穩定性仍使同分者保序。
+      let unsortedResult = newResult
+      let sortedIndices = Array(unsortedResult.indices)
+        .stableSorted { Self.sortGram(unsortedResult[$0], unsortedResult[$1]) }
+      newResult = sortedIndices.map { unsortedResult[$0] }
       // 就地去重（依身份雜湊），與舊版「sorted + compactMap」的語義完全一致：
       // 依排序後的順序保留每個身份的第一個出現，且不額外建立一次性陣列。
-      var insertedIntel = Set<Int>()
+      var insertedIntel = Set<Int>(minimumCapacity: newResult.count)
       newResult.removeAll { gram in
         !insertedIntel.insert(Self.makeGramIdentityHash(gram)).inserted
       }
@@ -571,8 +667,10 @@ extension Homa {
         gramQueryCacheOrder.prefix(halfCount).forEach { gramQueryCache.removeValue(forKey: $0) }
         gramQueryCacheOrder.removeFirst(halfCount)
       }
-      gramQueryCache[cacheKey] = newResult
-      gramQueryCacheOrder.append(cacheKey)
+      if filter == nil {
+        gramQueryCache[cacheKey] = newResult
+        gramQueryCacheOrder.append(cacheKey)
+      }
       return newResult
     }
   }
