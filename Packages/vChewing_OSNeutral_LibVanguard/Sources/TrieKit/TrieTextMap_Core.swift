@@ -315,6 +315,11 @@ extension VanguardTrie.TextMapTrie {
   }
 
   /// - Returns: 本檔 VALUES 區段實際出現過條目的 entry typeID 集合。
+  ///
+  /// 多數條目是「三欄之型別 C」：`詞值\t機率\ttypeID`。建置器產出的此類行若只含
+  /// 可直接判讀的位元組，即以純 byte 快檢驗證、不配置 `String`（外部辭典之 67 萬行
+  /// 中有七成屬此形）；其餘行才交給 `parseValidatedValueLine` 逐欄解析。快檢只接受
+  /// 嚴格格式之子集，故語義與嚴格解析相同——驗不過者一律回退，不會放行。
   private static func validateValueLines(
     in data: Data,
     offsets: [UInt32],
@@ -330,6 +335,23 @@ extension VanguardTrie.TextMapTrie {
       var end = lineIndex + 1 < offsets.count ? Int(offsets[lineIndex + 1]) : valuesEndOffset
       while end > start, data[end - 1] == 0x0A || data[end - 1] == 0x0D {
         end -= 1
+      }
+      if let fastTypeID = fastValidateSimpleCLine(in: data, start: start, end: end) {
+        presentEntryTypes.insert(fastTypeID)
+        continue
+      }
+      if let fastSides = fastValidateSimpleBLine(in: data, start: start, end: end, isTyping: isTyping) {
+        if fastSides.chs { presentEntryTypes.insert(5) }
+        if fastSides.cht { presentEntryTypes.insert(6) }
+        continue
+      }
+      if let fastTypeID = fastValidateSimpleC4Line(in: data, start: start, end: end) {
+        presentEntryTypes.insert(fastTypeID)
+        continue
+      }
+      if let fastTypeID = fastValidateSimpleDLine(in: data, start: start, end: end) {
+        presentEntryTypes.insert(fastTypeID)
+        continue
       }
       let line = extractString(from: data, start: start, end: end)
       do {
@@ -350,6 +372,251 @@ extension VanguardTrie.TextMapTrie {
       }
     }
     return presentEntryTypes
+  }
+
+  /// 三欄型別 B 行（`@機率\tCHS\tCHT`）之純 byte 快檢；無法證明合格時回傳 nil。
+  ///
+  /// 兩側 cell 只收「單一、無跳脫、無分組」之詞值：空 cell 不產生條目（BEL 佔位者回退），
+  /// 非空者分別對應 typeID 5／6。含 `|`／`\\`／Cc／C1 者一律回退，交由嚴格解析判定。
+  private static func fastValidateSimpleBLine(
+    in data: Data,
+    start: Int,
+    end: Int,
+    isTyping: Bool
+  )
+    -> (chs: Bool, cht: Bool)? {
+    guard isTyping, end > start, data[start] == 0x40 else { return nil } // '@'
+    var tabs = [Int]()
+    var index = start
+    while index < end {
+      let byte = data[index]
+      if byte == 0x09 {
+        tabs.append(index)
+        if tabs.count > 2 { return nil }
+      } else if byte < 0x20 || byte == 0x7F {
+        return nil
+      } else if byte == 0xC2, index + 1 < end, (0x80 ... 0x9F).contains(data[index + 1]) {
+        return nil
+      }
+      index += 1
+    }
+    guard tabs.count == 2, tabs[0] > start + 1, tabs[1] > tabs[0] + 1, tabs[1] < end - 1 else {
+      return nil
+    }
+    guard isValidFastProbability(data, start: start + 1, end: tabs[0]) else { return nil }
+    func isSimpleCell(_ lower: Int, _ upper: Int) -> Bool {
+      guard upper > lower else { return true } // 空 cell 合法（不產生條目）
+      for byteIndex in lower ..< upper {
+        let byte = data[byteIndex]
+        if byte == 0x5C || byte == 0x7C { return false } // \ 或 |
+        if byte < 0x20 || byte == 0x7F { return false }
+        if byte == 0xC2, byteIndex + 1 < upper, (0x80 ... 0x9F).contains(data[byteIndex + 1]) {
+          return false
+        }
+      }
+      return true
+    }
+    guard isSimpleCell(tabs[0] + 1, tabs[1]), isSimpleCell(tabs[1] + 1, end) else { return nil }
+    return (chs: tabs[1] > tabs[0] + 1, cht: end > tabs[1] + 1)
+  }
+
+  /// 三欄型別 C 行之純 byte 快檢；無法證明合格時回傳 nil，交由嚴格解析處置。
+  ///
+  /// 接受條件（皆為嚴格解析之充分條件）：
+  /// - 恰兩個 tab，欄位皆非空。
+  /// - 詞值不含 Cc／換行（含 UTF-8 編碼之 C1），亦不以 `>`／`@`／`!` 起首。
+  /// - 機率為 `-?digits(.digits)?`，總位數 ≤ 18（必為有限 Double）。
+  /// - typeID 為 `-?digits` 且落於 Int32 範圍。
+  private static func fastValidateSimpleCLine(in data: Data, start: Int, end: Int) -> Int32? {
+    guard end > start else { return nil }
+    var firstTab = -1
+    var secondTab = -1
+    var tabCount = 0
+    var index = start
+    while index < end {
+      let byte = data[index]
+      if byte == 0x09 {
+        tabCount += 1
+        if firstTab < 0 {
+          firstTab = index
+        } else if secondTab < 0 {
+          secondTab = index
+        } else {
+          return nil
+        }
+      } else if byte < 0x20 || byte == 0x7F {
+        return nil
+      } else if byte == 0xC2, index + 1 < end, (0x80 ... 0x9F).contains(data[index + 1]) {
+        return nil
+      }
+      index += 1
+    }
+    guard tabCount == 2, firstTab > start, secondTab > firstTab + 1, secondTab < end - 1 else {
+      return nil
+    }
+    let firstByte = data[start]
+    guard firstByte != 0x3E, firstByte != 0x40, firstByte != 0x21 else { return nil } // > @ !
+    guard isValidFastProbability(data, start: firstTab + 1, end: secondTab) else { return nil }
+    guard let typeID = parseFastInt32(data, start: secondTab + 1, end: end) else { return nil }
+    return typeID
+  }
+
+  /// 四欄型別 C 行（含一格前文）之純 byte 快檢；無法證明合格時回傳 nil。
+  private static func fastValidateSimpleC4Line(in data: Data, start: Int, end: Int) -> Int32? {
+    guard end > start else { return nil }
+    let firstByte = data[start]
+    guard firstByte != 0x3E, firstByte != 0x40, firstByte != 0x21 else { return nil } // > @ !
+    guard let tabs = fastTabOffsets(in: data, start: start, end: end), tabs.count == 3 else { return nil }
+    guard tabs[0] > start, tabs[1] > tabs[0] + 1, tabs[2] > tabs[1] + 1, tabs[2] < end - 1 else {
+      return nil
+    }
+    guard isValidFastProbability(data, start: tabs[0] + 1, end: tabs[1]) else { return nil }
+    guard let typeID = parseFastInt32(data, start: tabs[1] + 1, end: tabs[2]) else { return nil }
+    guard isSimpleContextCell(data, start: tabs[2] + 1, end: end) else { return nil }
+    return typeID
+  }
+
+  /// 型別 D 行（`!詞值\ttypeID\t(機率\t前文)…`）之純 byte 快檢；無法證明合格時回傳 nil。
+  private static func fastValidateSimpleDLine(in data: Data, start: Int, end: Int) -> Int32? {
+    guard end > start, data[start] == 0x21 else { return nil } // '!'
+    guard let tabs = fastTabOffsets(in: data, start: start, end: end) else { return nil }
+    // 1 個 `!詞值` 欄、1 個 typeID 欄、其後成對的（機率, 前文）欄。
+    let partsCount = tabs.count + 1
+    guard partsCount > 4, partsCount % 2 == 0 else { return nil }
+    let pairCount = (partsCount - 2) / 2
+    guard (2 ... 16).contains(pairCount) else { return nil }
+    guard tabs[0] > start + 1 else { return nil }
+    guard isSimpleValueBytes(data, start: start + 1, end: tabs[0]) else { return nil }
+    guard let typeID = parseFastInt32(data, start: tabs[0] + 1, end: tabs[1]) else { return nil }
+    var pairIndex = 0
+    while pairIndex < pairCount {
+      let probabilityLower = tabs[1 + pairIndex * 2] + 1
+      let probabilityUpper = tabs[2 + pairIndex * 2]
+      let contextLower = probabilityUpper + 1
+      let contextUpper = 3 + pairIndex * 2 < tabs.count ? tabs[3 + pairIndex * 2] : end
+      guard isValidFastProbability(data, start: probabilityLower, end: probabilityUpper) else {
+        return nil
+      }
+      guard isSimpleContextCell(data, start: contextLower, end: contextUpper) else { return nil }
+      pairIndex += 1
+    }
+    return typeID
+  }
+
+  /// 收集 tab 位置；遇到 Cc／C1 即回傳 nil（該行改走嚴格解析）。
+  private static func fastTabOffsets(in data: Data, start: Int, end: Int) -> [Int]? {
+    var tabs = [Int]()
+    var index = start
+    while index < end {
+      let byte = data[index]
+      if byte == 0x09 {
+        tabs.append(index)
+      } else if byte < 0x20 || byte == 0x7F {
+        return nil
+      } else if byte == 0xC2, index + 1 < end, (0x80 ... 0x9F).contains(data[index + 1]) {
+        return nil
+      }
+      index += 1
+    }
+    return tabs
+  }
+
+  /// 詞值欄之保守檢查：非空、無跳脫、無 Cc／C1。
+  private static func isSimpleValueBytes(_ data: Data, start: Int, end: Int) -> Bool {
+    guard end > start else { return false }
+    for index in start ..< end {
+      let byte = data[index]
+      if byte == 0x5C { return false } // \
+      if byte < 0x20 || byte == 0x7F { return false }
+      if byte == 0xC2, index + 1 < end, (0x80 ... 0x9F).contains(data[index + 1]) { return false }
+    }
+    return true
+  }
+
+  /// 前文 cell：以 `|` 分為 1～2 個非空 token；`*` 只准作兩格鏈之末格。
+  private static func isSimpleContextCell(_ data: Data, start: Int, end: Int) -> Bool {
+    guard end > start else { return false }
+    var tokenCount = 0
+    var hasWildcard = false
+    var lastTokenIsWildcard = false
+    var tokenStart = start
+    var index = start
+    while index <= end {
+      let atSeparator = index == end || data[index] == 0x7C
+      if atSeparator {
+        let tokenLength = index - tokenStart
+        guard tokenLength > 0 else { return false }
+        let isWildcard = tokenLength == 1 && data[tokenStart] == 0x2A
+        hasWildcard = hasWildcard || isWildcard
+        lastTokenIsWildcard = isWildcard
+        tokenCount += 1
+        guard tokenCount <= 2 else { return false }
+        tokenStart = index + 1
+      } else {
+        let byte = data[index]
+        if byte == 0x5C || byte == 0x20 { return false } // \ 或 ASCII 空白
+        if byte < 0x20 || byte == 0x7F { return false }
+        if byte == 0xC2, index + 1 < end, (0x80 ... 0x9F).contains(data[index + 1]) { return false }
+      }
+      index += 1
+    }
+    if hasWildcard {
+      guard tokenCount == 2, lastTokenIsWildcard else { return false }
+    }
+    return true
+  }
+
+  /// `-?digits(.digits)?`；位數合計 ≤ 18。
+  private static func isValidFastProbability(_ data: Data, start: Int, end: Int) -> Bool {
+    guard end > start else { return false }
+    var index = start
+    if data[index] == 0x2D { // '-'
+      index += 1
+      guard index < end else { return false }
+    }
+    var digitCount = 0
+    var sawDot = false
+    var sawDigitAfterDot = false
+    while index < end {
+      let byte = data[index]
+      switch byte {
+      case 0x30 ... 0x39:
+        digitCount += 1
+        if sawDot { sawDigitAfterDot = true }
+      case 0x2E where !sawDot:
+        sawDot = true
+      default:
+        return false
+      }
+      index += 1
+    }
+    if sawDot, !sawDigitAfterDot { return false }
+    return digitCount > 0 && digitCount <= 18
+  }
+
+  /// `-?digits`，落於 Int32 範圍。
+  private static func parseFastInt32(_ data: Data, start: Int, end: Int) -> Int32? {
+    guard end > start else { return nil }
+    var index = start
+    let isNegative = data[index] == 0x2D
+    if isNegative {
+      index += 1
+      guard index < end else { return nil }
+    }
+    var value: Int64 = 0
+    var digitCount = 0
+    while index < end {
+      let byte = data[index]
+      guard byte >= 0x30, byte <= 0x39 else { return nil }
+      digitCount += 1
+      guard digitCount <= 10 else { return nil }
+      value = value * 10 + Int64(byte - 0x30)
+      index += 1
+    }
+    guard digitCount > 0 else { return nil }
+    if isNegative { value = -value }
+    guard value >= Int64(Int32.min), value <= Int64(Int32.max) else { return nil }
+    return Int32(value)
   }
 
   /// 受信任、免逐行驗證之 TextMap 的 table 存在性掃描。
@@ -1168,9 +1435,27 @@ extension VanguardTrie.TextMapTrie {
     return Self.extractString(from: rawData, start: start, end: end)
   }
 
-  private func parsedEntries(for keyEntryIndex: Int) -> [Entry] {
+  private func parsedEntries(for keyEntryIndex: Int, entryLimit: Int? = nil) -> [Entry] {
     guard keyEntryIndex >= 0, keyEntryIndex < keyEntries.count else { return [] }
     let keyEntry = keyEntries[keyEntryIndex]
+    if let limit = entryLimit {
+      // 限量解析須繞過全量快取：同一讀音之完整查詢仍可能要求全部詞條。
+      let endLine = Swift.min(Int(keyEntry.startLine) + Int(keyEntry.count), valuesLineOffsets.count)
+      var limited: [Entry] = []
+      limited.reserveCapacity(limit)
+      for lineIndex in Int(keyEntry.startLine) ..< endLine {
+        for entry in VanguardTrie.TrieIO.parseValueLine(
+          extractValueLine(at: lineIndex),
+          isTyping: isTyping,
+          defaultProbs: defaultProbs
+        ) {
+          if limited.count >= limit { break }
+          limited.append(entry)
+        }
+        if limited.count >= limit { break }
+      }
+      return limited
+    }
     let cacheKey = Int(keyEntry.keyStart)
     if let cached = cachedEntries[cacheKey] {
       // Promote to MRU position.
@@ -1181,9 +1466,9 @@ extension VanguardTrie.TextMapTrie {
       return cached
     }
 
-    let endLine = Swift.min(Int(keyEntry.startLine) + Int(keyEntry.count), valuesLineOffsets.count)
     var result: [Entry] = []
     result.reserveCapacity(Int(keyEntry.count))
+    let endLine = Swift.min(Int(keyEntry.startLine) + Int(keyEntry.count), valuesLineOffsets.count)
     for lineIndex in Int(keyEntry.startLine) ..< endLine {
       result.append(contentsOf: VanguardTrie.TrieIO.parseValueLine(
         extractValueLine(at: lineIndex),
@@ -1204,13 +1489,14 @@ extension VanguardTrie.TextMapTrie {
 
   private func filteredEntryGroup(
     for keyEntryIndex: Int,
-    filterType: VanguardTrie.Trie.EntryType
+    filterType: VanguardTrie.Trie.EntryType,
+    entryLimit: Int? = nil
   )
     -> EntryGroup? {
     guard keyEntryIndex >= 0, keyEntryIndex < keyEntries.count else { return nil }
     let filteredEntries = switch filterType.isEmpty {
-    case true: parsedEntries(for: keyEntryIndex)
-    case false: parsedEntries(for: keyEntryIndex).filter {
+    case true: parsedEntries(for: keyEntryIndex, entryLimit: entryLimit)
+    case false: parsedEntries(for: keyEntryIndex, entryLimit: entryLimit).filter {
         filterMatches(
           entryType: $0.typeID,
           filter: filterType
@@ -1317,12 +1603,13 @@ extension VanguardTrie.TextMapTrie {
 
   private func exactEntryGroups(
     keyArray: [String],
-    filterType: VanguardTrie.Trie.EntryType
+    filterType: VanguardTrie.Trie.EntryType,
+    entryLimit: Int? = nil
   )
     -> [EntryGroup] {
     let key = keyArray.joined(separator: String(readingSeparator))
     guard let index = binarySearchIndex(for: key),
-          let group = filteredEntryGroup(for: index, filterType: filterType)
+          let group = filteredEntryGroup(for: index, filterType: filterType, entryLimit: entryLimit)
     else {
       return []
     }
@@ -1331,7 +1618,8 @@ extension VanguardTrie.TextMapTrie {
 
   private func supersetEntryGroups(
     prefixing keyArray: [String],
-    filterType: VanguardTrie.Trie.EntryType
+    filterType: VanguardTrie.Trie.EntryType,
+    entryLimit: Int? = nil
   )
     -> [EntryGroup] {
     let prefixKey = keyArray.joined(separator: String(readingSeparator))
@@ -1348,7 +1636,11 @@ extension VanguardTrie.TextMapTrie {
         Int(keyEntry.keyStart) ..< Int(keyEntry.keyEnd),
         prefixBytes
       ) else { break }
-      if let group = filteredEntryGroup(for: currentIndex, filterType: filterType) {
+      if let group = filteredEntryGroup(
+        for: currentIndex,
+        filterType: filterType,
+        entryLimit: entryLimit
+      ) {
         result.append(group)
       }
     }
@@ -1358,7 +1650,8 @@ extension VanguardTrie.TextMapTrie {
   private func partiallyMatchedEntryGroups(
     keyArray: [String],
     filterType: VanguardTrie.Trie.EntryType,
-    longerSegment: Bool
+    longerSegment: Bool,
+    entryLimit: Int? = nil
   )
     -> [EntryGroup] {
     let matchedNodeIDs = getNodeIDsForKeyArray(keyArray, longerSegment: longerSegment)
@@ -1366,7 +1659,9 @@ extension VanguardTrie.TextMapTrie {
 
     var result: [EntryGroup] = []
     result.reserveCapacity(matchedNodeIDs.count)
+    let firstTokenUTF8 = Array(keyArray[0].utf8)
     for nodeID in matchedNodeIDs {
+      guard prefilterFirstToken(nodeID, firstTokenUTF8) else { continue }
       guard nodeID >= 0, nodeID < keyEntries.count else { continue }
       let keyEntry = keyEntries[nodeID]
       let currentKeyArray = resolveKeyArray(for: keyEntry)
@@ -1377,7 +1672,13 @@ extension VanguardTrie.TextMapTrie {
       guard matched else { continue }
 
       matched = zip(currentKeyArray, keyArray).allSatisfy { $0.hasPrefix($1) }
-      guard matched, let group = filteredEntryGroup(for: nodeID, filterType: filterType) else {
+      guard matched,
+            let group = filteredEntryGroup(
+              for: nodeID,
+              filterType: filterType,
+              entryLimit: entryLimit
+            )
+      else {
         continue
       }
       result.append(group)
@@ -1556,10 +1857,24 @@ extension VanguardTrie.TextMapTrie: VanguardTrieProtocol {
     }
   }
 
+  /// 以「首詞」之 UTF-8 前綴預篩節點 ID：桶內同初聲之無關讀音不必先解析再丟棄。
+  ///
+  /// 與完整比對之第一位置條件等價（`nodeKeyArray[0].hasPrefix(keyArray[0])`），
+  /// 故只是把既有的丟棄提前到解析之前。
+  private func prefilterFirstToken(_ nodeID: Int, _ firstTokenUTF8: [UInt8]) -> Bool {
+    guard nodeID >= 0, nodeID < keyEntries.count else { return false }
+    let entry = keyEntries[nodeID]
+    return rawData.hasUTF8Prefix(
+      Int(entry.keyStart) ..< Int(entry.keyEnd),
+      firstTokenUTF8
+    )
+  }
+
   public func getEntryGroups(
     keysChopped: [String],
     filterType: EntryType,
-    partiallyMatch: Bool
+    partiallyMatch: Bool,
+    perKeyEntryLimit: Int? = nil
   )
     -> [(keyArray: [String], entries: [VanguardTrie.Trie.Entry])] {
     guard keysChopped.joined().contains(chopCaseSeparator) else {
@@ -1567,7 +1882,8 @@ extension VanguardTrie.TextMapTrie: VanguardTrieProtocol {
         keyArray: keysChopped,
         filterType: filterType,
         partiallyMatch: partiallyMatch,
-        longerSegment: false
+        longerSegment: false,
+        perKeyEntryLimit: perKeyEntryLimit
       )
     }
 
@@ -1579,7 +1895,7 @@ extension VanguardTrie.TextMapTrie: VanguardTrieProtocol {
       hasher.combine("CHOPPED")
       return hasher.finalize()
     }()
-    if let cached = queryBuffer4EntryGroups.get(hashKey: cacheKey) {
+    if perKeyEntryLimit == nil, let cached = queryBuffer4EntryGroups.get(hashKey: cacheKey) {
       return cached
     }
 
@@ -1600,7 +1916,12 @@ extension VanguardTrie.TextMapTrie: VanguardTrieProtocol {
     results.reserveCapacity(candidateNodeIDs.count)
 
     for nodeID in candidateNodeIDs {
-      guard let node = getNode(nodeID) else { continue }
+      let node: VanguardTrie.Trie.TNode? = if let perKeyEntryLimit {
+        getNodeLimited(nodeID, entryLimit: perKeyEntryLimit)
+      } else {
+        getNode(nodeID)
+      }
+      guard let node else { continue }
       guard handledNodeIDs.insert(node.id).inserted else { continue }
       let nodeKeyArray = TrieStringOperationCache.shared.getCachedSplit(
         node.readingKey,
@@ -1664,6 +1985,16 @@ extension VanguardTrie.TextMapTrie: VanguardTrieProtocol {
     return result
   }
 
+  /// 限量版節點解析：只取該讀音前 `entryLimit` 筆詞條；不進全量快取。
+  public func getNodeLimited(_ nodeID: Int, entryLimit: Int) -> VanguardTrie.Trie.TNode? {
+    guard nodeID >= 0, nodeID < keyEntries.count else { return nil }
+    let entries = parsedEntries(for: nodeID, entryLimit: entryLimit)
+    guard !entries.isEmpty else { return nil }
+    let node = VanguardTrie.Trie.TNode(id: nodeID, readingKey: resolveKey(for: keyEntries[nodeID]))
+    node.entries.append(contentsOf: entries)
+    return node
+  }
+
   public func getNode(_ nodeID: Int) -> VanguardTrie.Trie.TNode? {
     if let cached = queryBuffer4Node.get(hashKey: nodeID) {
       return cached
@@ -1707,14 +2038,26 @@ extension VanguardTrie.TextMapTrie: VanguardTrieProtocol {
       return cached
     }
 
-    let matchedNodeIDs = getNodeIDsForKeyArray(keyArray, longerSegment: longerSegment)
+    // 精確查詢（無前綴、無長段）直接以完整讀音鍵二分搜尋，只取該鍵之節點。
+    // 舊制走「首字初聲桶」：桶內含同初聲之所有讀音，`getNodes` 再逐一解析、比對、
+    // 丟棄——單一讀音之冷查詢因此解析數十個無關節點（實測 ㄕˋ 一次 66 個節點、
+    // 22,369 條 entry），是首次打字凍結的主因。
+    let matchedNodeIDs: [Int] = if partiallyMatch || longerSegment {
+      getNodeIDsForKeyArray(keyArray, longerSegment: longerSegment)
+    } else if let index = binarySearchIndex(for: keyArray.joined(separator: String(readingSeparator))) {
+      [index]
+    } else {
+      []
+    }
     guard !matchedNodeIDs.isEmpty else {
       queryBuffer4Nodes.set(hashKey: cacheKey, value: [])
       return []
     }
 
     var handledNodeIDs = Set<Int>()
+    let firstTokenUTF8 = Array(keyArray[0].utf8)
     let matchedNodes = matchedNodeIDs.compactMap { currentNodeID -> VanguardTrie.Trie.TNode? in
+      guard prefilterFirstToken(currentNodeID, firstTokenUTF8) else { return nil }
       guard let node = getNode(currentNodeID) else { return nil }
       guard handledNodeIDs.insert(node.id).inserted else { return nil }
       let nodeKeyArray = TrieStringOperationCache.shared.getCachedSplit(
@@ -1743,7 +2086,8 @@ extension VanguardTrie.TextMapTrie: VanguardTrieProtocol {
     keyArray: [String],
     filterType: EntryType,
     partiallyMatch: Bool,
-    longerSegment: Bool
+    longerSegment: Bool,
+    perKeyEntryLimit: Int? = nil
   )
     -> [(keyArray: [String], entries: [VanguardTrie.Trie.Entry])] {
     guard !keyArray.isEmpty, keyArray.allSatisfy({ !$0.isEmpty }) else { return [] }
@@ -1765,24 +2109,27 @@ extension VanguardTrie.TextMapTrie: VanguardTrieProtocol {
       hasher.combine(longerSegment)
       return hasher.finalize()
     }()
-    if let cached = queryBuffer4EntryGroups.get(hashKey: cacheKey) {
+    if perKeyEntryLimit == nil, let cached = queryBuffer4EntryGroups.get(hashKey: cacheKey) {
       return cached
     }
 
     let result: [EntryGroup] = switch (partiallyMatch, longerSegment) {
     case (false, false):
-      exactEntryGroups(keyArray: keyArray, filterType: filterType)
+      exactEntryGroups(keyArray: keyArray, filterType: filterType, entryLimit: perKeyEntryLimit)
     case (false, true):
-      supersetEntryGroups(prefixing: keyArray, filterType: filterType)
+      supersetEntryGroups(prefixing: keyArray, filterType: filterType, entryLimit: perKeyEntryLimit)
     case (true, _):
       partiallyMatchedEntryGroups(
         keyArray: keyArray,
         filterType: filterType,
-        longerSegment: longerSegment
+        longerSegment: longerSegment,
+        entryLimit: perKeyEntryLimit
       )
     }
 
-    queryBuffer4EntryGroups.set(hashKey: cacheKey, value: result)
+    if perKeyEntryLimit == nil {
+      queryBuffer4EntryGroups.set(hashKey: cacheKey, value: result)
+    }
     return result
   }
 

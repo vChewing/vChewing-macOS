@@ -39,6 +39,34 @@ struct TrieKitTextMapChoppedASCIIQueryTests {
     #expect(q.map(\.value).sorted() == ["factoryHit", "partial"])
   }
 
+  @Test("[TrieKit] Chopped query honors the per-key entry limit")
+  func testChoppedQueryHonorsPerKeyEntryLimit() throws {
+    let textMap = makeTextMap([
+      ("A1", [("v1", -1, 5), ("v2", -2, 5), ("v3", -3, 5)]),
+    ])
+    let trie = try VanguardTrie.TextMapTrie(data: Data(textMap.utf8))
+    let chs = VanguardTrie.Trie.EntryType(rawValue: 5)
+
+    let all = trie.getEntryGroups(
+      keysChopped: ["A1&X"], filterType: chs, partiallyMatch: true
+    )
+    #expect(all.flatMap(\.entries).map(\.value) == ["v1", "v2", "v3"])
+
+    let limited = trie.getEntryGroups(
+      keysChopped: ["A1&X"], filterType: chs, partiallyMatch: true, perKeyEntryLimit: 2
+    )
+    #expect(limited.flatMap(\.entries).map(\.value) == ["v1", "v2"])
+
+    let nonChopped = trie.getEntryGroups(
+      keyArray: ["A1"],
+      filterType: chs,
+      partiallyMatch: true,
+      longerSegment: false,
+      perKeyEntryLimit: 2
+    )
+    #expect(nonChopped.flatMap(\.entries).map(\.value) == ["v1", "v2"])
+  }
+
   // MARK: Private
 
   private func makeTextMap(_ entriesByKey: [(String, [(value: String, probability: Double, typeID: Int32)])])

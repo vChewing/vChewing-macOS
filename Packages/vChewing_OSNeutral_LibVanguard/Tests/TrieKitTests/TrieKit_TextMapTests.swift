@@ -840,6 +840,77 @@ struct TrieKitTextMapTests {
     }
   }
 
+  @Test("[TrieKit] Simple B/C fast paths report the same types as the trusted scan")
+  func testFastPathSimpleLinesMatchTrustedScan() throws {
+    let values = [
+      "@-1.5\t甲\t乙",
+      "@-2.25\t丙\t",
+      "@-3\t\t丁",
+      "戊\t-4.5\t7",
+      "己\t-5\t8",
+    ]
+    let textMap = makeTextMap(values: values, keyMap: ["foo\t0\t1", "bar\t0\t1"])
+    let strict = try VanguardTrie.TextMapTrie(data: Data(textMap.utf8), validateValues: true)
+    let trusted = try VanguardTrie.TextMapTrie(data: Data(textMap.utf8), validateValues: false)
+    let strictTypes = Set([5, 6, 7, 8].filter { strict.hasEntries(ofType: .init(rawValue: Int32($0))) })
+    let trustedTypes = Set([5, 6, 7, 8].filter { trusted.hasEntries(ofType: .init(rawValue: Int32($0))) })
+    #expect(strictTypes == trustedTypes)
+    #expect(strictTypes == [5, 6, 7, 8])
+  }
+
+  @Test("[TrieKit] Fast-path lookalikes still fail strict validation")
+  func testFastPathLookalikesFailValidation() throws {
+    let malformed = [
+      "A\t-1\t99999999999", // typeID 超出 Int32
+      "@nan\tA\tB", // 機率非有限
+      "A\t-1\t6\tP|Q|R", // 前文超過兩層（走嚴格解析）
+      "A\u{1}\t-1\t6", // C1 控制字元
+    ]
+    for line in malformed {
+      let textMap = makeTextMap(values: [line], keyMap: ["foo\t0\t1"])
+      #expect(throws: (any Error).self) {
+        _ = try VanguardTrie.TextMapTrie(data: Data(textMap.utf8), validateValues: true)
+      }
+    }
+  }
+
+  @Test("[TrieKit] Contextual and type-D fast paths keep strict/trusted type parity")
+  func testContextualAndDFastPathsMatchTrustedScan() throws {
+    let values = [
+      "A\t-1\t6\tP", // 四欄 C，單層前文
+      "B\t-2\t6\tP|Q", // 四欄 C，兩層前文
+      "C\t-3\t6\tP|*", // 缺口列：萬用符居末
+      "!D\t6\t-1\tP\t-2\tQ|R", // 型別 D，兩組
+      "!E\t7\t-1\tP|*\t-2\tQ", // 型別 D，含缺口列
+    ]
+    let textMap = makeTextMap(values: values, keyMap: ["foo\t0\t1", "bar\t0\t1"])
+    let strict = try VanguardTrie.TextMapTrie(data: Data(textMap.utf8), validateValues: true)
+    let trusted = try VanguardTrie.TextMapTrie(data: Data(textMap.utf8), validateValues: false)
+    let types = [6, 7]
+    let strictTypes = Set(types.filter { strict.hasEntries(ofType: .init(rawValue: Int32($0))) })
+    let trustedTypes = Set(types.filter { trusted.hasEntries(ofType: .init(rawValue: Int32($0))) })
+    #expect(strictTypes == trustedTypes)
+    #expect(strictTypes == [6, 7])
+  }
+
+  @Test("[TrieKit] Contextual fast-path lookalikes still fail validation")
+  func testContextualFastPathLookalikesFail() {
+    let malformed = [
+      "A\t-1\t6\t*", // 單獨之萬用符
+      "A\t-1\t6\t*|P", // 萬用符居首
+      "A\t-1\t6\tP|Q|R", // 三層前文
+      "!A\t6\t-1\tP\t-2", // D 少一欄
+      "!A\t6\t-1\tP\t-2\t*", // D 之單獨萬用符
+      "!A\t6\t-1\tP\t-2\t*|Q", // D 之萬用符居首
+    ]
+    for line in malformed {
+      let textMap = makeTextMap(values: [line], keyMap: ["foo\t0\t1"])
+      #expect(throws: (any Error).self) {
+        _ = try VanguardTrie.TextMapTrie(data: Data(textMap.utf8), validateValues: true)
+      }
+    }
+  }
+
   // MARK: Private
 
   private func makeTextMap(
