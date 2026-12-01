@@ -198,24 +198,44 @@ final class DiagnosticsViewModel {
       let repeats = Int(Self.queryItem(url, "count") ?? "200") ?? 200
       let realLogging = Self.queryItem(url, "logging") == "1"
       let resetEachRound = Self.queryItem(url, "reset") == "1"
+      EngineHarness.applyHarnessPreferences(
+        parser: Self.queryItem(url, "parser"),
+        furious: Self.queryItem(url, "furious")
+      )
       if let result = EngineHarness.runBench(
         keys: benchKeys,
         repeats: repeats,
         emulateRealLogging: realLogging,
-        resetEachRound: resetEachRound
+        resetEachRound: resetEachRound,
+        lexicon: Self.queryItem(url, "lexicon"),
+        fallback: Self.queryItem(url, "fallback")
       ) {
         log(result.report)
       }
     case "benchdelay":
       // 延後 bench：讓外部先把取樣器掛上。
       let delay = Double(Self.queryItem(url, "delay") ?? "5") ?? 5
+      EngineHarness.applyHarnessPreferences(
+        parser: Self.queryItem(url, "parser"),
+        furious: Self.queryItem(url, "furious")
+      )
       EngineHarness.scheduleBench(
         keys: Self.queryItem(url, "keys") ?? "su3 ",
         repeats: Int(Self.queryItem(url, "count") ?? "200") ?? 200,
         delay: delay,
         emulateRealLogging: Self.queryItem(url, "logging") == "1",
         resetEachRound: Self.queryItem(url, "reset") == "1",
+        lexicon: Self.queryItem(url, "lexicon"),
+        fallback: Self.queryItem(url, "fallback"),
         log: { [weak self] in self?.log($0) }
+      )
+    case "load":
+      // 只載入辭典並回報耗時（可指定外部檔與回退檔）。
+      log(
+        EngineHarness.loadFactoryDictionary(
+          lexicon: Self.queryItem(url, "lexicon"),
+          fallback: Self.queryItem(url, "fallback")
+        )
       )
     case "type":
       // 逐鍵診斷：送一組按鍵並回報每一步之狀態。

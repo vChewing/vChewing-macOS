@@ -3,6 +3,7 @@
 // This code is released under the SPDX-License-Identifier: `MulanPSL-2.0`.
 
 import AppKit
+import Dispatch
 import LibVanguard
 import MainAssembly4Darwin
 import Shared
@@ -302,11 +303,83 @@ enum EngineHarness {
   /// 會話 UI 替身（選字窗須可見，見 `HarnessSessionUI`）。
   static let harnessUI = HarnessSessionUI()
 
+  /// 套用掛具專用之偏好（只寫本 debug app 之隔離 defaults 容器）。
+  /// - Parameters:
+  ///   - parser: 排列編號；同時寫入拼音與注音兩槽，令後續會話落在該排列。
+  ///   - furious: `zhuyin`／`pinyin`／`off`；未給則不動。
+  static func applyHarnessPreferences(parser: String?, furious: String?) {
+    let store = OSUtils.defaultsStore
+    if let parser, let value = Int(parser) {
+      store.set(value, forKey: "KeyboardParser4Pinyin")
+      store.set(value, forKey: "KeyboardParser4Zhuyin")
+    }
+    guard let furious = furious?.lowercased() else { return }
+    switch furious {
+    case "zhuyin":
+      store.set(true, forKey: "FuriousTypingEnabled4Zhuyin")
+      store.set(false, forKey: "FuriousTypingEnabled4Pinyin")
+    case "pinyin":
+      store.set(false, forKey: "FuriousTypingEnabled4Zhuyin")
+      store.set(true, forKey: "FuriousTypingEnabled4Pinyin")
+    case "none", "off":
+      store.set(false, forKey: "FuriousTypingEnabled4Zhuyin")
+      store.set(false, forKey: "FuriousTypingEnabled4Pinyin")
+    default:
+      break
+    }
+  }
+
+  /// 以指定路徑載入辭典並量測載入耗時；`lexicon == nil` 時沿用 app 之內建／偏好路徑。
+  ///
+  /// 這裡直接呼叫 `LXFacade.connectFactoryDictionary`（嚴格驗證外部檔、受信任回退），
+  /// 以繞過 `LXMgr` 之偏好路徑；掛具量的是引擎與辭典，不動使用者的正式偏好。
+  static func loadFactoryDictionary(lexicon: String?, fallback: String?) -> String {
+    SessionHost.wireUp()
+    let started = DispatchTime.now().uptimeNanoseconds
+    if let lexicon {
+      LXAssembly.LXFacade.asyncLoadingUserData = false
+      LXAssembly.LXFacade.connectFactoryDictionary(
+        textMapPath: lexicon,
+        fallbackTextMapPath: fallback,
+        validateValues: true,
+        validateFallbackValues: false
+      )
+    } else {
+      LXMgr.connectCoreDB()
+    }
+    let deadline = Date().addingTimeInterval(30)
+    while FactoryDictionary.shared.trie == nil, Date() < deadline {
+      RunLoop.main.run(until: Date().addingTimeInterval(0.02))
+    }
+    let elapsed = Double(DispatchTime.now().uptimeNanoseconds - started) / 1e6
+    session = nil
+    let folder = LXMgr.dataFolderPath(isDefaultFolder: true)
+    guard FactoryDictionary.shared.trie != nil else {
+      return String(
+        format: "[LOAD] ERROR elapsed=%.1fms lexicon=%@ fallback=%@ dataFolder=%@",
+        elapsed, lexicon ?? "-", fallback ?? "-", folder
+      )
+    }
+    return String(
+      format: "[LOAD] elapsed=%.1fms lexicon=%@ fallback=%@ dataFolder=%@",
+      elapsed, lexicon ?? "-", fallback ?? "-", folder
+    )
+  }
+
   /// 確保辭典與會話就緒。回傳 nil 表示成功，否則回傳失敗原因。
-  static func prepareSession(forceRebuild: Bool = false) -> String? {
+  static func prepareSession(
+    forceRebuild: Bool = false,
+    lexicon: String? = nil,
+    fallback: String? = nil
+  )
+    -> String? {
     SessionHost.wireUp()
     if forceRebuild {
       session = nil
+    }
+    if let lexicon {
+      let report = loadFactoryDictionary(lexicon: lexicon, fallback: fallback)
+      guard !report.hasPrefix("[LOAD] ERROR") else { return report }
     }
     // 原廠辭典：本掛具借用 IME 之資源 bundle（`LXMgr` 之路徑解析即為此用途而設）。
     if FactoryDictionary.shared.trie == nil {
@@ -355,9 +428,17 @@ enum EngineHarness {
     emulateRealLogging: Bool = false,
     resetEachRound: Bool = false,
     skipWarmup: Bool = false,
-    memoizeStore: Bool = false
+    memoizeStore: Bool = false,
+    lexicon: String? = nil,
+    fallback: String? = nil
   )
     -> (report: String, stats: Stats)? {
+    var loadReport: String?
+    if let lexicon {
+      let report = loadFactoryDictionary(lexicon: lexicon, fallback: fallback)
+      guard !report.hasPrefix("[LOAD] ERROR") else { return (report, Stats(samples: [])) }
+      loadReport = report
+    }
     if let failure = prepareSession() {
       return ("[BENCH] ERROR: \(failure)", Stats(samples: []))
     }
@@ -464,7 +545,8 @@ enum EngineHarness {
       .joined(separator: " ")
     // 以字串插值組報告：`String(format:)` 之占位符與引數一旦對不上（此處曾在擴充欄位時漏改
     // 格式字串），就會以錯誤型別解讀引數而 SIGSEGV——掛具不該有這種地雷。
-    let report = "[BENCH] pid=\(ProcessInfo.processInfo.processIdentifier)"
+    let report = (loadReport.map { $0 + " " } ?? "")
+      + "[BENCH] pid=\(ProcessInfo.processInfo.processIdentifier)"
       + " keys=\"\(keys.replacingOccurrences(of: "\n", with: "<CR>"))\""
       + " repeats=\(repeats) n=\(stats.count)"
       + String(
@@ -492,6 +574,8 @@ enum EngineHarness {
     resetEachRound: Bool = false,
     skipWarmup: Bool = false,
     memoizeStore: Bool = false,
+    lexicon: String? = nil,
+    fallback: String? = nil,
     log: @escaping (String) -> ()
   ) {
     DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
@@ -502,7 +586,9 @@ enum EngineHarness {
           emulateRealLogging: emulateRealLogging,
           resetEachRound: resetEachRound,
           skipWarmup: skipWarmup,
-          memoizeStore: memoizeStore
+          memoizeStore: memoizeStore,
+          lexicon: lexicon,
+          fallback: fallback
         ) {
           log(result.report)
         }
@@ -564,6 +650,16 @@ enum EngineHarness {
     let delay = Double(value("--delay") ?? "2") ?? 2
     let skipWarmup = (value("--cold") ?? "0") == "1"
     let memoizeStore = (value("--memo") ?? "0") == "1"
+    let lexicon = value("--lexicon")
+    let fallback = value("--fallback")
+    if (value("--no-context-filter") ?? "0") == "1" {
+      Homa.Assembler.isContextFilterDisabledForTesting = true
+    }
+    applyHarnessPreferences(parser: value("--parser"), furious: value("--furious"))
+    if (value("--load-only") ?? "0") == "1" {
+      log(loadFactoryDictionary(lexicon: lexicon, fallback: fallback))
+      return
+    }
     log(
       "[BENCH] cli pid=\(ProcessInfo.processInfo.processIdentifier) keys=\(keys) "
         + "count=\(repeats) reset=\(resetEachRound) logging=\(emulateRealLogging)"
@@ -576,6 +672,8 @@ enum EngineHarness {
       resetEachRound: resetEachRound,
       skipWarmup: skipWarmup,
       memoizeStore: memoizeStore,
+      lexicon: lexicon,
+      fallback: fallback,
       log: log
     )
   }
