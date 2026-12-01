@@ -2,7 +2,11 @@
 // ====================
 // This code is released under the SPDX-License-Identifier: `LGPL-3.0-or-later`.
 
+import Dispatch
 import Foundation
+import Homa
+import LexiconAssembly
+import TrieKit
 
 // MARK: - Usage
 
@@ -20,6 +24,13 @@ vanguard-bench —— 以外部辭典驅動真 InputSession，量測每次按鍵
   --count <int>      序列重複次數（預設 100）。
   --warmup <int>     暖機輪數（預設 10；不計入統計）。
   --reset            每輪開始前清空組字狀態（否則第二輪起會量到「狀態飽和後」的低成本）。
+  --load-only        只載入辭典並印出載入耗時，不驅動按鍵。
+  --trusted          略過 VALUES 逐行驗證（量載入成本用；外部辭典預設嚴格）。
+  --fallback <path>  逐 table 回退之辭典（模擬 app 之外置＋內建雙辭典）。
+  --query <keys>     只量同一組讀音之冷、熱查詢耗時（以 `-` 分隔多個讀音）。
+  --trie-query <keys> 只量 trie 之冷查詢（以 `-` 分隔多個讀音；逐一列各 entry type）。
+  --query-alt <v1,v2,…> 只量「單一讀音位置之多個替代」之冷、熱查詢。
+  --delay <seconds>  執行前先等待（供外部取樣器掛上）。
   --defaults K=V     以行程級偏好注入一組鍵值；可重複。值先試 bool、次試 int、皆非則字串。
                      用途：量測須切換偏好之功能（如 CNS 模式、狂打）時無須改動生產碼。
   --json             以 JSON 輸出（便於腳本解析）。
@@ -45,6 +56,13 @@ struct Options {
   var count: Int = 100
   var warmup: Int = 10
   var resetEachRound: Bool = false
+  var loadOnly: Bool = false
+  var validateValues: Bool = true
+  var fallbackTextMapPath: String?
+  var queryProbe: String?
+  var trieQueryProbe: [String] = []
+  var queryAltProbe: [String] = []
+  var delay: Double = 0
   var defaults: [(key: String, value: String)] = []
   var json: Bool = false
 }
@@ -77,6 +95,25 @@ func parse(_ arguments: [String]) -> Options? {
       options.warmup = number
     case "--reset":
       options.resetEachRound = true
+    case "--load-only":
+      options.loadOnly = true
+    case "--trusted":
+      options.validateValues = false
+    case "--fallback":
+      guard let raw = value() else { return nil }
+      options.fallbackTextMapPath = raw
+    case "--query":
+      guard let raw = value() else { return nil }
+      options.queryProbe = raw
+    case "--trie-query":
+      guard let raw = value() else { return nil }
+      options.trieQueryProbe = raw.split(separator: "-").map(String.init)
+    case "--query-alt":
+      guard let raw = value() else { return nil }
+      options.queryAltProbe = raw.split(separator: ",").map(String.init)
+    case "--delay":
+      guard let raw = value(), let seconds = Double(raw) else { return nil }
+      options.delay = seconds
     case "--defaults":
       guard let raw = value(), let separator = raw.firstIndex(of: "=") else { return nil }
       let key = String(raw[raw.startIndex ..< separator])
@@ -119,9 +156,101 @@ func applyDefaults(_ defaults: [(key: String, value: String)]) {
 
 applyDefaults(options.defaults)
 
-if let failure = BenchRunner.prepare(textMapPath: options.textMapPath) {
+// 對照量測：經 Homa 之公開診斷旗標停用前文過濾（Homa 本體不依賴 Foundation）。
+if ProcessInfo.processInfo.environment["HOMA_DISABLE_CONTEXT_FILTER"] == "1" {
+  Homa.Assembler.isContextFilterDisabledForTesting = true
+}
+
+if let raw = ProcessInfo.processInfo.environment["FURIOUS_PER_KEY_ENTRY_LIMIT"],
+   let value = Int(raw) {
+  LXAssembly.FuriousCopilotLimits.perKeyEntryLimitOverride = value
+}
+
+let loadStarted = DispatchTime.now().uptimeNanoseconds
+if let failure = BenchRunner.prepare(
+  textMapPath: options.textMapPath,
+  fallbackTextMapPath: options.fallbackTextMapPath,
+  validateValues: options.validateValues
+) {
   FileHandle.standardError.write(Data("\(failure)\n".utf8))
   exit(3)
+}
+
+let loadElapsedMs = Double(DispatchTime.now().uptimeNanoseconds - loadStarted) / 1e6
+if options.delay > 0 { Thread.sleep(forTimeInterval: options.delay) }
+if !options.queryAltProbe.isEmpty {
+  guard let lm = BenchRunner.currentLMForProbe else {
+    FileHandle.standardError.write(Data("替代讀音探針：會話未就緒。\n".utf8))
+    exit(3)
+  }
+  let keyArray: [Homa.PossibleKey] = [.multipleKeys(options.queryAltProbe)]
+  let coldStart = DispatchTime.now().uptimeNanoseconds
+  let cold = lm.lxQuerier.grams(for: keyArray)
+  let coldEnd = DispatchTime.now().uptimeNanoseconds
+  let warmStart = DispatchTime.now().uptimeNanoseconds
+  let warm = lm.lxQuerier.grams(for: keyArray)
+  let warmEnd = DispatchTime.now().uptimeNanoseconds
+  print(String(
+    format: "[query-alt] alts=%@ n=%d cold=%.2fms warm=%.2fms",
+    options.queryAltProbe.joined(separator: "&"), cold.count,
+    Double(coldEnd - coldStart) / 1e6, Double(warmEnd - warmStart) / 1e6
+  ))
+  _ = warm
+  exit(0)
+}
+
+if !options.trieQueryProbe.isEmpty {
+  guard let trie = BenchRunner.trieForProbe else {
+    FileHandle.standardError.write(Data("Trie 探針：辭典未就緒。\n".utf8))
+    exit(3)
+  }
+  for typeRaw in [5, 6, 7, 8, 9, 10, 11] {
+    let start = DispatchTime.now().uptimeNanoseconds
+    let nodes = trie.getNodes(
+      keyArray: options.trieQueryProbe,
+      filterType: .init(rawValue: Int32(typeRaw)),
+      partiallyMatch: false,
+      longerSegment: false
+    )
+    let end = DispatchTime.now().uptimeNanoseconds
+    let entryCount = nodes.reduce(0) { $0 + $1.entries.count }
+    print(String(
+      format: "[trie] type=%d nodes=%d entries=%d cold=%.2fms",
+      typeRaw, nodes.count, entryCount, Double(end - start) / 1e6
+    ))
+  }
+  exit(0)
+}
+
+if let reading = options.queryProbe, !options.loadOnly {
+  guard let lm = BenchRunner.currentLMForProbe else {
+    FileHandle.standardError.write(Data("查詢探針：會話未就緒。\n".utf8))
+    exit(3)
+  }
+  let keyArray = reading.split(separator: "-").map { Homa.PossibleKey.singleKey(String($0)) }
+  let coldStart = DispatchTime.now().uptimeNanoseconds
+  let cold = lm.lxQuerier.grams(for: keyArray)
+  let coldEnd = DispatchTime.now().uptimeNanoseconds
+  let warmStart = DispatchTime.now().uptimeNanoseconds
+  let warm = lm.lxQuerier.grams(for: keyArray)
+  let warmEnd = DispatchTime.now().uptimeNanoseconds
+  print(String(
+    format: "[query] reading=%@ n=%d cold=%.2fms warm=%.2fms",
+    reading, cold.count,
+    Double(coldEnd - coldStart) / 1e6, Double(warmEnd - warmStart) / 1e6
+  ))
+  _ = warm
+  exit(0)
+}
+
+if options.loadOnly {
+  print(String(
+    format: "[load] textmap=\"%@\" validate=%@ elapsed=%.1fms",
+    options.textMapPath,
+    options.validateValues ? "strict" : "trusted",
+    loadElapsedMs
+  ))
+  exit(0)
 }
 
 guard let result = BenchRunner.run(
@@ -148,7 +277,14 @@ if options.json {
     "n":\(stats.count),"p50":\(String(format: "%.1f", stats.p50)),\
     "p90":\(String(format: "%.1f", stats.p90)),"p99":\(String(format: "%.1f", stats.p99)),\
     "max":\(String(format: "%.1f", stats.max)),\
-    "committed":\(result.committed.count),"preview":"\(preview)","perChar":{\(perChar)}}
+    "committed":\(
+      result.committed
+        .count
+    ),"sentence":"\(escape(result.committed))","preview":"\(preview)",    "rounds":[\(result.rounds.map { String(
+      format: "%.1f",
+      $0
+    )
+    }.joined(separator: ","))],"perChar":{\(perChar)}}
     """
   )
 } else {

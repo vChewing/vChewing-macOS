@@ -214,6 +214,7 @@ let package = Package(
         "LibVanguard"
         "LexiconAssembly"
         "Shared"
+        "TrieKit"
       },
       swiftSettings: buildSwiftSettings {
         .defaultIsolation(MainActor.self) // set Default Actor Isolation

@@ -7,6 +7,7 @@ import LexiconAssembly
 import LibVanguard
 import Shared
 import SwiftExtension
+import TrieKit
 
 /// 跨平台之 ARC 暫存池：`autoreleasepool` 只存在於帶 Objective-C 執行期之平台（Darwin），
 /// Linux 與 Windows 之 Swift 找不到該符號，故於彼處直接執行。
@@ -53,14 +54,37 @@ enum BenchRunner {
     ")": (29, [.shift]),
   ]
 
+  /// 診斷用：取得會話所用之辭典 facade（與 `InputHandler` 同一個實例）。
+  static var currentLMForProbe: LXAssembly.LXFacade? {
+    session?.inputHandler?.currentLM
+  }
+
+  /// 診斷用：目前掛載之辭典 trie。
+  static var trieForProbe: VanguardTrie.TextMapTrie? {
+    FactoryDictionary.shared.trie
+  }
+
   /// 連上外部辭典並建好會話；成功回傳 `nil`，失敗回傳原因。
-  static func prepare(textMapPath: String) -> String? {
+  /// - Parameters:
+  ///   - validateValues: 是否逐行驗證 VALUES（外部辭典預設嚴格；量載入成本時可關）。
+  ///   - fallbackTextMapPath: 逐 table 回退用之辭典（模擬 app 之外置＋內建雙辭典）。
+  static func prepare(
+    textMapPath: String,
+    fallbackTextMapPath: String? = nil,
+    validateValues: Bool = true
+  )
+    -> String? {
     guard FileManager.default.fileExists(atPath: textMapPath) else {
       return "找不到辭典檔：\(textMapPath)"
     }
     // 同步載入：bench 要的是「載入完成之後」的穩定量測。
     LXAssembly.LXFacade.asyncLoadingUserData = false
-    LXAssembly.LXFacade.connectFactoryDictionary(textMapPath: textMapPath, validateValues: true)
+    LXAssembly.LXFacade.connectFactoryDictionary(
+      textMapPath: textMapPath,
+      fallbackTextMapPath: fallbackTextMapPath,
+      validateValues: validateValues,
+      validateFallbackValues: false
+    )
     guard FactoryDictionary.shared.trie != nil else {
       return "辭典載入失敗：\(textMapPath)"
     }
@@ -92,7 +116,7 @@ enum BenchRunner {
     warmup: Int,
     resetEachRound: Bool
   )
-    -> (stats: BenchStats, committed: String, perChar: [Character: Double])? {
+    -> (stats: BenchStats, committed: String, perChar: [Character: Double], rounds: [Double])? {
     guard let session else { return nil }
     var sourceChars: [Character] = []
     let sequence: [KBEvent] = keys.compactMap { character in
@@ -117,6 +141,7 @@ enum BenchRunner {
     clientProxy.resetRecording()
 
     var samples: [Double] = []
+    var roundP50: [Double] = []
     samples.reserveCapacity(sequence.count * count)
     for _ in 0 ..< Swift.max(1, count) {
       if resetEachRound {
@@ -124,6 +149,7 @@ enum BenchRunner {
         session.resetInputHandler(forceComposerCleanup: true)
         clientProxy.resetRecording()
       }
+      let roundStart = samples.count
       for event in sequence {
         // 每鍵各自一個自動釋放池：真輸入法每個事件都由 run loop 收工時排空一次。
         withARCPool {
@@ -132,6 +158,7 @@ enum BenchRunner {
           samples.append(Double(DispatchTime.now().uptimeNanoseconds - started) / 1_000.0)
         }
       }
+      roundP50.append(BenchStats(samples: Array(samples[roundStart...])).p50)
     }
 
     var perChar: [Character: Double] = [:]
@@ -142,7 +169,7 @@ enum BenchRunner {
     for (character, values) in buckets {
       perChar[character] = BenchStats(samples: values).p50
     }
-    return (BenchStats(samples: samples), clientProxy.committedText, perChar)
+    return (BenchStats(samples: samples), clientProxy.committedText, perChar, roundP50)
   }
 
   // MARK: Private
