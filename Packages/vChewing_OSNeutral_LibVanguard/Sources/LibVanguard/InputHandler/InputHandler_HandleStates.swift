@@ -152,7 +152,8 @@ extension InputHandlerProtocol {
   var furiousTypingFrontCandidates: [CandidateInState]? {
     guard let furiousContext = furiousFrontContext else { return nil }
     let candidates = buildFuriousFrontCandidates(from: furiousContext)
-    return candidates.isEmpty ? nil : candidates
+    guard !candidates.isEmpty else { return nil }
+    return candidates
   }
 
   /// 狂打模式的前方簡拼整詞上下文（R2-α）：注拼槽整段無法展開成單一音節桶時
@@ -236,7 +237,8 @@ extension InputHandlerProtocol {
   func copilotFrontGrams(for keyArray: [Homa.PossibleKey]) -> [Homa.Gram] {
     currentLM.lxQuerier.grams(
       for: keyArray,
-      supplyLimit: Self.copilotSupplementalSupplyLimit
+      supplyLimit: Self.copilotSupplementalSupplyLimit,
+      perKeyEntryLimit: LXAssembly.FuriousCopilotLimits.perKeyEntryLimit
     )
   }
 
@@ -435,7 +437,7 @@ extension InputHandlerProtocol {
     func effectiveSegmentCount(_ keyArray: [String]) -> Int {
       keyArray == bucket ? 1 : keyArray.count
     }
-    return anchored.map { ($0.keyArray, $0.value) } + ranked
+    let combined = anchored.map { ($0.keyArray, $0.value) } + ranked
       .stableSort { lhs, rhs in
         let lhsLength = effectiveSegmentCount(lhs.keyArray)
         let rhsLength = effectiveSegmentCount(rhs.keyArray)
@@ -451,6 +453,7 @@ extension InputHandlerProtocol {
         }
       }
       .map { ($0.keyArray, $0.value) }
+    return combined
   }
 
   /// 狂打模式（狂拼／狂注）：就地確認前方候選，將其詞音配對覆寫至組字器尾端的新插入 span。
