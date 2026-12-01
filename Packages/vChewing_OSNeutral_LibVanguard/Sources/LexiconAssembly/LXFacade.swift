@@ -208,11 +208,17 @@ extension LXAssembly {
       /// 被重排三次。CNS 元圖之權重恆為 −11（原廠核心多在 −5…−9.9），只落在清單尾端。
       /// **本參數不是全域閘**：不寫入 `config`（那會進快取指紋、每次切換即清空整個 LRU），
       /// 而係逐查詢之維度並進入快取鍵；未傳者語義與既有呼叫端完全相同。
-      public func grams(for keyArray: [Homa.PossibleKey], supplyLimit: Int) -> [Homa.Gram] {
+      public func grams(
+        for keyArray: [Homa.PossibleKey],
+        supplyLimit: Int,
+        perKeyEntryLimit: Int? = nil
+      )
+        -> [Homa.Gram] {
         lxFacade.unigramsFor(
           keyArray: keyArray,
           partiallyMatch: lxFacade.config.partialMatchEnabled,
-          supplyLimit: supplyLimit
+          supplyLimit: supplyLimit,
+          perKeyEntryLimit: perKeyEntryLimit
         )
       }
 
@@ -1080,13 +1086,15 @@ extension LXAssembly {
     func unigramsFor(
       keyArray: [String],
       partiallyMatch: Bool = false,
-      supplyLimit: Int? = nil
+      supplyLimit: Int? = nil,
+      perKeyEntryLimit: Int? = nil
     )
       -> [Homa.Gram] {
       unigramsFor(
         keyArray: keyArray.map { Homa.PossibleKey.singleKey($0) },
         partiallyMatch: partiallyMatch,
-        supplyLimit: supplyLimit
+        supplyLimit: supplyLimit,
+        perKeyEntryLimit: perKeyEntryLimit
       )
     }
 
@@ -1101,7 +1109,8 @@ extension LXAssembly {
     func unigramsFor(
       keyArray: [Homa.PossibleKey],
       partiallyMatch: Bool,
-      supplyLimit: Int? = nil
+      supplyLimit: Int? = nil,
+      perKeyEntryLimit: Int? = nil
     )
       -> [Homa.Gram] {
       let hasAlternatives = keyArray.contains { $0.count > 1 }
@@ -1110,7 +1119,8 @@ extension LXAssembly {
         return unigramsForWithAlternatives(
           keyArray: keyArray,
           partiallyMatch: partiallyMatch,
-          supplyLimit: supplyLimit
+          supplyLimit: supplyLimit,
+          perKeyEntryLimit: perKeyEntryLimit
         )
       }
 
@@ -1177,7 +1187,8 @@ extension LXAssembly {
         // 原廠核心辭典內容。
         factoryCoreUnigramsResult = factoryCoreUnigramsFor(
           key: keyChain,
-          keyArray: flatKeyArray
+          keyArray: flatKeyArray,
+          perKeyEntryLimit: perKeyEntryLimit
         )
         // 與替代讀音路徑共用同一出口（判準取元圖自身之讀音）：單音節 demote、多讀音剔除。
         if config.filterNonCNSReadings, !isCHS {
@@ -1680,12 +1691,16 @@ extension LXAssembly {
     private func unigramsForWithAlternatives(
       keyArray: [Homa.PossibleKey],
       partiallyMatch: Bool,
-      supplyLimit: Int? = nil
+      supplyLimit: Int? = nil,
+      perKeyEntryLimit: Int? = nil
     )
       -> [Homa.Gram] {
       let flatKeyArray = keyArray.map(\.first)
       let keyChain = flatKeyArray.joined(separator: "-")
-      let cacheKey = Self.cacheKeyTaggingSupplyLimit("ALT\t\(keyArray.hashValue)", supplyLimit)
+      let cacheKey = Self.cacheKeyTaggingSupplyLimit(
+        "ALT\t\(keyArray.hashValue)\tPL\(perKeyEntryLimit ?? -1)",
+        supplyLimit
+      )
       let noEmptyKey = !flatKeyArray.isEmpty && flatKeyArray.allSatisfy { !$0.isEmpty }
       guard noEmptyKey else { return [] }
       // 檢查 LRU 快取
@@ -1718,7 +1733,8 @@ extension LXAssembly {
         }
         factoryCoreUnigramsResult = factoryChoppedCoreUnigramsFor(
           keyArray: choppedKeyArray,
-          strategy: .configuredLookup
+          strategy: .configuredLookup,
+          perKeyEntryLimit: perKeyEntryLimit
         )
         // 判準一律以**元圖自身之讀音**為準（P369）。舊制以「查詢之任一展開變體符合即放行」：
         // 桶查詢（單一注音前綴之全體補全）因此幾乎不可能 demote；而該式又須先展開笛卡爾積

@@ -244,7 +244,8 @@ extension LXAssembly.LXFacade {
   public func factoryCoreUnigramsFor(
     key: String,
     keyArray: [String],
-    strategy: FactoryCoreLookupStrategy = .configuredLookup
+    strategy: FactoryCoreLookupStrategy = .configuredLookup,
+    perKeyEntryLimit: Int? = nil
   )
     -> [Homa.Gram] {
     switch strategy {
@@ -252,7 +253,8 @@ extension LXAssembly.LXFacade {
       return factoryUnigramsFor(
         key: key,
         keyArray: keyArray,
-        entryType: isCHS ? .chs : .cht
+        entryType: isCHS ? .chs : .cht,
+        perKeyEntryLimit: perKeyEntryLimit
       )
     case .strictSuperset:
       return factoryStrictSupersetUnigramsFor(
@@ -283,11 +285,20 @@ extension LXAssembly.LXFacade {
     key: String,
     keyArray: [String],
     entryType: VanguardTrie.Trie.EntryType,
-    supplyLimit: Int? = nil
+    supplyLimit: Int? = nil,
+    perKeyEntryLimit: Int? = nil
   )
     -> [Homa.Gram] {
     if key == "_punct_list" { return [] }
     guard let trie = factory.trie(for: entryType) else { return [] }
+    if let perKeyEntryLimit {
+      return factoryChoppedUnigramsFor(
+        keyArray: keyArray,
+        entryType: entryType,
+        partiallyMatch: config.partialMatchEnabled,
+        perKeyEntryLimit: perKeyEntryLimit
+      )
+    }
     if config.partialMatchEnabled {
       return factoryPartiallyMatchedUnigramsFor(
         queryKeyArray: keyArray,
@@ -362,13 +373,15 @@ extension LXAssembly.LXFacade {
 
   func factoryChoppedUnigramsFor(
     keyArray: [String],
-    entryType: VanguardTrie.Trie.EntryType
+    entryType: VanguardTrie.Trie.EntryType,
+    perKeyEntryLimit: Int? = nil
   )
     -> [Homa.Gram] {
     factoryChoppedUnigramsFor(
       keyArray: keyArray,
       entryType: entryType,
-      partiallyMatch: config.partialMatchEnabled
+      partiallyMatch: config.partialMatchEnabled,
+      perKeyEntryLimit: perKeyEntryLimit
     )
   }
 
@@ -383,14 +396,16 @@ extension LXAssembly.LXFacade {
     keyArray: [String],
     entryType: VanguardTrie.Trie.EntryType,
     partiallyMatch: Bool,
-    supplyLimit: Int? = nil
+    supplyLimit: Int? = nil,
+    perKeyEntryLimit: Int? = nil
   )
     -> [Homa.Gram] {
     guard let trie = factory.trie(for: entryType) else { return [] }
     let entryGroups = trie.getEntryGroups(
       keysChopped: keyArray,
       filterType: entryType,
-      partiallyMatch: partiallyMatch
+      partiallyMatch: partiallyMatch,
+      perKeyEntryLimit: perKeyEntryLimit
     )
     guard !entryGroups.isEmpty else { return [] }
     var remaining = supplyLimit ?? Int.max
@@ -445,19 +460,25 @@ extension LXAssembly.LXFacade {
 
   func factoryChoppedCoreUnigramsFor(
     keyArray: [String],
-    strategy: LXAssembly.LXFacade.FactoryCoreLookupStrategy
+    strategy: LXAssembly.LXFacade.FactoryCoreLookupStrategy,
+    perKeyEntryLimit: Int? = nil
   )
     -> [Homa.Gram] {
     let entryType: VanguardTrie.Trie.EntryType = isCHS ? .chs : .cht
     switch strategy {
     case .configuredLookup:
-      return factoryChoppedUnigramsFor(keyArray: keyArray, entryType: entryType)
+      return factoryChoppedUnigramsFor(
+        keyArray: keyArray,
+        entryType: entryType,
+        perKeyEntryLimit: perKeyEntryLimit
+      )
     case .strictSuperset:
       guard let trie = factory.trie(for: entryType) else { return [] }
       let entryGroups = trie.getEntryGroups(
         keysChopped: keyArray,
         filterType: entryType,
-        partiallyMatch: false
+        partiallyMatch: false,
+        perKeyEntryLimit: perKeyEntryLimit
       )
       return entryGroups.flatMap { group in
         guard group.keyArray.count > keyArray.count else { return [] as [Homa.Gram] }
