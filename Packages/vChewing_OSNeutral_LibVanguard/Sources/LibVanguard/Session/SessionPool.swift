@@ -24,11 +24,13 @@ public final class SessionPool {
 
   public init(
     capacity: Int = 4,
+    maxCapacity: Int = 12,
     makeSession: @escaping () -> InputSession = { InputSession(preallocated: ()) },
     isOwnerAlive: @escaping (UInt) -> Bool = { SessionHost.shared.isControllerAddressAlive($0) }
   ) {
     let capacity = max(1, capacity)
     self.capacity = capacity
+    self.maxCapacity = max(capacity, maxCapacity)
     self.makeSession = makeSession
     self.isOwnerAlive = isOwnerAlive
     self.slots = Array(repeating: nil, count: capacity)
@@ -42,11 +44,21 @@ public final class SessionPool {
 
   public let capacity: Int
 
+  /// 格數之上限：未達此數時，滿格只增格、不趕走仍在世之持有者。
+  public let maxCapacity: Int
+
   /// 已領格數（診斷／測試用）。
   public var occupiedCount: Int {
     lock.lock()
     defer { lock.unlock() }
     return owners.compactMap { $0 }.count
+  }
+
+  /// 現行格數（可成長，上限 ``maxCapacity``）。
+  public var effectiveCapacity: Int {
+    lock.lock()
+    defer { lock.unlock() }
+    return slots.count
   }
 
   /// 查詢該 controller 所領之格；未曾領格回 `nil`。此查詢會刷新其使用時刻。
@@ -114,6 +126,18 @@ public final class SessionPool {
     if let index = owners.firstIndex(where: { $0 == nil }) { return index }
     if let index = owners.firstIndex(where: { addr in addr.map { !isOwnerAlive($0) } ?? true }) {
       return index
+    }
+    // 全部持有者皆在世時，先「增格」而非「趕走活人」。
+    //
+    // 舊制在此直接淘汰最久未用者，而那代表一位**仍在世**的 controller 自此再也查不到會話：
+    // 其 `recognizedEvents` 回 0，IMK 遂不再投遞任何按鍵，該客體直到重建 controller 為止都
+    // 打不出字——正是「輸入法已啟用、按鍵卻不進來」的形狀。增格以 ``maxCapacity`` 為上限，
+    // 到達上限後才回到 LRU 淘汰。
+    if slots.count < maxCapacity {
+      slots.append(nil)
+      owners.append(nil)
+      stamps.append(0)
+      return slots.count - 1
     }
     if let index = stamps.indices.min(by: { stamps[$0] < stamps[$1] }) { return index }
     return 0

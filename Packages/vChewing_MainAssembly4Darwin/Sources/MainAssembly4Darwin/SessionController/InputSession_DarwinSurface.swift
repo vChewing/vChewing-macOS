@@ -92,9 +92,16 @@ extension InputSession {
   /// 「`commitComposition(_ message)`」遞交給客體。
   /// - Parameter sender: 呼叫了該函式的客體（無須使用）。
   /// - Returns: 返回一個 uint，其中承載了與系統 NSEvent 操作事件有關的掩碼集合（詳見 NSEvent.h）。
+  /// 本輸入法一律受理之事件遮罩；**恆不為 0**。
+  ///
+  /// 何以是常數：`recognizedEvents:` 一旦回 0，IMK 自此刻起不再向該 controller 投遞任何按鍵，
+  /// 而該客體在重建 controller 之前都打不出字——「輸入法已啟用、按鍵卻不進來」即此形狀。
+  /// 寧可收下事件、再於 `handleEvent` 逐筆放行（無會話時回 `false`，客體照常收到原文），
+  /// 也不可讓一次查無會話變成永久靜音。
+  public static let recognizedEventMask: NSEvent.EventTypeMask = [.keyDown, .flagsChanged, .keyUp]
+
   public func recognizedEvents() -> UInt {
-    let events: NSEvent.EventTypeMask = [.keyDown, .flagsChanged, .keyUp]
-    return UInt(events.rawValue)
+    UInt(Self.recognizedEventMask.rawValue)
   }
 
   public func showPreferences() {

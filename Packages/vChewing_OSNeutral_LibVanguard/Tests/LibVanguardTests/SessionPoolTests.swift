@@ -51,7 +51,7 @@ extension LibVanguardTestsRoot {
       #expect(pool.occupiedCount == 1)
     }
 
-    @Test("SS-Pool-002 Slots are bounded; a full pool recycles an existing session object")
+    @Test("SS-Pool-002 At the hard cap, a full pool recycles an existing session object")
     func slotsAreBounded() {
       let ctrls = (0 ..< 3).map { _ in NSObject() }
       let addrs = ctrls.map(address(of:))
@@ -69,6 +69,21 @@ extension LibVanguardTestsRoot {
       #expect(pool.occupiedCount == 2)
       #expect(pool.session(for: addrs[0]) == nil)
       #expect(pool.session(for: addrs[2]) === third)
+    }
+
+    @Test("SS-Pool-005 A full pool grows instead of evicting a live owner")
+    func fullPoolGrowsBeforeEvictingLiveOwners() {
+      let ctrls = (0 ..< 5).map { _ in NSObject() }
+      let addrs = ctrls.map(address(of:))
+      let box = Box(alive: Set(addrs))
+      let pool = makePool(capacity: 2, maxCapacity: 8, box: box)
+
+      let sessions = addrs.map { pool.acquire(for: $0) }
+      #expect(Set(sessions.map { ObjectIdentifier($0) }).count == 5, "五位在世之持有者各得一格。")
+      #expect(pool.effectiveCapacity == 5)
+      #expect(pool.occupiedCount == 5)
+      // 舊制在此會把第一位趕出池外，使其 `recognizedEvents` 回 0、該客體從此收不到按鍵。
+      #expect(pool.session(for: addrs[0]) === sessions[0])
     }
 
     @Test("SS-Pool-003 A dead owner is reclaimed before the least recently used one")
@@ -113,12 +128,14 @@ extension LibVanguardTestsRoot {
 
     private func makePool(
       capacity: Int,
+      maxCapacity: Int? = nil,
       box: Box
     )
       -> SessionPool {
       let env = TestEnvironment()
       return SessionPool(
         capacity: capacity,
+        maxCapacity: maxCapacity ?? capacity,
         makeSession: {
           box.created += 1
           return InputSession(preallocated: (), host: env.host)

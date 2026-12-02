@@ -18,12 +18,7 @@ public enum SessionControllerSputnik {
   /// controller 各自持有一枚 session，不再因世代同奇偶而共用。
   public static func callCoreAtLeastOnce(_ controller: IMKInputSessionController) -> InputSession {
     let controllerAddr = UInt(bitPattern: Unmanaged.passUnretained(controller).toOpaque())
-    let session = SessionPool.shared.acquire(for: controllerAddr)
-    session.reassign(to: controller)
-    session.state = IMEState.ofEmpty()
-    session.resetInputHandler()
-    InputSession.current = session
-    return session
+    return claimSlot(for: controller, addr: controllerAddr)
   }
 
   // MARK: Private
@@ -61,6 +56,20 @@ public enum SessionControllerSputnik {
     }
     class_addMethod(IMKInputSessionController.self, sel, imp_implementationWithBlock(block), "v@:@@@")
   }()
+
+  /// 為該 controller 領格並完成 reassign。呼叫端須保證 controller 仍在世。
+  private static func claimSlot(
+    for controller: IMKInputSessionController,
+    addr controllerAddr: UInt
+  )
+    -> InputSession {
+    let session = SessionPool.shared.acquire(for: controllerAddr)
+    session.reassign(to: controller)
+    session.state = IMEState.ofEmpty()
+    session.resetInputHandler()
+    InputSession.current = session
+    return session
+  }
 }
 
 // MARK: - 一次性類別層級 Block 配置（於輸入法啟動時執行）
@@ -130,7 +139,8 @@ extension SessionControllerSputnik {
     IMKInputSessionController.configureProvidingRecognizedEvents { ctlAddr in
       guard let session = SessionControllerSputnik.session(forAddr: ctlAddr) else {
         SessionControllerSputnik.logUnresolvableController(ctlAddr, at: "recognizedEvents")
-        return 0
+        // 仍回遮罩：回 0 等於令該客體自此永久收不到按鍵（見 `recognizedEventMask`）。
+        return UInt(InputSession.recognizedEventMask.rawValue)
       }
       let mask = session.recognizedEvents()
       if vCLogIsEnabled() {
@@ -311,6 +321,15 @@ extension SessionControllerSputnik {
   /// 若 controller 未被 tracker 登記（例如已 dealloc 後仍收到 IMK callback），亦回 nil。
   private static func session(forAddr ctlAddr: UInt) -> InputSession? {
     guard IMKControllerLifetimeTracker.shared().isAddressAlive(ctlAddr) else { return nil }
-    return SessionPool.shared.session(for: ctlAddr)
+    if let existing = SessionPool.shared.session(for: ctlAddr) { return existing }
+    // 活著卻無格：建構期之 hook 未曾對它執行（任何不經
+    // `onSuperConstructionSucceeded:delegate:client:` 的建立路徑）。此地補領，否則該客體
+    // 每一條回呼都會落到「查無會話」而靜默降級。
+    //
+    // 由位址還原物件是安全的：`isAddressAlive` 為真即代表該位址上的物件仍是 controller 且
+    // 仍在世——追蹤表之除名僅由掛在 controller 上的 dealloc 哨兵觸發。
+    guard let opaque = UnsafeRawPointer(bitPattern: ctlAddr) else { return nil }
+    let controller = Unmanaged<IMKInputSessionController>.fromOpaque(opaque).takeUnretainedValue()
+    return claimSlot(for: controller, addr: ctlAddr)
   }
 }
