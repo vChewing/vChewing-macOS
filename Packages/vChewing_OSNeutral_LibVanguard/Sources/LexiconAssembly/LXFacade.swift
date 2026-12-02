@@ -1146,9 +1146,11 @@ extension LXAssembly {
         unigramLRUCache.removeAll(keepingCapacity: true)
         unigramCacheFingerprint = fingerprint
       }
-      if let cached = unigramLRUCache[cacheKey] {
+      if let cached = cachedGrams(forCacheKey: cacheKey) {
         return cached
       }
+      // 先取分鐘桶、再進行任何 Token 求值：跨分鐘之長查詢因此只會提早作廢。
+      let queryMinuteBucket = LXAssembly.dateTimeTokenMinuteBucket
       // `config.bypassUserPhrasesData` 啟用時，除了 Associated Phrases 以外的資料全部忽略。
       /// 準備不同的語言模組容器，開始逐漸往容器陣列內塞入資料。
       var rawAllUnigrams: [Homa.Gram] = []
@@ -1278,6 +1280,9 @@ extension LXAssembly {
       // 定期清理 InputToken HashMap 以防止記憶體洩漏
       cleanupInputTokenHashMapIfNeeded()
 
+      // 本查詢所含日期時間 Token 之身分雜湊；非空即令此快取條目以分鐘為界。
+      var tokenHashes: Set<Int> = []
+
       // 分析且處理可能存在的 InputToken（in-place 展開，避免双重陣列）。
       var expandedUnigrams: [Homa.Gram] = []
       expandedUnigrams.reserveCapacity(rawAllUnigrams.count)
@@ -1290,6 +1295,7 @@ extension LXAssembly {
             let newScore: Double = -80 - Double(absDelta) * 0.01
             expandedUnigrams.append(.init(keyArray: flatKeyArray, value: value, score: newScore))
             let hashKey = "\(keyChain)\t\(value)".hashValue
+            tokenHashes.insert(hashKey)
             inputTokenHashesArray.insert(hashKey)
           }
         }
@@ -1319,7 +1325,11 @@ extension LXAssembly {
         }
       }
 
-      rawAllUnigrams.append(contentsOf: queryDateTimeUnigrams(with: keyChain, keyArray: flatKeyArray))
+      let dateTimeUnigrams = queryDateTimeUnigrams(with: keyChain, keyArray: flatKeyArray)
+      if !dateTimeUnigrams.isEmpty {
+        dateTimeUnigrams.forEach { tokenHashes.insert("\(keyChain)\t\($0.current)".hashValue) }
+        rawAllUnigrams.append(contentsOf: dateTimeUnigrams)
+      }
 
       if keyChain == "_punct_list" {
         rawAllUnigrams.append(contentsOf: getHaninSymbolMenuUnigrams())
@@ -1371,12 +1381,12 @@ extension LXAssembly {
         )
       }
       // Store in LRU cache with size limit
-      unigramLRUCache[cacheKey] = rawAllUnigrams
-      if unigramLRUCache.count > 1_024 {
-        let half = unigramLRUCache.count / 2
-        let keysToRemove = Array(unigramLRUCache.keys.prefix(half))
-        keysToRemove.forEach { unigramLRUCache.removeValue(forKey: $0) }
-      }
+      storeGrams(
+        rawAllUnigrams,
+        forCacheKey: cacheKey,
+        tokenHashes: tokenHashes,
+        minuteBucket: queryMinuteBucket
+      )
       return rawAllUnigrams
     }
 
@@ -1519,6 +1529,23 @@ extension LXAssembly {
 
     // MARK: Private
 
+    /// 檢索快取之一筆。
+    ///
+    /// `minuteBucket` 非 nil 者表示該結果含日期時間 Token：其壽命不得跨過產製當下之分鐘，
+    /// 故命中前須比對分鐘桶。`tokenHashes` 係該結果所含 Token 之身分雜湊——`InputHandler`
+    /// 於每次 `clear()` 會清空 `inputTokenHashesArray`，故命中快取時須把這些身分補回，
+    /// 否則同一分鐘內重打同一 Token 時，候選雖仍是 Token 卻不再被認出。
+    private struct GramCacheEntry {
+      let grams: [Homa.Gram]
+      let minuteBucket: Int?
+      let tokenHashes: Set<Int>
+
+      var isExpired: Bool {
+        guard let minuteBucket else { return false }
+        return minuteBucket != LXAssembly.dateTimeTokenMinuteBucket
+      }
+    }
+
     /// 笛卡爾積爆炸防禦預算上限。
     ///
     /// 當一個查詢的展開組合數量超過此值時，放棄逐組合展開、只保留原廠辭典的
@@ -1531,7 +1558,7 @@ extension LXAssembly {
 
     // LRU cache for unigramsFor
     private var unigramCacheFingerprint: Int = 0
-    private var unigramLRUCache: [String: [Homa.Gram]] = [:]
+    private var unigramLRUCache: [String: GramCacheEntry] = [:]
 
     // MARK: - 工具函式
 
@@ -1641,6 +1668,41 @@ extension LXAssembly {
       return "\(base)\tSL\(supplyLimit)"
     }
 
+    /// 自檢索快取取用一筆結果。含日期時間 Token 者跨分鐘即作廢、不另回傳。
+    private func cachedGrams(forCacheKey key: String) -> [Homa.Gram]? {
+      guard let entry = unigramLRUCache[key] else { return nil }
+      guard !entry.isExpired else {
+        unigramLRUCache.removeValue(forKey: key)
+        return nil
+      }
+      if !entry.tokenHashes.isEmpty {
+        // Token 身分不隨快取存活：`InputHandler.clear()` 會清空該集合，命中時須補回。
+        inputTokenHashesArray.formUnion(entry.tokenHashes)
+      }
+      return entry.grams
+    }
+
+    /// 存入檢索快取。`tokenHashes` 非空者即含日期時間 Token，其壽命以分鐘桶為界。
+    /// - Parameter minuteBucket: 查詢開始時之分鐘桶。須早於任何 Token 求值取得，
+    ///   如此跨分鐘之長查詢只會使條目提早作廢，絕不會以舊值冒充新一分鐘之結果。
+    private func storeGrams(
+      _ grams: [Homa.Gram],
+      forCacheKey key: String,
+      tokenHashes: Set<Int>,
+      minuteBucket: Int
+    ) {
+      unigramLRUCache[key] = GramCacheEntry(
+        grams: grams,
+        minuteBucket: tokenHashes.isEmpty ? nil : minuteBucket,
+        tokenHashes: tokenHashes
+      )
+      if unigramLRUCache.count > 1_024 {
+        let half = unigramLRUCache.count / 2
+        let keysToRemove = Array(unigramLRUCache.keys.prefix(half))
+        keysToRemove.forEach { unigramLRUCache.removeValue(forKey: $0) }
+      }
+    }
+
     /// 移出與該列同值之臨時記錄（整檔重載本會清空整個臨時表，增量路徑只清這一筆）。
     private func removeTemporaryDuplicate(ofRow row: String, isFiltering: Bool) {
       let cells = row.split(separator: " ").prefix(2).map(String.init)
@@ -1709,9 +1771,11 @@ extension LXAssembly {
         unigramLRUCache.removeAll(keepingCapacity: true)
         unigramCacheFingerprint = fingerprint
       }
-      if let cached = unigramLRUCache[cacheKey] {
+      if let cached = cachedGrams(forCacheKey: cacheKey) {
         return cached
       }
+      // 先取分鐘桶、再進行任何 Token 求值：跨分鐘之長查詢因此只會提早作廢。
+      let queryMinuteBucket = LXAssembly.dateTimeTokenMinuteBucket
       // 展開替代讀音陣列（供非原廠辭典查詢使用）。
       // 若笛卡爾積展開總量超過預算，則放棄展開、只保留原廠辭典的 "&" 連讀查詢路徑，
       // 以免在查詢過程中被笛卡爾積卡死（例如狂拼模式下的不完全拼寫）。
@@ -1822,6 +1886,9 @@ extension LXAssembly {
 
       cleanupInputTokenHashMapIfNeeded()
 
+      // 本查詢所含日期時間 Token 之身分雜湊；非空即令此快取條目以分鐘為界。
+      var tokenHashes: Set<Int> = []
+
       var expandedUnigrams: [Homa.Gram] = []
       expandedUnigrams.reserveCapacity(rawAllUnigrams.count)
       for unigram in rawAllUnigrams {
@@ -1833,6 +1900,7 @@ extension LXAssembly {
             let newScore: Double = -80 - Double(absDelta) * 0.01
             expandedUnigrams.append(.init(keyArray: flatKeyArray, value: value, score: newScore))
             let hashKey = "\(keyChain)\t\(value)".hashValue
+            tokenHashes.insert(hashKey)
             inputTokenHashesArray.insert(hashKey)
           }
         }
@@ -1871,7 +1939,13 @@ extension LXAssembly {
 
       for subKeyArray in expandedKeyArrays {
         let subKeyChain = subKeyArray.joined(separator: "-")
-        rawAllUnigrams.append(contentsOf: queryDateTimeUnigrams(with: subKeyChain, keyArray: subKeyArray))
+        let dateTimeUnigrams = queryDateTimeUnigrams(with: subKeyChain, keyArray: subKeyArray)
+        if !dateTimeUnigrams.isEmpty {
+          dateTimeUnigrams.forEach {
+            tokenHashes.insert("\(subKeyChain)\t\($0.current)".hashValue)
+          }
+          rawAllUnigrams.append(contentsOf: dateTimeUnigrams)
+        }
       }
 
       if keyChain == "_punct_list" {
@@ -1922,12 +1996,12 @@ extension LXAssembly {
           )
         )
       }
-      unigramLRUCache[cacheKey] = rawAllUnigrams
-      if unigramLRUCache.count > 1_024 {
-        let half = unigramLRUCache.count / 2
-        let keysToRemove = Array(unigramLRUCache.keys.prefix(half))
-        keysToRemove.forEach { unigramLRUCache.removeValue(forKey: $0) }
-      }
+      storeGrams(
+        rawAllUnigrams,
+        forCacheKey: cacheKey,
+        tokenHashes: tokenHashes,
+        minuteBucket: queryMinuteBucket
+      )
       return rawAllUnigrams
     }
 

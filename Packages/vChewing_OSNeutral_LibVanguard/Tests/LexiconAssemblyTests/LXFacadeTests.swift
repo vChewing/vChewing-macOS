@@ -2,6 +2,7 @@
 // ====================
 // This code is released under the SPDX-License-Identifier: `LGPL-3.0-or-later`.
 
+import Foundation
 import Homa
 import Testing
 
@@ -10,6 +11,8 @@ import LXAssemblyMaterials4Tests
 
 @Suite(.serialized)
 struct LXFacadeTests {
+  // MARK: Internal
+
   @Test
   func testReplaceDataSavesToCorrectStore() {
     defer {
@@ -71,6 +74,88 @@ struct LXFacadeTests {
     // Trigger cleanup via a simple unigram query
     _ = instance.unigramsFor(keyArray: ["ㄎㄜ"])
     #expect(instance.inputTokenHashesArray.isEmpty)
+  }
+
+  @Test
+  func testDateTimeTokenCacheExpiresAtMinuteBoundary() throws {
+    let original = LXAssembly.dateTimeTokenNowProvider
+    defer { LXAssembly.dateTimeTokenNowProvider = original }
+    var now = fixedDateTime()
+    LXAssembly.dateTimeTokenNowProvider = { now }
+
+    let factory = LXAssembly.LXFacade.makeTestFactoryDictionary(
+      textMapData: LXATestsData.textMapTestCoreLXData
+    )
+    let instance = LXAssembly.LXFacade(factory: factory)
+    let keys = ["ㄕˊ", "ㄐㄧㄢ"]
+    let keyChain = keys.joined(separator: "-")
+
+    let firstValues = instance.unigramsFor(keyArray: keys).map(\.current)
+    #expect(firstValues.contains("12:00"))
+
+    // 同一分鐘內命中快取時，Token 身分亦須一併補回（`InputHandler.clear()` 會清空該集合）。
+    instance.purgeInputTokenHashMap()
+    #expect(instance.inputTokenHashesArray.isEmpty)
+    let cachedValues = instance.unigramsFor(keyArray: keys).map(\.current)
+    #expect(cachedValues == firstValues)
+    #expect(instance.inputTokenHashesArray.contains("\(keyChain)\t12:00".hashValue))
+
+    now = now.addingTimeInterval(60)
+    let secondValues = instance.unigramsFor(keyArray: keys).map(\.current)
+    #expect(secondValues.contains("12:01"))
+    #expect(!secondValues.contains("12:00"))
+  }
+
+  @Test
+  func testDateTimeTokenInUserPhraseExpiresAtMinuteBoundary() throws {
+    let original = LXAssembly.dateTimeTokenNowProvider
+    defer { LXAssembly.dateTimeTokenNowProvider = original }
+    var now = fixedDateTime()
+    LXAssembly.dateTimeTokenNowProvider = { now }
+
+    let factory = LXAssembly.LXFacade.makeTestFactoryDictionary(
+      textMapData: LXATestsData.textMapTestCoreLXData
+    )
+    let instance = LXAssembly.LXFacade(factory: factory)
+    let keys = ["ㄎㄜ", "ㄐㄧˋ"]
+    instance.insertTemporaryData(
+      unigram: .init(keyArray: keys, value: "MACRO@TIME_SHORTENED", score: -10),
+      isFiltering: false
+    )
+    defer { instance.clearTemporaryData(isFiltering: false) }
+
+    let firstValues = instance.unigramsFor(keyArray: keys).map(\.current)
+    #expect(firstValues.contains("12:00"))
+
+    now = now.addingTimeInterval(60)
+    let secondValues = instance.unigramsFor(keyArray: keys).map(\.current)
+    #expect(secondValues.contains("12:01"))
+    #expect(!secondValues.contains("12:00"))
+  }
+
+  @Test
+  func testDateTimeTokenAlternativeKeyCacheExpiresAtMinuteBoundary() throws {
+    let original = LXAssembly.dateTimeTokenNowProvider
+    defer { LXAssembly.dateTimeTokenNowProvider = original }
+    var now = fixedDateTime()
+    LXAssembly.dateTimeTokenNowProvider = { now }
+
+    let factory = LXAssembly.LXFacade.makeTestFactoryDictionary(
+      textMapData: LXATestsData.textMapTestCoreLXData
+    )
+    let instance = LXAssembly.LXFacade(factory: factory)
+    let keys: [Homa.PossibleKey] = [
+      .multipleKeys(["ㄕˊ", "ㄕ"]),
+      .singleKey("ㄐㄧㄢ"),
+    ]
+
+    let firstValues = instance.unigramsFor(keyArray: keys, partiallyMatch: false).map(\.current)
+    #expect(firstValues.contains("12:00"))
+
+    now = now.addingTimeInterval(60)
+    let secondValues = instance.unigramsFor(keyArray: keys, partiallyMatch: false).map(\.current)
+    #expect(secondValues.contains("12:01"))
+    #expect(!secondValues.contains("12:00"))
   }
 
   @Test
@@ -390,5 +475,20 @@ struct LXFacadeTests {
     let afterSyncLoad = instance.unigramsFor(keyArray: ["ㄋㄧㄢˊ", "ㄓㄨㄥ"], partiallyMatch: false)
       .map(\.current)
     #expect(!afterSyncLoad.contains("花枝丸"), "同步載入時，新檔案不可讀即不保留舊資料。")
+  }
+
+  // MARK: Private
+
+  /// 固定時鐘：2026-06-15 12:00:00（本地時區）。日期時間 Token 之測試一律以此為原點，
+  /// 避免依賴真實時鐘而於分鐘界線附近抖動。
+  private func fixedDateTime(second: TimeInterval = 0) -> Date {
+    var components = DateComponents()
+    components.year = 2_026
+    components.month = 6
+    components.day = 15
+    components.hour = 12
+    components.minute = 0
+    components.second = 0
+    return (Calendar.current.date(from: components) ?? Date()).addingTimeInterval(second)
   }
 }

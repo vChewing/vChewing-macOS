@@ -19,6 +19,16 @@ extension LXAssembly {
     case yearGanzhi(yearDelta: Int = 0)
     case yearZodiac(yearDelta: Int = 0)
   }
+
+  /// 日期時間 Token 之「現在」來源。生產環境恆取系統時鐘；測試可注入固定時鐘，
+  /// 以驗證 Token 快取確於分鐘界線失效。
+  static var dateTimeTokenNowProvider: () -> Date = { Date() }
+
+  /// 當下之分鐘桶（自 Unix epoch 起算之整數分鐘）。日期時間 Token 之快取有效期以此為界：
+  /// 同一分鐘內可重用、跨分鐘即須重新求值。
+  static var dateTimeTokenMinuteBucket: Int {
+    Int(dateTimeTokenNowProvider().timeIntervalSince1970 / 60)
+  }
 }
 
 // MARK: - 正式對外投入使用的 API。
@@ -76,7 +86,7 @@ extension LXAssembly.InputToken {
     let locale = Locale(identifier: isCHS ? "zh-Hans" : "zh-Hant-TW")
     let formatter = DateFormatter()
     formatter.locale = locale
-    let currentDate = Date()
+    let currentDate = LXAssembly.dateTimeTokenNowProvider()
     var dateToDescribe = currentDate // 接下來會針對給定參數修正這個資料值。
     var results: [String] = []
 
