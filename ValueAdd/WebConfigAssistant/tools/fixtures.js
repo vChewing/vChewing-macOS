@@ -43,7 +43,7 @@ const SCENARIOS = [
     description: '由唯音輸入法配置助手生成：全新使用者，以漢語拼音打字。',
     profile: { origin: 'newbie', typing: 'pinyin' },
     fillAllPages: true,
-    manualAnswers: { UseExternalFactoryDict: true },
+    manualAnswers: { UseAftermarketCoreLexicon: true },
   },
   {
     name: 'minimal-sparse',

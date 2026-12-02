@@ -11,7 +11,7 @@
   "SecurityHardenedCompositionBuffer": false,
   "CheckAbusersOfSecureEventInputAPI": true,
   "CheckUpdateAutomatically": false,
-  "UseExternalFactoryDict": false,
+  "UseAftermarketCoreLexicon": false,
   "KanjiConversionPreferences": 0,
   "KeyboardParser4Zhuyin": 0,
   "ShowModeDescriptionOnActivatingServer": false,
