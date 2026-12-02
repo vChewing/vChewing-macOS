@@ -113,6 +113,10 @@ extension AppDelegate {
       NSUserNotificationCenter.default.delegate = self
     }
 
+    // 偏好糾偏與舊鍵遷移必須早於下方之辭典載入（`connectCoreDB`）：
+    // `aftermarketCoreLexiconPath()` 依賴 `useAftermarketCoreLexicon`，舊鍵未搬移即誤判為關閉。
+    // 本函式含 `migrateDeprecatedSettings()` 且冪等；此處跑完後，辭典載入之入口另有一道
+    // `fixOddPreferencesCore()` 之保險（見 `LXMgr.connectCoreDB`）。
     PrefMgr.shared.fixOddPreferences()
 
     // 先註冊允許的 selector 白名單，再啟用最終完整性檢查。
@@ -170,8 +174,8 @@ extension AppDelegate {
         if LXMgr.userDataFolderExists { lockedMonitor.startMonitoring() }
       }
     }
-
-    PrefMgr.shared.fixOddPreferences()
+    // 此處原有第二次 `fixOddPreferences()`；兩次呼叫之間只有「排入 async 區塊」與
+    // 清除 POM 崩潰旗標，皆不改變需糾偏之偏好 ⇒ 第二次為冗餘，已撤（P379）。
   }
 
   public func applicationWillTerminate(_: Notification) {

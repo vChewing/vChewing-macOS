@@ -111,6 +111,10 @@ public final class LXMgr {
   // 兩份辭典分開載入：內建（同捆）者係主實例，只載入一次；副廠核心辭典疊加於其上。
   // 偏好開關之往復只走 `reloadAftermarketCoreLexicon()`，不會令主實例重載。
   public static func connectCoreDB(dbPath: String? = nil) {
+    // 辭典載入之唯一入口：偏好之舊鍵遷移必須先完成，否則 `aftermarketCoreLexiconPath()`
+    // 會把「舊鍵尚未搬移」誤判為「偏好關閉」。`fixOddPreferencesCore()` 冪等且只讀寫偏好，
+    // 故可作為起動路徑（AppDelegate 已先跑一次完整版）與 RevLookup／掛具之共同保險。
+    PrefMgr.shared.fixOddPreferencesCore()
     let bundledPath = Self.bundledCoreLexiconPath()
     guard let primaryPath = dbPath ?? bundledPath else {
       fatalError("vChewing bundled core lexicon (TextMap) not found.")
