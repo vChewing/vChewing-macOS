@@ -7,7 +7,9 @@ import Foundation
 // MARK: - UserDef
 
 /// 偏好鍵之命名紀律：
-/// - `rawValue` 即 `UserDefaults` 之鍵，一經發佈即不可更名。
+/// - `rawValue` 即 `UserDefaults` 之鍵。**一經發佈即不得更名**；唯一例外是同時提供冪等遷移
+///   （`PrefMgr.migrateDeprecatedSettings()`：以舊鍵存在與否為閘、搬值後移除舊鍵）。
+///   既有之例：`UseExternalFactoryDict` → `UseAftermarketCoreLexicon`（P379）。
 /// - **不得以 ASCII 雙底線 `__` 開頭**：該前綴保留給偏好交換格式之中介鍵
 ///   （`__UserDefMeta`），而匯入端對根層所有 `__` 起頭之鍵一律**無條件摘除**
 ///   ——故以 `__` 開頭之偏好鍵會永遠無法匯入。
@@ -38,8 +40,9 @@ public enum UserDef: String, CaseIterable, Identifiable, Sendable {
   case kUserDataFolderSpecified = "UserDataFolderSpecified"
   case kCheckUpdateAutomatically = "CheckUpdateAutomatically"
   /// 是否盡量使用副廠核心辭典（舊稱「外置原廠辭典」）。
-  /// - Note: `rawValue` 仍為 `UseExternalFactoryDict`——既有使用者之偏好與配置包不得因改名失效。
-  case kUseAftermarketCoreLexicon = "UseExternalFactoryDict"
+  /// - Note: 舊儲存鍵 `UseExternalFactoryDict` 由 `PrefMgr.migrateDeprecatedSettings()` 冪等遷移：
+  ///   舊鍵存在即承接其值並移除（兩鍵並存時以舊鍵為準）。
+  case kUseAftermarketCoreLexicon = "UseAftermarketCoreLexicon"
   case kKanjiConversionPreferences = "KanjiConversionPreferences"
   case kKeyboardParser4Pinyin = "KeyboardParser4Pinyin"
   case kKeyboardParser4Zhuyin = "KeyboardParser4Zhuyin"

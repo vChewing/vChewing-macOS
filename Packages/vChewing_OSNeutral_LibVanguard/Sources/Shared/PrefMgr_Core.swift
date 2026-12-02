@@ -802,5 +802,13 @@ extension PrefMgr {
       furiousTypingEnabled4Pinyin = defaults.bool(forKey: "FuriousTypingEnabled")
       defaults.removeObject(forKey: "FuriousTypingEnabled")
     }
+    // 遷移舊設定：外置原廠辭典 → 副廠核心辭典（P379）。
+    // 舊鍵存在即搬值並移除；兩鍵並存時以舊鍵為準（沿 `FuriousTypingEnabled` 等段之既有慣例）。
+    // 以「舊鍵存在與否」為閘、處理完即刪，故冪等（本函式於每次 `activateServer()` 執行）。
+    let legacyAftermarketKey = "UseExternalFactoryDict"
+    if defaults.object(forKey: legacyAftermarketKey) != nil {
+      useAftermarketCoreLexicon = defaults.bool(forKey: legacyAftermarketKey)
+      defaults.removeObject(forKey: legacyAftermarketKey)
+    }
   }
 }
