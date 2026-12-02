@@ -16,7 +16,7 @@ import Testing
 /// 病灶（Phase 242）：`LXFacade.replaceData(textData:for:save:)` 與
 /// `LXFacade.loadUserSymbolData(path:)` 會熱置換使用者子語言模組的資料，卻未作廢
 /// `unigramsFor` 的 LRU 快取。同一行程內，只要某讀音在資料變更**之前**被查過一次，
-/// 變更後的查詢就會持續拿到變更前的結果——直到其他狀態（`config`／原廠辭典世代／
+/// 變更後的查詢就會持續拿到變更前的結果——直到其他狀態（`config`／原廠核心辭典世代／
 /// POM 世代／磁帶世代／額外掛載來源世代）恰巧變動而順帶作廢快取為止。
 ///
 /// 磁帶（cassette）資料為**靜態**、而查詢快取為**逐實例**，靜態端無法逐一通知既有實例，

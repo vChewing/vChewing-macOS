@@ -17,7 +17,7 @@ vanguard-bench —— 以外部辭典驅動真 InputSession，量測每次按鍵
   swift run VanguardBench --textmap <path> [選項]
 
 必要參數：
-  --textmap <path>   `.txtMap` 辭典檔之路徑（本倉不捆原廠辭典，須自外部傳入）。
+  --textmap <path>   `.txtMap` 辭典檔之路徑（本倉不捆原廠核心辭典，須自外部傳入）。
 
 選項：
   --keys <string>    按鍵序列；每字元即一次 keyDown，`\\n` 為 Enter（預設 `su3\\n`）。
@@ -25,8 +25,9 @@ vanguard-bench —— 以外部辭典驅動真 InputSession，量測每次按鍵
   --warmup <int>     暖機輪數（預設 10；不計入統計）。
   --reset            每輪開始前清空組字狀態（否則第二輪起會量到「狀態飽和後」的低成本）。
   --load-only        只載入辭典並印出載入耗時，不驅動按鍵。
-  --trusted          略過 VALUES 逐行驗證（量載入成本用；外部辭典預設嚴格）。
-  --fallback <path>  逐 table 回退之辭典（模擬 app 之外置＋內建雙辭典）。
+  --trusted          略過 VALUES 逐行驗證（量載入成本用；受測辭典預設嚴格）。
+  --fallback <path>  基底（內建）核心辭典；`--textmap` 作為副廠核心辭典疊加其上
+                     （模擬 app 之內建＋副廠雙辭典）。
   --query <keys>     只量同一組讀音之冷、熱查詢耗時（以 `-` 分隔多個讀音）。
   --trie-query <keys> 只量 trie 之冷查詢（以 `-` 分隔多個讀音；逐一列各 entry type）。
   --query-alt <v1,v2,…> 只量「單一讀音位置之多個替代」之冷、熱查詢。

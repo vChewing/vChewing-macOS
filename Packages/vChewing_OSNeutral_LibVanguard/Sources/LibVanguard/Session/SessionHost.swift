@@ -153,7 +153,7 @@ public final class SessionHost {
 // MARK: - 辭典資源（P316）
 
 extension SessionHost {
-  /// 本宿主所持之原廠辭典物件：`lexicon(for:)` 之兩份副本共享同一份 TextMap 與磁帶，
+  /// 本宿主所持之原廠核心辭典物件：`lexicon(for:)` 之兩份副本共享同一份 TextMap 與磁帶，
   /// 故「連上測試辭典」只影響本宿主，不再波及行程內其他宿主與其他測試套房。
   public var factoryDictionary: LexiconAssembly.FactoryDictionary {
     get {

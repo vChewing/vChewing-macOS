@@ -7,7 +7,7 @@ import TrieKit
 
 // MARK: - FactoryDictionary
 
-/// 原廠辭典、磁帶資料、注音文資料的持有者（P316）。
+/// 原廠核心辭典、磁帶資料、注音文資料的持有者（P316）。
 ///
 /// 這三項在 `LXFacade` 尚為「靜態命名空間」時是行程級全域，於是「換一份辭典」必然是全有全無：
 /// 任何一份 `LXFacade` 實例都無從持有自己的一份，兩個測試套房也不可能真並行。
@@ -16,6 +16,12 @@ import TrieKit
 /// - 生產：`FactoryDictionary.shared` 由 `Shared.InputMode.lexicon` 之兩份實例共持
 ///   ——同一份 TextMap 只解析一次、反查索引只建一次，行為與記憶體佔用皆與舊制相同。
 /// - 測試：各套房自持一份，於是「連上測試辭典」與「斷開」只影響該套房自己。
+///
+/// 原廠核心辭典分兩份實例：
+///
+/// - `trie`：內建（同捆）者，係**主實例**。行程內只載入一次；偏好異動不得使它重載。
+/// - `aftermarketTrie`：副廠核心辭典（舊稱「外置原廠辭典」），可有可無。載入後逐 table
+///   優先於主實例取用；偏好異動只增減這一份，主實例不動。
 ///
 /// 「世代計數器」亦隨之搬家：辭典與磁帶的異動只令**持有該份資料**的實例之查詢快取失效，
 /// 不再因為別處換了一張磁帶而全體作廢。
@@ -29,44 +35,47 @@ public final class FactoryDictionary: @unchecked Sendable {
   /// 預設共享實例（生產環境與舊有靜態 API 之落點）。
   public static var shared = FactoryDictionary()
 
-  /// 原廠辭典（TextMapTrie）。指派即遞增辭典世代。
+  /// 內建（同捆）原廠核心辭典（TextMapTrie；主實例）。指派即遞增辭典世代。
+  ///
+  /// 本實例擔負兩個角色：既是預設的查詢對象，也是副廠核心辭典缺某個 table 時的補位者。
+  /// 其載入時機只有起動與顯式重連；偏好異動不得令其重載。
   public var trie: VanguardTrie.TextMapTrie? {
     didSet {
       dictionaryGeneration &+= 1
     }
   }
 
-  /// 原廠辭典之回退實例（通常是 app 同捆者）。指派即遞增辭典世代。
+  /// 副廠核心辭典（TextMapTrie；舊稱「外置原廠辭典」）。指派即遞增辭典世代。
   ///
-  /// 僅當 `trie` 缺某個 entry type 之 table 時，該 type 的查詢才落到此處；
-  /// 語義見 `trie(for:)`。
-  public var fallbackTrie: VanguardTrie.TextMapTrie? {
+  /// 可有可無：偏好關閉、檔案不存在或載入失敗時為 `nil`，此時所有查詢落回 `trie`。
+  /// 載入後，凡本實例持有之 entry type 皆優先於 `trie` 取用；語義見 `trie(for:)`。
+  public var aftermarketTrie: VanguardTrie.TextMapTrie? {
     didSet {
       dictionaryGeneration &+= 1
     }
   }
 
-  /// 依 entry type 決定本次查詢應落哪一個原廠辭典實例。
+  /// 依 entry type 決定本次查詢應落哪一份原廠核心辭典實例。
   ///
-  /// - 沒有任何回退實例時，恆回 `trie`（舊行為）。
-  /// - `trie` 對該 type 至少有一筆條目時，回 `trie`——**不**與回退實例合流。
-  /// - `trie` 對該 type 零條目時，回 `fallbackTrie`；回退實例亦無該 type 時，
+  /// - 沒有副廠核心辭典時，恆回 `trie`（內建者）。
+  /// - 副廠核心辭典對該 type 至少有一筆條目時，回副廠實例——**不**與內建者合流。
+  /// - 副廠核心辭典對該 type 零條目時，回內建 `trie`；內建者亦無該 type 時，
   ///   呼叫端拿到的自然仍是空結果。
-  /// - `filterType` 為空（跨 type 查詢）或非單一 type 時，回 `trie`：
+  /// - `filterType` 為空（跨 type 查詢）或非單一 type 時，回副廠實例（若已載入）：
   ///   跨 type 的逐表合流不在本函式之語義內。
   public func trie(for type: VanguardTrie.Trie.EntryType) -> VanguardTrie.TextMapTrie? {
     guard !type.isEmpty, Self.discreteEntryTypeIDs.contains(type.rawValue) else {
-      return trie ?? fallbackTrie
+      return aftermarketTrie ?? trie
     }
-    if let trie, trie.hasEntries(ofType: type) { return trie }
-    return fallbackTrie ?? trie
+    if let aftermarketTrie, aftermarketTrie.hasEntries(ofType: type) { return aftermarketTrie }
+    return trie ?? aftermarketTrie
   }
 
   // MARK: Internal
 
   var plainBopomofo = LXAssembly.LXPlainBopomofo()
 
-  /// 原廠辭典世代計數器。
+  /// 原廠核心辭典世代計數器。
   private(set) var dictionaryGeneration: Int = 0
   /// 磁帶資料世代計數器。
   private(set) var cassetteGeneration: Int = 0

@@ -21,7 +21,7 @@ extension VanguardTrie.Trie.EntryType {
   }
 }
 
-// MARK: - Factory Dictionary Lifecycle
+// MARK: - Core Lexicon Lifecycle
 
 extension LXAssembly.LXFacade {
   public enum FactoryCoreLookupStrategy {
@@ -32,55 +32,37 @@ extension LXAssembly.LXFacade {
     case strictSuperset
   }
 
-  /// 連接原廠辭典。
+  /// 連接內建（同捆）原廠核心辭典（主實例）。
+  ///
+  /// 主實例在行程內只需載入一次：偏好異動時**不得**走這條路重載它。切換「副廠核心辭典」
+  /// 一律改走 ``connectAftermarketCoreLexicon(textMapPath:validateValues:completionHandler:)``
+  /// 或 ``disconnectAftermarketCoreLexicon()``。
   /// - Parameters:
-  ///   - textMapPath: 主辭典路徑。
-  ///   - fallbackTextMapPath: 回退辭典路徑（通常是 app 同捆者）。主辭典缺某個
-  ///     entry type 之 table 時，該 table 的查詢改落此處；語義見 `FactoryDictionary.trie(for:)`。
-  ///   - dropPreviousConnection: 連接前是否先斷開既有連線。
-  ///   - validateValues: 是否逐行驗證主辭典之 VALUES。
-  ///   - validateFallbackValues: 是否逐行驗證回退辭典之 VALUES。回退辭典若為受簽章保護之
-  ///     bundled 資產，可傳 `false` 以省下驗證成本。
-  ///   - completionHandler: 完成回呼。回退辭典載入失敗不會令整體失敗（僅記日誌）。
-  public static func connectFactoryDictionary(
+  ///   - textMapPath: 內建原廠核心辭典之路徑。
+  ///   - validateValues: 是否逐行驗證 VALUES。受簽章保護之同捆資產可傳 `false`。
+  ///   - completionHandler: 完成回呼。非同步路徑之回呼亦在主佇列上執行。
+  public static func connectBundledCoreLexicon(
     textMapPath: String,
-    fallbackTextMapPath: String? = nil,
-    dropPreviousConnection: Bool = true,
     validateValues: Bool = true,
-    validateFallbackValues: Bool = true,
     completionHandler: (@Sendable (Bool) -> ())? = nil
   ) {
-    if dropPreviousConnection {
-      disconnectFactoryDictionary()
-    }
-
-    guard let resolvedTextMapPath = resolveTextMapPath(from: textMapPath) else {
-      vCLMLog("Factory TextMap path not found: \(textMapPath)")
+    guard let resolvedPath = resolveTextMapPath(from: textMapPath) else {
+      vCLMLog("Bundled core lexicon path not found: \(textMapPath)")
       completionHandler?(false)
       return
-    }
-    let resolvedFallbackPath = fallbackTextMapPath.flatMap { resolveTextMapPath(from: $0) }
-    if fallbackTextMapPath != nil, resolvedFallbackPath == nil {
-      vCLMLog("Factory fallback TextMap path not found: \(fallbackTextMapPath ?? "")")
     }
 
     if !asyncLoadingUserData {
       do {
-        let textMapData = try Data(contentsOf: URL(fileURLWithPath: resolvedTextMapPath), options: [.mappedIfSafe])
+        let textMapData = try Data(contentsOf: URL(fileURLWithPath: resolvedPath), options: [.mappedIfSafe])
         let newTrie = try VanguardTrie.TextMapTrie(data: textMapData, validateValues: validateValues)
-        let newFallbackTrie = loadFallbackFactoryTrie(
-          at: resolvedFallbackPath,
-          validateValues: validateFallbackValues
-        )
         factoryTrie = newTrie
-        FactoryDictionary.shared.fallbackTrie = newFallbackTrie
-        vCLMLog("Factory TextMap loading complete: \(resolvedTextMapPath)")
+        vCLMLog("Bundled core lexicon loading complete: \(resolvedPath)")
         completionHandler?(true)
         return
       } catch {
-        vCLMLog("Factory TextMap loading failed: \(error.localizedDescription)")
+        vCLMLog("Bundled core lexicon loading failed: \(error.localizedDescription)")
         factoryTrie = nil
-        FactoryDictionary.shared.fallbackTrie = nil
         completionHandler?(false)
         return
       }
@@ -88,20 +70,14 @@ extension LXAssembly.LXFacade {
       LXAssembly.fileHandleQueue.async {
         mainSync {
           do {
-            let textMapData = try Data(contentsOf: URL(fileURLWithPath: resolvedTextMapPath), options: [.mappedIfSafe])
+            let textMapData = try Data(contentsOf: URL(fileURLWithPath: resolvedPath), options: [.mappedIfSafe])
             let newTrie = try VanguardTrie.TextMapTrie(data: textMapData, validateValues: validateValues)
-            let newFallbackTrie = loadFallbackFactoryTrie(
-              at: resolvedFallbackPath,
-              validateValues: validateFallbackValues
-            )
             factoryTrie = newTrie
-            FactoryDictionary.shared.fallbackTrie = newFallbackTrie
-            vCLMLog("Factory TextMap async loading complete: \(resolvedTextMapPath)")
+            vCLMLog("Bundled core lexicon async loading complete: \(resolvedPath)")
             completionHandler?(true)
           } catch {
-            vCLMLog("Factory TextMap async loading failed: \(error.localizedDescription)")
+            vCLMLog("Bundled core lexicon async loading failed: \(error.localizedDescription)")
             factoryTrie = nil
-            FactoryDictionary.shared.fallbackTrie = nil
             completionHandler?(false)
           }
         }
@@ -110,34 +86,78 @@ extension LXAssembly.LXFacade {
     }
   }
 
-  private static func loadFallbackFactoryTrie(
-    at path: String?,
-    validateValues: Bool
-  )
-    -> VanguardTrie.TextMapTrie? {
-    guard let path else { return nil }
-    do {
-      let data = try Data(contentsOf: URL(fileURLWithPath: path), options: [.mappedIfSafe])
-      return try VanguardTrie.TextMapTrie(data: data, validateValues: validateValues)
-    } catch {
-      vCLMLog("Factory fallback TextMap loading failed: \(error.localizedDescription)")
-      return nil
+  /// 連接副廠核心辭典（舊稱「外置原廠辭典」）。
+  ///
+  /// 本方法**只動**`FactoryDictionary.aftermarketTrie`，不觸碰內建主實例：故偏好開關之
+  /// 往復只增減這一份辭典，內建者不重載。載入成功後凡副廠實例持有之 entry type 皆優先取用。
+  /// - Parameters:
+  ///   - textMapPath: 副廠核心辭典之路徑。
+  ///   - validateValues: 是否逐行驗證 VALUES。外部檔案維持嚴格驗證。
+  ///   - completionHandler: 完成回呼。非同步路徑之回呼亦在主佇列上執行。
+  public static func connectAftermarketCoreLexicon(
+    textMapPath: String,
+    validateValues: Bool = true,
+    completionHandler: (@Sendable (Bool) -> ())? = nil
+  ) {
+    guard let resolvedPath = resolveTextMapPath(from: textMapPath) else {
+      vCLMLog("Aftermarket core lexicon path not found: \(textMapPath)")
+      completionHandler?(false)
+      return
+    }
+
+    if !asyncLoadingUserData {
+      do {
+        let textMapData = try Data(contentsOf: URL(fileURLWithPath: resolvedPath), options: [.mappedIfSafe])
+        let newTrie = try VanguardTrie.TextMapTrie(data: textMapData, validateValues: validateValues)
+        FactoryDictionary.shared.aftermarketTrie = newTrie
+        vCLMLog("Aftermarket core lexicon loading complete: \(resolvedPath)")
+        completionHandler?(true)
+        return
+      } catch {
+        vCLMLog("Aftermarket core lexicon loading failed: \(error.localizedDescription)")
+        FactoryDictionary.shared.aftermarketTrie = nil
+        completionHandler?(false)
+        return
+      }
+    } else {
+      LXAssembly.fileHandleQueue.async {
+        mainSync {
+          do {
+            let textMapData = try Data(contentsOf: URL(fileURLWithPath: resolvedPath), options: [.mappedIfSafe])
+            let newTrie = try VanguardTrie.TextMapTrie(data: textMapData, validateValues: validateValues)
+            FactoryDictionary.shared.aftermarketTrie = newTrie
+            vCLMLog("Aftermarket core lexicon async loading complete: \(resolvedPath)")
+            completionHandler?(true)
+          } catch {
+            vCLMLog("Aftermarket core lexicon async loading failed: \(error.localizedDescription)")
+            FactoryDictionary.shared.aftermarketTrie = nil
+            completionHandler?(false)
+          }
+        }
+      }
+      return
     }
   }
 
-  /// 斷開**本實例**所持之原廠辭典。
+  /// 斷開**本實例**所持之原廠核心辭典（兩份實例一併釋放）。
   public func disconnectFactoryDictionary() {
     factory.trie = nil
-    factory.fallbackTrie = nil
+    factory.aftermarketTrie = nil
   }
 
+  /// 斷開行程級共享之原廠核心辭典（兩份實例一併釋放）。
   public static func disconnectFactoryDictionary() {
     FactoryDictionary.shared.trie = nil
-    FactoryDictionary.shared.fallbackTrie = nil
+    FactoryDictionary.shared.aftermarketTrie = nil
   }
 
-  /// 驗證外部 TextMap 工廠辭典檔案的 schema 正確性。
-  /// 僅解析並校驗，不修改全域 factoryTrie 狀態。
+  /// 只釋放副廠核心辭典，內建主實例不動。
+  public static func disconnectAftermarketCoreLexicon() {
+    FactoryDictionary.shared.aftermarketTrie = nil
+  }
+
+  /// 驗證副廠核心辭典（外部 TextMap）檔案的 schema 正確性。
+  /// 僅解析並校驗，不修改主實例之狀態。
   /// - Parameter path: TextMap 檔案路徑
   /// - Returns: (isValid: Bool, errorDescription: String?)
   public static func validateFactoryTextMapFile(at path: String) -> (isValid: Bool, errorDescription: String?) {
@@ -185,12 +205,12 @@ extension LXAssembly.LXFacade {
 
     do {
       factory.trie = try VanguardTrie.TextMapTrie(data: Data(textMapData.utf8))
-      factory.fallbackTrie = nil
+      factory.aftermarketTrie = nil
       return true
     } catch {
       vCLMLog("Factory TextMap test fixture loading failed: \(error.localizedDescription)")
       factory.trie = nil
-      factory.fallbackTrie = nil
+      factory.aftermarketTrie = nil
       return false
     }
   }
@@ -208,14 +228,14 @@ extension LXAssembly.LXFacade {
     return result
   }
 
-  /// 反查：主辭典查得之讀音在前，回退辭典補其缺者；兩者皆無即 `nil`。
+  /// 反查：副廠核心辭典查得之讀音在前，內建原廠核心辭典補其缺者；兩者皆無即 `nil`。
   ///
-  /// 反查沒有 type 參數，故不走逐 table 回退，而是逐字合流（同一讀音只留一次）。
+  /// 反查沒有 type 參數，故不走逐 table 取用，而是逐字合流（同一讀音只留一次）。
   public static func getFactoryReverseLookupData(with kanji: String) -> [String]? {
-    let primary = factoryTrie?.reverseLookup(for: kanji) ?? []
-    let fallback = FactoryDictionary.shared.fallbackTrie?.reverseLookup(for: kanji) ?? []
+    let aftermarket = FactoryDictionary.shared.aftermarketTrie?.reverseLookup(for: kanji) ?? []
+    let bundled = factoryTrie?.reverseLookup(for: kanji) ?? []
     var seen: Set<String> = []
-    let merged = (primary + fallback).filter { seen.insert($0).inserted }
+    let merged = (aftermarket + bundled).filter { seen.insert($0).inserted }
     return merged.isEmpty ? nil : merged
   }
 
@@ -235,7 +255,7 @@ extension LXAssembly.LXFacade {
       entryType: .letterPunctuations,
       includeHalfWidthVariants: false
     )
-    // P359：標點已移出原廠辭典；辭典無此鍵時由子模組供應。
+    // P359：標點已移出原廠核心辭典；辭典無此鍵時由子模組供應。
     return factoryGrams.isEmpty
       ? lxFactoryPunctuation.baseUnigramsFor(keyArray: ["_punct_list"])
       : factoryGrams
@@ -385,7 +405,7 @@ extension LXAssembly.LXFacade {
     )
   }
 
-  /// 「&」連讀查詢的原廠辭典版本，可指定逐位置前綴語義（與 `partialMatchEnabled` 偏好無關）。
+  /// 「&」連讀查詢的原廠核心辭典版本，可指定逐位置前綴語義（與 `partialMatchEnabled` 偏好無關）。
   /// 供狂拼整詞簡拼查詢（R2-α）使用：簡拼整詞查詢恆為逐位置前綴比對。
   /// - Parameter supplyLimit: 該型別之供給上限（每查詢、跨各組合累計）；nil＝不限。
   ///   `keysChopped` 之一格含 N 個替代讀音時會展開為 N 次查詢，本上限**跨展開累計**，
@@ -588,7 +608,7 @@ extension LXAssembly.LXFacade {
     return true
   }
 
-  /// 「原廠辭典僅傳回符合全字庫讀音者」之單一出口（單鍵路徑與替代讀音路徑共用）。
+  /// 「原廠核心辭典僅傳回符合全字庫讀音者」之單一出口（單鍵路徑與替代讀音路徑共用）。
   ///
   /// 判準一律取**該元圖自身之讀音**（`unigram.keyArray`）——這既是
   /// `kFilterNonCNSReadingsForCHTInput` 之語義，也令兩條查詢路徑共用同一規則。舊制之替代讀音
@@ -648,7 +668,7 @@ extension LXAssembly.LXFacade {
          Self.isKanaSyllableValue(entry.value) {
         continue
       }
-      // 當前打字方式所屬那一側之狂打啟用時，抑制來自原廠辭典（TextMapTrie）的注音文資料。
+      // 當前打字方式所屬那一側之狂打啟用時，抑制來自原廠核心辭典（TextMapTrie）的注音文資料。
       if entryType == .zhuyinwen, config.shouldSuppressFactoryZhuyinwenData {
         continue
       }
@@ -702,7 +722,7 @@ extension LXAssembly.LXFacade {
          Self.isKanaSyllableValue(queriedGram.value) {
         continue
       }
-      // 當前打字方式所屬那一側之狂打啟用時，抑制來自原廠辭典（TextMapTrie）的注音文資料。
+      // 當前打字方式所屬那一側之狂打啟用時，抑制來自原廠核心辭典（TextMapTrie）的注音文資料。
       if entryType == .zhuyinwen, config.shouldSuppressFactoryZhuyinwenData {
         continue
       }

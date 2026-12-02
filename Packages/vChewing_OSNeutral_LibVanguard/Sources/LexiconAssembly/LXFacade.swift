@@ -20,7 +20,7 @@ extension LXAssembly {
   /// 且不會被誤認為「用於分隔讀音的實際空格」。
   ///
   /// - Remark: 這兩把鍵與 `_punct_list` 同屬「保留給輸入法內部使用的虛擬鍵」，
-  ///   但在資料來源上不同：`_punct_list` 由原廠辭典實際持有，
+  ///   但在資料來源上不同：`_punct_list` 由原廠核心辭典實際持有，
   ///   而 `_SPACE_HW` / `_SPACE_FW` 純粹由程式就地合成、辭典內查無此鍵。
   public enum VirtualSpaceKey: String, CaseIterable, Sendable {
     /// 半形空白：由 `Space` 鍵插入。
@@ -111,7 +111,7 @@ extension LXAssembly {
       public var allowRescoringSingleKanjiCandidates = false
       public var bypassUserPhrasesData = false
       public var suppressFactoryUnigramsOfKanaSyllables = false
-      /// 是否抑制來自原廠辭典（TextMapTrie）的注音文（zhuyinwen）資料。
+      /// 是否抑制來自原廠核心辭典（TextMapTrie）的注音文（zhuyinwen）資料。
       ///
       /// 語意為「**狂打確實生效中**」——三個維度之合取（模式 ∧ 當前打字方式所屬那一側 ∧
       /// 該側之狂打開關）。模式維度即「磁帶與逐字選字（SCPC）下狂打不生效 ⇒ 不抑制」，
@@ -141,7 +141,7 @@ extension LXAssembly {
       // MARK: Public
 
       /// 目前已掛載的「額外」語言模組來源，依掛載順序。
-      /// 原廠辭典與各使用者子模組不在此列——它們由 `LXFacade` 自身直接供給。
+      /// 原廠核心辭典與各使用者子模組不在此列——它們由 `LXFacade` 自身直接供給。
       public var mountedGramSuppliers: [any LexiconGramSupplierProtocol] {
         lxFacade.mountedGramSuppliers
       }
@@ -232,7 +232,7 @@ extension LXAssembly {
 
       /// 狂拼整詞簡拼查詢（R2-α）：給定「每位置的 & 連接前綴候選」，回傳整詞候選。
       ///
-      /// 原廠辭典走「&」連讀有界路徑（逐位置 byte 前綴比對，恆為 partial 語義、與偏好無關）；
+      /// 原廠核心辭典走「&」連讀有界路徑（逐位置 byte 前綴比對，恆為 partial 語義、與偏好無關）；
       /// 使用者片語走多位置前綴交集掃描（有界、訪問鍵數與乘積無關）。
       /// 依分數降冪排序、依詞值去重（保留分數最高者）。
       public func abbreviatedWordCandidates(keysChopped: [String]) -> [Homa.Gram] {
@@ -309,7 +309,7 @@ extension LXAssembly {
     /// 測試可注入專屬之後端，使整個實例之使用者資料讀寫一概不落地。
     public let locator: any UserDataLocator
 
-    /// 原廠辭典／磁帶／注音文三項資源之持有者（P316）。預設為行程級共享者；
+    /// 原廠核心辭典／磁帶／注音文三項資源之持有者（P316）。預設為行程級共享者；
     /// 注入專屬者即可令本實例之辭典狀態與他處無涉（測試即藉此並行）。
     public let factory: FactoryDictionary
 
@@ -355,25 +355,25 @@ extension LXAssembly {
       asyncLoadingUserData = !OSUtils.isRunningUnitTests
     }
 
-    /// 清除原廠辭典的所有 QueryBuffer 快取。
+    /// 清除原廠核心辭典（兩份實例）的所有 QueryBuffer 快取。
     /// 應在適當的時機呼叫，避免舊查詢結果污染新的查詢。
     public static func flushTrieCaches() {
       FactoryDictionary.shared.trie?.flushCaches()
-      FactoryDictionary.shared.fallbackTrie?.flushCaches()
+      FactoryDictionary.shared.aftermarketTrie?.flushCaches()
     }
 
-    /// 釋放原廠辭典反查索引佔用的記憶體。
+    /// 釋放原廠核心辭典（兩份實例）反查索引佔用的記憶體。
     /// 關閉獨立 RevLookup 視窗後可呼叫；下次反查會自動重新建立。
     public static func flushFactoryReverseLookupIndex() {
       FactoryDictionary.shared.trie?.flushReverseLookupIndex()
-      FactoryDictionary.shared.fallbackTrie?.flushReverseLookupIndex()
+      FactoryDictionary.shared.aftermarketTrie?.flushReverseLookupIndex()
     }
 
-    /// 預先建立原廠辭典反查索引。
+    /// 預先建立原廠核心辭典（兩份實例）之反查索引。
     /// 在 RevLookup 視窗顯示時呼叫，使首次查詢無需等待 lazy build。
     public static func preloadFactoryReverseLookupIndex() {
       FactoryDictionary.shared.trie?.ensureReverseLookupIndex()
-      FactoryDictionary.shared.fallbackTrie?.ensureReverseLookupIndex()
+      FactoryDictionary.shared.aftermarketTrie?.ensureReverseLookupIndex()
     }
 
     public func setCassetCandidateKeyValidator(_ validator: @Sendable @escaping (String) -> Bool) {
@@ -447,7 +447,7 @@ extension LXAssembly {
       config.shouldSuppressFactoryZhuyinwenData = furiousModeInEffect && furiousSideEnabled
     }
 
-    /// 判斷該「詞值＋讀音」配對是否為**控頻覆寫**之對象（使用辭典與原廠辭典同值同音）。
+    /// 判斷該「詞值＋讀音」配對是否為**控頻覆寫**之對象（使用辭典與原廠核心辭典同值同音）。
     ///
     /// 供狂拼 α 之自動套用把關：控頻係使用者為「候選陳列排序」所設之權重偏好，不足以作為
     /// 「輸入明確」之證據——否則一經控頻之詞即會在鍵入其簡拼時被靜默套用、連候選窗都不出現
@@ -477,7 +477,7 @@ extension LXAssembly {
     }
 
     /// 清除所有使用者來源的資料（片語、濾除表、符號、關聯詞、置換表、LRU 快取、InputToken 雜湊）。
-    /// 不影響原廠辭典（factoryTrie）與漸退記憶模組（lxPerceptor）。
+    /// 不影響原廠核心辭典（`factoryTrie` 與副廠實例）與漸退記憶模組（lxPerceptor）。
     /// 在切換使用者片語辭典目錄時必須呼叫此方法，以確保舊目錄的資料不會殘留。
     public func purgeUserData() {
       lxUserPhrases.clear()
@@ -875,6 +875,8 @@ extension LXAssembly {
 
     static var cassetteGeneration: Int { FactoryDictionary.shared.cassetteGeneration }
 
+    /// 內建（同捆）原廠核心辭典之轉發入口（`FactoryDictionary.shared.trie`）。
+    /// 副廠核心辭典住 `FactoryDictionary.shared.aftermarketTrie`，不經此入口。
     static var factoryTrie: VanguardTrie.TextMapTrie? {
       get { FactoryDictionary.shared.trie }
       set { FactoryDictionary.shared.trie = newValue }
@@ -909,7 +911,7 @@ extension LXAssembly {
     )
     var lxReplacements = LXReplacements()
     var lxAssociates = LXAssociates()
-    /// 原廠標點子模組（資料已自原廠辭典抽離，見 P359）。
+    /// 原廠標點子模組（資料已自原廠核心辭典抽離，見 P359）。
     var lxFactoryPunctuation = FactoryPunctuation.shared
     /// 使用者自訂候選字詞排序表（只影響候選窗之陳列次序、不參與組句）。
     var lxCandidateSequence = LXCandidateSequence()
@@ -982,7 +984,7 @@ extension LXAssembly {
       // 故在此直接承認其存在——否則 Homa.Assembler.insertKey() 會以 givenKeyHasNoResults 落空。
       if LXAssembly.VirtualSpaceKey(rawValue: keyChain) != nil { return true }
 
-      // MARK: 原廠辭典快速檢查
+      // MARK: 原廠核心辭典快速檢查
 
       if !config.isCassetteEnabled
         || (config.isCassetteEnabled && (keyArray.first?.hasPrefix("_") ?? false)) {
@@ -1048,7 +1050,7 @@ extension LXAssembly {
     /// - Parameters:
     ///   - keyArray: 索引鍵陣列。
     ///   - value: 資料值。
-    ///   - factoryDictionaryOnly: 是否僅自原廠辭典確認在庫。
+    ///   - factoryDictionaryOnly: 是否僅自原廠核心辭典確認在庫。
     /// - Returns: 是否在庫。
     func hasKeyValuePairFor(
       keyArray: [String],
@@ -1069,7 +1071,7 @@ extension LXAssembly {
     /// 根據給定的索引鍵，確認有多少筆資料值在庫。
     /// - Parameters:
     ///   - keyArray: 索引鍵陣列。
-    ///   - factoryDictionaryOnly: 是否僅統計原廠辭典。
+    ///   - factoryDictionaryOnly: 是否僅統計原廠核心辭典。
     /// - Returns: 是否在庫。
     func countKeyValuePairs(keyArray: [String], factoryDictionaryOnly: Bool = false) -> Int {
       factoryDictionaryOnly
@@ -1181,7 +1183,7 @@ extension LXAssembly {
             entryType: .letterPunctuations
           )
           rawAllUnigrams += factoryPunctuation
-          // P359：標點資料已移出原廠辭典；僅在辭典未供給時由子模組補上。
+          // P359：標點資料已移出原廠核心辭典；僅在辭典未供給時由子模組補上。
           if factoryPunctuation.isEmpty {
             rawAllUnigrams += lxFactoryPunctuation.unigramsFor(keyArray: flatKeyArray)
           }
@@ -1318,7 +1320,7 @@ extension LXAssembly {
       } else if rawAllUnigrams.isEmpty,
                 keyArray.count == 1,
                 factory.plainBopomofo.hasValuesFor(key: keyChain) {
-        // 原廠辭典查無此讀音、但 lxPlainBopomofo 確認為合法 BPMF 讀音時，
+        // 原廠核心辭典查無此讀音、但 lxPlainBopomofo 確認為合法 BPMF 讀音時，
         // 附加低權重候選以履行 hasUnigramsForFast 的語義保證。
         rawAllUnigrams += factory.plainBopomofo.valuesFor(key: keyChain, isCHS: isCHS).map {
           Homa.Gram(keyArray: flatKeyArray, value: $0, score: -9.5)
@@ -1479,7 +1481,7 @@ extension LXAssembly {
       var factoryGrams: [Homa.Gram] = []
       var userGrams: [Homa.Gram] = []
       let entryType: VanguardTrie.Trie.EntryType = isCHS ? .chs : .cht
-      // 原廠辭典：「&」連讀、逐位置 byte 前綴（恆為 partial 語義）。
+      // 原廠核心辭典：「&」連讀、逐位置 byte 前綴（恆為 partial 語義）。
       factoryGrams = factoryChoppedUnigramsFor(
         keyArray: keysChopped, entryType: entryType, partiallyMatch: true
       )
@@ -1548,7 +1550,7 @@ extension LXAssembly {
 
     /// 笛卡爾積爆炸防禦預算上限。
     ///
-    /// 當一個查詢的展開組合數量超過此值時，放棄逐組合展開、只保留原廠辭典的
+    /// 當一個查詢的展開組合數量超過此值時，放棄逐組合展開、只保留原廠核心辭典的
     /// "&" 連讀查詢路徑，以避免在查詢過程中被笛卡爾積卡死（例如狂拼模式下的
     /// 不完全拼寫）。此閾值與 Homa 組字器的防禦閾值一致（625，P167 依末代
     /// Intel 硬體實測再校準：4,000 仍卡、625（=5⁴）順暢——維持免聲調 4 音節查詢）。
@@ -1748,7 +1750,7 @@ extension LXAssembly {
     }
 
     /// 處理含替代讀音的鍵陣列查詢。
-    /// 對原廠辭典 trie 使用 chopped（"&" 連接）路徑，對使用者資料使用展開路徑。
+    /// 對原廠核心辭典 trie 使用 chopped（"&" 連接）路徑，對使用者資料使用展開路徑。
     /// - Parameter supplyLimit: CNS／GBEX 之補充供給上限（每查詢、每來源）；nil＝不限。
     private func unigramsForWithAlternatives(
       keyArray: [Homa.PossibleKey],
@@ -1776,12 +1778,12 @@ extension LXAssembly {
       }
       // 先取分鐘桶、再進行任何 Token 求值：跨分鐘之長查詢因此只會提早作廢。
       let queryMinuteBucket = LXAssembly.dateTimeTokenMinuteBucket
-      // 展開替代讀音陣列（供非原廠辭典查詢使用）。
-      // 若笛卡爾積展開總量超過預算，則放棄展開、只保留原廠辭典的 "&" 連讀查詢路徑，
+      // 展開替代讀音陣列（供非原廠核心辭典查詢使用）。
+      // 若笛卡爾積展開總量超過預算，則放棄展開、只保留原廠核心辭典的 "&" 連讀查詢路徑，
       // 以免在查詢過程中被笛卡爾積卡死（例如狂拼模式下的不完全拼寫）。
       let cartesianBudgetExceeded = Self.cartesianProductBudget(keyArray) > Self.kCartesianProductBudgetLimit
       let expandedKeyArrays = cartesianBudgetExceeded ? [] : Self.expandPossibleKeyArrays(keyArray)
-      // 原廠辭典使用 chopped 路徑（"&" 連接，發生在這裡，一次查詢）
+      // 原廠核心辭典使用 chopped 路徑（"&" 連接，發生在這裡，一次查詢）
       let choppedKeyArray = keyArray.map { $0.allValues.joined(separator: "&") }
 
       var rawAllUnigrams: [Homa.Gram] = []
@@ -1828,7 +1830,7 @@ extension LXAssembly {
           )
         }
         // 額外掛載的語言模組來源（多來源掛載）：預設為空，故對既有行為零影響。
-        // 替代讀音路徑以 "&" 連讀鍵詢問，與原廠辭典的 chopped 路徑一致。
+        // 替代讀音路徑以 "&" 連讀鍵詢問，與原廠核心辭典的 chopped 路徑一致。
         rawAllUnigrams += mountedSupplierGrams(keyArray: choppedKeyArray, partiallyMatch: partiallyMatch)
       }
 

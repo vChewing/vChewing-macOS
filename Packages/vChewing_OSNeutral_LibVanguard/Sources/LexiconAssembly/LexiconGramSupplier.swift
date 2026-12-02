@@ -142,7 +142,7 @@ extension LXAssembly.LexiconGramSupplierProtocol {
 // MARK: - VanguardTrie.TrieGram → Homa.Gram
 
 extension Homa.Gram {
-  /// 由 TrieKit 的原廠辭典檢索結果直接轉換；欄位逐一對應，不做任何後處理
+  /// 由 TrieKit 的原廠核心辭典檢索結果直接轉換；欄位逐一對應，不做任何後處理
   /// （不施假名抑制、不補半形變體、不改權重正負號）。
   @inlinable
   public init(_ trieGram: VanguardTrie.TrieGram) {

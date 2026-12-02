@@ -10,7 +10,7 @@ import Shared
 extension LXAssembly {
   /// 原廠標點子語言模組。
   ///
-  /// 與 `LXCoreEX` 等子模組並列：資料已自原廠辭典抽離，改由
+  /// 與 `LXCoreEX` 等子模組並列：資料已自原廠核心辭典抽離，改由
   /// `Shared.PunctuationData` 載入，供 `LXFacade` 在一般查詢中合流。
   /// 其分數恆為 0；不對外掛載，也不參與使用者資料。
   public final class FactoryPunctuation: @unchecked Sendable {

@@ -256,7 +256,7 @@ struct LXFacadeTextMapTests {
     }
 
     let callbackResult: Bool? = await withCheckedContinuation { continuation in
-      LXAssembly.LXFacade.connectFactoryDictionary(textMapPath: textMapPath.path) {
+      LXAssembly.LXFacade.connectBundledCoreLexicon(textMapPath: textMapPath.path) {
         continuation.resume(returning: $0)
       }
     }
@@ -289,14 +289,14 @@ struct LXFacadeTextMapTests {
 
     let instance = LXAssembly.LXFacade(isCHS: false)
     let strictResult: Bool = await withCheckedContinuation { continuation in
-      LXAssembly.LXFacade.connectFactoryDictionary(textMapPath: textMapPath.path) {
+      LXAssembly.LXFacade.connectBundledCoreLexicon(textMapPath: textMapPath.path) {
         continuation.resume(returning: $0)
       }
     }
     #expect(!strictResult)
 
     let trustedResult: Bool = await withCheckedContinuation { continuation in
-      LXAssembly.LXFacade.connectFactoryDictionary(
+      LXAssembly.LXFacade.connectBundledCoreLexicon(
         textMapPath: textMapPath.path,
         validateValues: false
       ) {
@@ -848,7 +848,7 @@ struct LXFacadeTextMapTests {
 
   /// 整詞簡拼查詢之界線：**候選段數不得多於格數**（上界；每格對應詞內一個位置）。
   ///
-  /// 原廠辭典側本即等段匹配（trie 之 `longerSegment: false`）；使用者片語側所走的多位置
+  /// 原廠核心辭典側本即等段匹配（trie 之 `longerSegment: false`）；使用者片語側所走的多位置
   /// 前綴掃描則是通用前綴 API、刻意忽略多出的段 ⇒ 若不在查詢端收斂，兩格之查詢會撈回
   /// 三音節之使用者造詞（狂打 copilot 窗因而顯示／寫入使用者從未敲下之音節）。
   /// 本測試目標以同一組讀音同時釘住兩分區、逐格數驗上界（2 格／3 格）。

@@ -24,7 +24,7 @@ func withARCPool<T>(_ body: () throws -> T) rethrows -> T {
 
 /// 以真 `InputSession` 驅動合成之按鍵，量測每一次 `handleEvent` 之耗時。
 ///
-/// - Note: 本工具**不捆**任何辭典：原廠辭典由 `vChewing-VanguardLexicon` 帶外產製、由宿主注入
+/// - Note: 本工具**不捆**任何辭典：原廠核心辭典由 `vChewing-VanguardLexicon` 帶外產製、由宿主注入
 ///   資源 bundle，故此處以 `--textmap <path>` 收外部路徑（同 `VanguardLexiconDebugger -d` 之
 ///   做法）。LibVanguard 自身只帶測試樣本（`LXAssemblyMaterials4Tests`）。
 enum BenchRunner {
@@ -59,15 +59,16 @@ enum BenchRunner {
     session?.inputHandler?.currentLM
   }
 
-  /// 診斷用：目前掛載之辭典 trie。
+  /// 診斷用：目前掛載之「受測」辭典 trie（副廠核心辭典優先，否則內建者）。
   static var trieForProbe: VanguardTrie.TextMapTrie? {
-    FactoryDictionary.shared.trie
+    FactoryDictionary.shared.aftermarketTrie ?? FactoryDictionary.shared.trie
   }
 
-  /// 連上外部辭典並建好會話；成功回傳 `nil`，失敗回傳原因。
+  /// 連上辭典並建好會話；成功回傳 `nil`，失敗回傳原因。
   /// - Parameters:
-  ///   - validateValues: 是否逐行驗證 VALUES（外部辭典預設嚴格；量載入成本時可關）。
-  ///   - fallbackTextMapPath: 逐 table 回退用之辭典（模擬 app 之外置＋內建雙辭典）。
+  ///   - textMapPath: 受測之辭典（有 `fallbackTextMapPath` 時作為副廠核心辭典疊加）。
+  ///   - fallbackTextMapPath: 基底（內建）辭典，逐 table 補位；模擬 app 之雙辭典。
+  ///   - validateValues: 是否逐行驗證 VALUES（受測辭典預設嚴格；量載入成本時可關）。
   static func prepare(
     textMapPath: String,
     fallbackTextMapPath: String? = nil,
@@ -77,16 +78,33 @@ enum BenchRunner {
     guard FileManager.default.fileExists(atPath: textMapPath) else {
       return "找不到辭典檔：\(textMapPath)"
     }
+    if let fallbackTextMapPath,
+       !FileManager.default.fileExists(atPath: fallbackTextMapPath) {
+      return "找不到基底辭典檔：\(fallbackTextMapPath)"
+    }
     // 同步載入：bench 要的是「載入完成之後」的穩定量測。
     LXAssembly.LXFacade.asyncLoadingUserData = false
-    LXAssembly.LXFacade.connectFactoryDictionary(
-      textMapPath: textMapPath,
-      fallbackTextMapPath: fallbackTextMapPath,
-      validateValues: validateValues,
-      validateFallbackValues: false
-    )
+    if let fallbackTextMapPath {
+      // 內建（基底）先載入，受測者再作為副廠核心辭典疊加其上。
+      LXAssembly.LXFacade.connectBundledCoreLexicon(
+        textMapPath: fallbackTextMapPath,
+        validateValues: false
+      )
+      LXAssembly.LXFacade.connectAftermarketCoreLexicon(
+        textMapPath: textMapPath,
+        validateValues: validateValues
+      )
+    } else {
+      LXAssembly.LXFacade.connectBundledCoreLexicon(
+        textMapPath: textMapPath,
+        validateValues: validateValues
+      )
+    }
     guard FactoryDictionary.shared.trie != nil else {
       return "辭典載入失敗：\(textMapPath)"
+    }
+    if fallbackTextMapPath != nil, FactoryDictionary.shared.aftermarketTrie == nil {
+      return "副廠核心辭典載入失敗：\(textMapPath)"
     }
     // 與單元測試同制：令 asyncOnMain 走同步分支，量到的才是「一次按鍵做完多少事」。
     OSUtils.isRunningUnitTests = true

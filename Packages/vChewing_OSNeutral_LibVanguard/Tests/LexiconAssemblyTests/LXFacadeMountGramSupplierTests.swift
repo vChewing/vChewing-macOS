@@ -24,7 +24,7 @@ struct LXFacadeMountGramSupplierTests {
       config.alwaysSupplyETenDOSUnigrams = false
     }
     let key: [String] = ["ㄅㄅ", "ㄆㄆ"]
-    // 無掛載來源時，非原廠辭典來源一無所獲。
+    // 無掛載來源時，非原廠核心辭典來源一無所獲。
     #expect(instance.mountedGramSuppliers.isEmpty)
     #expect(!instance.lxQuerier.hasGrams(for: key))
     #expect(instance.unigramsFor(keyArray: key).isEmpty)

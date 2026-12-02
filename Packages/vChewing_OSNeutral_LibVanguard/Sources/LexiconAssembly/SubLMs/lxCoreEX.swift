@@ -373,7 +373,7 @@ extension LXAssembly {
           let valueRange = shouldReverse ? firstCellRange : secondCellRange
           let theValue = String(decoding: rawData[valueRange], as: UTF8.self)
           let valueHash = theValue.hashValue
-          // 完全排除使用者詞庫中的單漢字結果（除非原廠辭典並未包含這個配對），避免其影響組字結果。
+          // 完全排除使用者詞庫中的單漢字結果（除非原廠核心辭典並未包含這個配對），避免其影響組字結果。
           checkOmission: if omitUserPhrases {
             let isFactoryValue = factorySingleReadingValueHashes.contains(valueHash)
             guard isFactoryValue else { break checkOmission }
@@ -410,7 +410,7 @@ extension LXAssembly {
         }
       }
       if let arrOtherRecords: [Homa.Gram] = temporaryMap[key] {
-        // 完全排除使用者詞庫中的單漢字結果（除非原廠辭典並未包含這個配對），避免其影響組字結果。
+        // 完全排除使用者詞庫中的單漢字結果（除非原廠核心辭典並未包含這個配對），避免其影響組字結果。
         let arrOtherRecordsFiltered = arrOtherRecords.filter {
           guard omitUserPhrases else { return true }
           return !factorySingleReadingValueHashes.contains($0.current.hashValue)

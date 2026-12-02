@@ -113,10 +113,10 @@ extension LXAssembly {
 // MARK: - LXAssembly.LXFactoryGramSupplier
 
 extension LXAssembly {
-  /// 把原廠辭典後端（`VanguardTrie.TextMapTrie`）包成可掛載的來源。
+  /// 把原廠核心辭典後端（`VanguardTrie.TextMapTrie`）包成可掛載的來源。
   ///
-  /// 每次查詢都即時向所持 `FactoryDictionary` 之 `trie` 取值，故原廠辭典被重新連接或卸載之後，
-  /// 本供應器無須重新掛載即反映最新狀態。
+  /// 每次查詢都即時向所持 `FactoryDictionary` 之 `trie(for:)` 取值，故原廠核心辭典
+  /// （含副廠實例）被重新連接或卸載之後，本供應器無須重新掛載即反映最新狀態。
   ///
   /// - Warning: 本供應器提供的是**未經後處理**的原始元圖（不施假名抑制、不補半形變體、
   ///   不改權重正負號、不走語言模組替換）。若同時把它掛進 `LXFacade`，同一批原廠資料

@@ -10,7 +10,7 @@ import TrieKit
 extension LXAssembly.LXFacade {
   /// 目前已掛載的「額外」語言模組來源，依掛載順序。
   ///
-  /// 原廠辭典與各使用者子模組不在此列——它們由 `LXFacade` 自身直接供給；
+  /// 原廠核心辭典與各使用者子模組不在此列——它們由 `LXFacade` 自身直接供給；
   /// 本清單只承載宿主或測試額外掛上的來源。
   public var mountedGramSuppliers: [any LXAssembly.LexiconGramSupplierProtocol] {
     gramSupplyHub.mountedSuppliers

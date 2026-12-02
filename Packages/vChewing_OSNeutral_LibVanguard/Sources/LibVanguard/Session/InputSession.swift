@@ -169,7 +169,7 @@ public final class InputSession: SessionProtocol, Sendable {
       prefs.mostRecentInputMode = newValue.rawValue
     }
     didSet {
-      /// 原廠辭典（TextMap）在 AppDelegate 階段就已初始化，此處無需 lazy-load。
+      /// 原廠核心辭典（TextMap）在 AppDelegate 階段就已初始化，此處無需 lazy-load。
       if oldValue != inputMode, inputMode != .imeModeNULL {
         /// 先重置輸入調度模組，不然會因為之後的命令而導致該命令無法正常執行。
         resetInputHandler()

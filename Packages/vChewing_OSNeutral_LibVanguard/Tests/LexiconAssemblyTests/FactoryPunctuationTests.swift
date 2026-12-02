@@ -21,7 +21,7 @@ struct FactoryPunctuationTests {
     #expect(!punctuation.hasUnigramsFor(keyArray: ["_half_punct_"]))
   }
 
-  @Test("原廠辭典無標點時由子模組補上")
+  @Test("原廠核心辭典無標點時由子模組補上")
   func facadeFallback() {
     let facade = LXAssembly.LXFacade(isCHS: false, factory: FactoryDictionary())
     #expect(facade.unigramsFor(keyArray: ["_punct_["]).count == 13)

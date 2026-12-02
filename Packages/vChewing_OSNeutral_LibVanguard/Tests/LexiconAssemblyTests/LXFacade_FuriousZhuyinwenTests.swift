@@ -49,7 +49,7 @@ struct LXFacadeFuriousZhuyinwenTests {
     instance.setOptions { config in
       config.shouldSuppressFactoryZhuyinwenData = true
     }
-    // 狂拼啟用時，來自原廠辭典（TextMapTrie）的注音文資料應被抑制。
+    // 狂拼啟用時，來自原廠核心辭典（TextMapTrie）的注音文資料應被抑制。
     #expect(!instance.unigramsFor(keyArray: Self.boobsKey).contains { $0.current == "ㄋㄟㄋㄟ" })
   }
 
