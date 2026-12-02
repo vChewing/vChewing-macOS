@@ -37,7 +37,9 @@ public enum UserDef: String, CaseIterable, Identifiable, Sendable {
   case kCassettePath = "CassettePath"
   case kUserDataFolderSpecified = "UserDataFolderSpecified"
   case kCheckUpdateAutomatically = "CheckUpdateAutomatically"
-  case kUseExternalFactoryDict = "UseExternalFactoryDict"
+  /// 是否盡量使用副廠核心辭典（舊稱「外置原廠辭典」）。
+  /// - Note: `rawValue` 仍為 `UseExternalFactoryDict`——既有使用者之偏好與配置包不得因改名失效。
+  case kUseAftermarketCoreLexicon = "UseExternalFactoryDict"
   case kKanjiConversionPreferences = "KanjiConversionPreferences"
   case kKeyboardParser4Pinyin = "KeyboardParser4Pinyin"
   case kKeyboardParser4Zhuyin = "KeyboardParser4Zhuyin"
@@ -715,7 +717,7 @@ extension UserDef {
     case .kCassettePath: return .string("")
     case .kUserDataFolderSpecified: return .string("")
     case .kCheckUpdateAutomatically: return .bool(false)
-    case .kUseExternalFactoryDict: return .bool(false)
+    case .kUseAftermarketCoreLexicon: return .bool(false)
     case .kKanjiConversionPreferences: return .integer(0)
     case .kKeyboardParser4Pinyin: return .integer(100)
     case .kKeyboardParser4Dualpin: return .integer(201) // 微軟雙拼（`ofDualpinMSPY`）。
@@ -897,9 +899,9 @@ extension UserDef {
     case .kCheckUpdateAutomatically: return .init(
         userDef: self, shortTitle: "i18n:UserDef.kCheckUpdateAutomatically.shortTitle"
       )
-    case .kUseExternalFactoryDict: return .init(
-        userDef: self, shortTitle: "i18n:UserDef.kUseExternalFactoryDict.shortTitle",
-        description: "i18n:UserDef.kUseExternalFactoryDict.description"
+    case .kUseAftermarketCoreLexicon: return .init(
+        userDef: self, shortTitle: "i18n:UserDef.kUseAftermarketCoreLexicon.shortTitle",
+        description: "i18n:UserDef.kUseAftermarketCoreLexicon.description"
       )
     case .kKanjiConversionPreferences: return .init(
         userDef: self, shortTitle: "i18n:UserDef.kKanjiConversionPreferences.shortTitle",

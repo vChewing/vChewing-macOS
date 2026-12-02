@@ -21,7 +21,7 @@ import ResourceLocator
 /// 後者於 Swift 5.10 產出的 accessor 只探「`Bundle.main.bundleURL` ＋ 資源 bundle 名」
 /// 與建置機上那條絕對路徑，而資源 bundle 實際住在 `.app/Contents/Resources/`——在別台
 /// 機器上這兩條皆落空，且該 accessor 落空時是 `fatalError` 而非回 `nil`。查找落空時
-/// 本型別回傳空表（標點由原廠辭典獨自供應）；宿主可經
+/// 本型別回傳空表（標點由原廠核心辭典獨自供應）；宿主可經
 /// `ResourceProvision.specifyResourceBundle(_:forBundleNamed:)` 指定
 /// `LibVanguard_Shared`（資源 bundle 本身或其所在目錄皆可）。
 public enum PunctuationData {
@@ -69,7 +69,7 @@ public enum PunctuationData {
     by: \.key
   )
 
-  /// 標點語料是否已成功載入。載入失敗時為 `false`，此時標點由原廠辭典獨自供應。
+  /// 標點語料是否已成功載入。載入失敗時為 `false`，此時標點由原廠核心辭典獨自供應。
   public static var isLoaded: Bool { !records.isEmpty }
 
   /// 成對標點資料是否已成功載入。載入失敗時為 `false`，此時不提供成對標點之拆對與同步。

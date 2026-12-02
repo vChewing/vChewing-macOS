@@ -42,4 +42,10 @@ final class UserDefStoreSeamTests {
     #expect(storeA.object(forKey: UserDef.kCandidateKeys.rawValue) == nil)
     #expect(storeB.object(forKey: UserDef.kCandidateKeys.rawValue) as? String == "123456789")
   }
+
+  /// 改名只動識別名、不動儲存鍵：既有使用者之偏好與配置包不得因改名而失效。
+  @Test("The renamed aftermarket preference keeps its historical storage key")
+  func renamedAftermarketPreferenceKeepsHistoricalStorageKey() {
+    #expect(UserDef.kUseAftermarketCoreLexicon.rawValue == "UseExternalFactoryDict")
+  }
 }

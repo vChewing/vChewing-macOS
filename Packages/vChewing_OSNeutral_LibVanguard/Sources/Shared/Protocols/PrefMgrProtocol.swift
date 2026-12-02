@@ -25,7 +25,7 @@ public protocol PrefMgrProtocol {
   var disableIMKSwiftControllerDelayedDeallocation: Bool { get set }
   var deltaOfCalendarYears: Int { get set }
   var mostRecentInputMode: String { get set }
-  var useExternalFactoryDict: Bool { get set }
+  var useAftermarketCoreLexicon: Bool { get set }
   var checkUpdateAutomatically: Bool { get set }
   var cassettePath: String { get set }
   var userDataFolderSpecified: String { get set }

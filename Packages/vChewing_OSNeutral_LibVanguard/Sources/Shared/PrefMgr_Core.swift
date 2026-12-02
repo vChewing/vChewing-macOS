@@ -44,7 +44,7 @@ public final class PrefMgr: PrefMgrProtocol, Sendable {
     _deltaOfCalendarYears.store = store
     _mostRecentInputMode.store = store
     _checkUpdateAutomatically.store = store
-    _useExternalFactoryDict.store = store
+    _useAftermarketCoreLexicon.store = store
     _replaceSymbolMenuNodeWithUserSuppliedData.store = store
     _cassettePath.store = store
     _userDataFolderSpecified.store = store
@@ -238,8 +238,8 @@ public final class PrefMgr: PrefMgrProtocol, Sendable {
   @AppProperty(userDef: .kCheckUpdateAutomatically)
   public var checkUpdateAutomatically: Bool
 
-  @AppProperty(userDef: .kUseExternalFactoryDict)
-  public var useExternalFactoryDict: Bool
+  @AppProperty(userDef: .kUseAftermarketCoreLexicon)
+  public var useAftermarketCoreLexicon: Bool
 
   @AppProperty(userDef: .kReplaceSymbolMenuNodeWithUserSuppliedData)
   public var replaceSymbolMenuNodeWithUserSuppliedData: Bool
