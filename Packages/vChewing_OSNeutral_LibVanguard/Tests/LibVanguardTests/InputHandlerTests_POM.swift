@@ -1467,6 +1467,114 @@ extension LibVanguardTestsRoot.InputHandlerTests {
     #expect(testHandler.assembler.mostRecentPathScore == scoreBefore)
   }
 
+  /// ★ POM 之替代鍵不得令更長之 head 冒充當前節點之建議——狂打 copilot 窗之首即其受害者。
+  ///
+  /// 客訴（2026-12-03）：先敲「好萊塢」並於選字窗手動選一次（成形一筆
+  /// `()&()&(ㄏㄠˇ-ㄌㄞˊ-ㄨˋ,好萊塢)` 之記憶）；此後只敲「回來」、敲到「來」之起始拼音 `l`
+  /// 時窗內不會出現「好萊塢」；但若在「回來」之前先插入任一標點，窗首即變為「好萊塢」。
+  /// 真因：標點使「回」已入組字器，copilot 之頭節點遂為兩鍵之「回來」（`ㄏㄨㄟˊ-ㄌㄞˊ`），
+  /// 其尾段 `ㄌㄞˊ` 與記憶「好萊塢」之中段重合，`alternateKeys` 之 primary-segment 配對遂把
+  /// 三段之記憶當成該節點之建議。此處一併釘住「無標點」之對照（彼時窗首本即「回來」）。
+  @Test("IH-POM-026 Copilot window is not led by a longer POM head")
+  func test_IH_POM_026_CopilotWindowIsNotLedByLongerPOMHead() throws {
+    guard let testHandler, let testSession else {
+      Issue.record("testHandler and testSession at least one of them is nil.")
+      return
+    }
+    clearTestPOM()
+    defer {
+      testHandler.currentLM.clearTemporaryData(isFiltering: false)
+      testHandler.currentLM.clearPOMData()
+      testHandler.prefs.furiousTypingEnabled4Pinyin = false
+      testHandler.prefs.useFixedCandidateOrderOnSelection = false
+      testHandler.prefs.keyboardParser = KeyboardParser.ofStandard.rawValue
+      testHandler.ensureKeyboardParser()
+      testHandler.prefs.fetchSuggestionsFromPerceptionOverrideModel = true
+      testSession.resetInputHandler(forceComposerCleanup: true)
+    }
+
+    [
+      .init(keyArray: ["ㄏㄠˇ"], value: "好", score: -4.5),
+      .init(keyArray: ["ㄏㄠˇ"], value: "郝", score: -5.5),
+      .init(keyArray: ["ㄌㄞˊ"], value: "來", score: -4.4),
+      .init(keyArray: ["ㄌㄞˊ"], value: "萊", score: -5.6),
+      .init(keyArray: ["ㄨˋ"], value: "塢", score: -4.6),
+      .init(keyArray: ["ㄨˋ"], value: "物", score: -5.0),
+      .init(keyArray: ["ㄏㄨㄟˊ"], value: "回", score: -4.5),
+      .init(keyArray: ["ㄏㄨㄟˊ"], value: "迴", score: -5.2),
+      .init(keyArray: ["ㄏㄠˇ", "ㄌㄞˊ"], value: "好萊", score: -8.0),
+      .init(keyArray: ["ㄏㄠˇ", "ㄌㄞˊ", "ㄨˋ"], value: "好萊塢", score: -3.0),
+      .init(keyArray: ["ㄏㄨㄟˊ", "ㄌㄞˊ"], value: "回來", score: -3.0),
+      .init(keyArray: ["_punct_HanyuPinyin_,"], value: "，", score: -1.0),
+      .init(keyArray: ["_punct_Standard_<"], value: "，", score: -1.0),
+    ].forEach {
+      testHandler.currentLM.insertTemporaryData(unigram: $0, isFiltering: false)
+    }
+    testSession.resetInputHandler(forceComposerCleanup: true)
+    testHandler.prefs.keyboardParser = KeyboardParser.ofHanyuPinyin.rawValue
+    testHandler.ensureKeyboardParser()
+    testHandler.prefs.fetchSuggestionsFromPerceptionOverrideModel = true
+    testHandler.prefs.furiousTypingEnabled4Pinyin = true
+    testHandler.prefs.useFixedCandidateOrderOnSelection = false
+    testHandler.currentLM.syncPrefs()
+
+    // 步驟一：敲「好萊塢」並於選字窗手動選一次，成形一筆（無前後文之）POM 記憶。
+    typeSentence("hao3lai2wu4")
+    testSession.switchState(testHandler.generateStateOfCandidates())
+    let firstRoundValues = testSession.state.candidates.map(\.value)
+    guard let targetIndex = firstRoundValues.firstIndex(of: "好萊塢") else {
+      Issue.record("選字窗內應有「好萊塢」，實得：\(firstRoundValues)")
+      return
+    }
+    testSession.candidatePairSelectionConfirmed(at: targetIndex)
+    let memorizedKeys = testHandler.currentLM.lxPerceptor.getSavableData().map(\.key)
+    #expect(memorizedKeys.contains { $0.contains("好萊塢") }, "實得：\(memorizedKeys)")
+
+    // 步驟二（對照）：不插標點、敲「回來」至「l」⇒ 窗首為「回來」，且不得有「好萊塢」。
+    testSession.switchState(.ofAbortion())
+    testSession.resetInputHandler(forceComposerCleanup: true)
+    typeSentence("hui2l")
+    let plainCandidates = testHandler.furiousTypingFrontCandidates?.map(\.value) ?? []
+    #expect(plainCandidates.first == "回來", "實得：\(Array(plainCandidates.prefix(5)))")
+    #expect(!plainCandidates.contains("好萊塢"), "實得：\(Array(plainCandidates.prefix(5)))")
+
+    // 步驟三（病灶）：先插入一個標點，再敲「回來」至「l」。
+    testSession.switchState(.ofAbortion())
+    testSession.resetInputHandler(forceComposerCleanup: true)
+    typeSentence(",hui2l")
+    #expect(testHandler.assembler.length == 2, "標點與「回」皆應已入組字器；實得：\(testHandler.assembler.actualKeys)")
+    let punctuatedCandidates = testHandler.furiousTypingFrontCandidates?.map(\.value) ?? []
+    #expect(
+      punctuatedCandidates.first == "回來",
+      "有標點時窗首仍應為「回來」；實得：\(Array(punctuatedCandidates.prefix(5)))"
+    )
+    #expect(
+      !punctuatedCandidates.contains("好萊塢"),
+      "讀音不符之 POM 記憶不得進入 copilot 窗；實得：\(Array(punctuatedCandidates.prefix(5)))"
+    )
+
+    // 步驟四：注音狂打之對位（同一病灶；大千鍵序：ㄏㄨㄟˊ＝`cjo6`、ㄌ＝`x`）。
+    testSession.switchState(.ofAbortion())
+    testHandler.prefs.furiousTypingEnabled4Pinyin = false
+    testHandler.prefs.furiousTypingEnabled4Zhuyin = true
+    testHandler.prefs.keyboardParser = KeyboardParser.ofStandard.rawValue
+    testHandler.ensureKeyboardParser()
+    testHandler.composer.ensureParser(arrange: .ofDachen)
+    testSession.resetInputHandler(forceComposerCleanup: true)
+    typeSentence("<cjo6x")
+    #expect(testHandler.assembler.length == 2, "標點與「回」皆應已入組字器；實得：\(testHandler.assembler.actualKeys)")
+    #expect(testHandler.composer.getComposition() == "ㄌ", "實得：\(testHandler.composer.getComposition())")
+    let zhuyinCandidates = testHandler.furiousTypingFrontCandidates?.map(\.value) ?? []
+    #expect(
+      zhuyinCandidates.first == "回來",
+      "注音狂打之有標點者窗首亦應為「回來」；實得：\(Array(zhuyinCandidates.prefix(5)))"
+    )
+    #expect(
+      !zhuyinCandidates.contains("好萊塢"),
+      "注音側同受此守衛；實得：\(Array(zhuyinCandidates.prefix(5)))"
+    )
+  }
+
   // MARK: - Test harness
 
   /// 測試句「這個檔案是怎樣出現的？」之按鍵流（大千排列；「出」為陰平、故以空白鍵收聲調）。

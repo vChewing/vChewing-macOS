@@ -402,6 +402,36 @@ extension POMTestSuite {
       #expect(!fallbacks.contains(candidate))
     }
 
+    /// ★ BS17：候選之 head 比查詢之 head **長**時，僅「向左延伸」合法（候選頭之尾段恰為查詢頭）；
+    /// 只憑共用首／尾段者一律拒絕。實測病灶：查詢節點「回來」（`ㄏㄨㄟˊ-ㄌㄞˊ`，兩鍵）之尾段
+    /// `ㄌㄞˊ` 與記憶「好萊塢」（`ㄏㄠˇ-ㄌㄞˊ-ㄨˋ`，三段）之中段重合，更長之記憶遂被當成該
+    /// 節點之建議（狂打 copilot 窗因此在「回來」前有標點時以「好萊塢」領銜）。
+    @Test
+    func testPOM_BS17_AlternateKeysRejectsLongerHeadSharingOnlyAPrimarySegment() throws {
+      let pom = LXAssembly.LXPerceptor(capacity: 10)
+      let now = Date.now.timeIntervalSince1970
+
+      let originalKey = "()&()&(ㄏㄨㄟˊ-ㄌㄞˊ,回來)"
+      let longerSharingTail = "()&()&(ㄏㄠˇ-ㄌㄞˊ-ㄨˋ,好萊塢)"
+      let longerSharingHead = "()&()&(ㄏㄨㄟˊ-ㄉㄠˋ,回道)"
+      // 對照：合法之向左延伸——候選之尾段恰為查詢頭。
+      let leftExtension = "()&()&(ㄏㄠˇ-ㄗㄞˋ,好在)"
+      let originalForExtension = "()&()&(ㄗㄞˋ,在)"
+
+      [longerSharingTail, longerSharingHead, leftExtension, originalKey, originalForExtension]
+        .forEach { pom.memorizePerception((ngramKey: $0, candidate: "值"), timestamp: now) }
+
+      let fallbacks = pom.alternateKeysForTesting(originalKey)
+      #expect(!fallbacks.contains(longerSharingTail), "尾段重合不足以令三段之記憶替代兩段之查詢。")
+      #expect(!fallbacks.contains(longerSharingHead), "首段重合亦然。")
+
+      let extensionFallbacks = pom.alternateKeysForTesting(originalForExtension)
+      #expect(
+        extensionFallbacks.contains(leftExtension),
+        "候選之尾段恰為查詢頭時，該向左延伸仍須被接受。"
+      )
+    }
+
     @Test
     func testPOM_BS13_AlternateKeysAllowsSingleSegmentPrimaryWhenPreviousMatches() throws {
       let pom = LXAssembly.LXPerceptor(capacity: 10)

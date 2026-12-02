@@ -1320,6 +1320,11 @@ extension LXAssembly.LXPerceptor {
     }
   }
 
+  /// 找出可替代給定記憶鍵的候選鍵（供 `fetchSuggestion` 於逐字等值查詢落空時重試）。
+  ///
+  /// 判準之界線：候選之 head 可比查詢之 head **短**（此時須以其 `previous` 交代所缺之前段）；
+  /// 亦可以其尾段**覆蓋**查詢之 head（向左延伸之 short→long）；但**不得**僅憑共用首／尾段即以
+  /// 更長之 head 冒充——那會令建議之鍵數超出當前節點所能承接者（見下 `matchesPrimaryHead` 處）。
   private func alternateKeys(for originalKey: String) -> [String] {
     guard let originalParts = parsePerceptionKey(originalKey) else { return [] }
     guard !shouldIgnorePerception(originalParts) else { return [] }
@@ -1373,6 +1378,17 @@ extension LXAssembly.LXPerceptor {
         )
         // 四種 head 條件若全不成立，該候選必被拒絕；在此先行否決可省下後續的上下文比對。
         guard matchesOriginalHead || matchesPrimaryHead else { continue }
+        // ★ 查詢之 head 為**多段**（該節點已跨多鍵）時，候選之 head 不短於查詢者僅「向左延伸」
+        // 方為合法替代：候選頭部之尾段必須恰好是查詢頭部。只憑共用首／尾段者一律拒絕——
+        // 否則更長之記憶會冒充當前節點之建議。實測病灶：查詢節點「回來」（`ㄏㄨㄟˊ-ㄌㄞˊ`，
+        // 兩鍵）之尾段 `ㄌㄞˊ` 與記憶「好萊塢」（`ㄏㄠˇ-ㄌㄞˊ-ㄨˋ`，三段）之中段重合，後者遂被
+        // 當成前者的建議：在「回來」之前插入任一標點之後，狂打 copilot 窗之首即變為「好萊塢」。
+        // **單段**之查詢不在本守衛之列（「單音節查詢得較長之記憶」為既有語義，其鍵數是否
+        // 承接得下由消費端把守）；較短之候選仍走下方 primary segment 之既有特例。
+        if headSegments.count > 1, candidateHeadSegments.count >= headSegments.count {
+          guard Array(candidateHeadSegments.suffix(headSegments.count)) == headSegments
+          else { continue }
+        }
       }
       guard compareContextPart(
         candidateParts.previous,
