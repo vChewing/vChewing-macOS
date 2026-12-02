@@ -358,10 +358,10 @@ final class DiagnosticsViewModel {
     LXAssembly.LXFacade.asyncLoadingUserData = false
     SettingsUIHost.wireUp()
     SessionHost.wireUp()
-    guard let factoryPath = LXMgr.getCoreDictionaryDBPath(factory: true) else {
+    guard let bundledPath = LXMgr.bundledCoreLexiconPath() else {
       throw DiagnosticsError.factoryLexiconNotFound
     }
-    LXMgr.connectCoreDB(dbPath: factoryPath)
+    LXMgr.connectCoreDB(dbPath: bundledPath)
   }
 
   nonisolated private static func privateAnonymousMB() -> Double {

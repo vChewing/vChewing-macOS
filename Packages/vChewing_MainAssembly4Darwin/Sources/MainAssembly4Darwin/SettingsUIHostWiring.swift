@@ -21,6 +21,7 @@ extension SettingsUIHost {
     host.chkUserLMFilesExist = { LXMgr.chkUserLMFilesExist($0) }
     host.initUserLexicons = { LXMgr.initUserLexicons() }
     host.connectCoreDB = { LXMgr.connectCoreDB() }
+    host.reloadAftermarketCoreLexicon = { LXMgr.reloadAftermarketCoreLexicon() }
     host.syncLMPrefs = { LXMgr.syncLMPrefs() }
     host.loadUserPhraseReplacement = { LXMgr.loadUserPhraseReplacement() }
     host.loadCassetteData = { LXMgr.loadCassetteData() }

@@ -88,7 +88,7 @@ extension AppDelegate {
   /// 把資源可用狀態寫進診斷日誌。
   ///
   /// 原廠標點語料與 BPMFVS 注音標記表皆隨庫以資源 bundle 出貨；缺席時不再崩潰，但功能會靜默
-  /// 退化（標點只剩原廠辭典所供者），故每輪起動記一行——成功路徑亦須留下身分，否則
+  /// 退化（標點只剩原廠核心辭典所供者），故每輪起動記一行——成功路徑亦須留下身分，否則
   /// 「資源沒載到」與「程式沒走到這裡」在事後無從分辨。
   private static func logResourceAvailability() {
     let report = ResourceProvision.availabilityReport()

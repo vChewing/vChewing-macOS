@@ -331,19 +331,29 @@ enum EngineHarness {
 
   /// 以指定路徑載入辭典並量測載入耗時；`lexicon == nil` 時沿用 app 之內建／偏好路徑。
   ///
-  /// 這裡直接呼叫 `LXFacade.connectFactoryDictionary`（嚴格驗證外部檔、受信任回退），
-  /// 以繞過 `LXMgr` 之偏好路徑；掛具量的是引擎與辭典，不動使用者的正式偏好。
+  /// 這裡直接呼叫 `LXFacade.connectBundledCoreLexicon`／`connectAftermarketCoreLexicon`
+  /// （受測者嚴格驗證、基底受信任），以繞過 `LXMgr` 之偏好路徑；掛具量的是引擎與辭典，
+  /// 不動使用者的正式偏好。`fallback` 為基底（內建）辭典，`lexicon` 則作為副廠核心辭典疊加。
   static func loadFactoryDictionary(lexicon: String?, fallback: String?) -> String {
     SessionHost.wireUp()
     let started = DispatchTime.now().uptimeNanoseconds
     if let lexicon {
       LXAssembly.LXFacade.asyncLoadingUserData = false
-      LXAssembly.LXFacade.connectFactoryDictionary(
-        textMapPath: lexicon,
-        fallbackTextMapPath: fallback,
-        validateValues: true,
-        validateFallbackValues: false
-      )
+      if let fallback {
+        LXAssembly.LXFacade.connectBundledCoreLexicon(
+          textMapPath: fallback,
+          validateValues: false
+        )
+        LXAssembly.LXFacade.connectAftermarketCoreLexicon(
+          textMapPath: lexicon,
+          validateValues: true
+        )
+      } else {
+        LXAssembly.LXFacade.connectBundledCoreLexicon(
+          textMapPath: lexicon,
+          validateValues: true
+        )
+      }
     } else {
       LXMgr.connectCoreDB()
     }
@@ -381,7 +391,7 @@ enum EngineHarness {
       let report = loadFactoryDictionary(lexicon: lexicon, fallback: fallback)
       guard !report.hasPrefix("[LOAD] ERROR") else { return report }
     }
-    // 原廠辭典：本掛具借用 IME 之資源 bundle（`LXMgr` 之路徑解析即為此用途而設）。
+    // 原廠核心辭典：本掛具借用 IME 之資源 bundle（`LXMgr` 之路徑解析即為此用途而設）。
     if FactoryDictionary.shared.trie == nil {
       LXMgr.connectCoreDB()
       let deadline = Date().addingTimeInterval(20)

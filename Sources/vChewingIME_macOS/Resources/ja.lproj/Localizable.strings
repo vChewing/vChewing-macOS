@@ -70,7 +70,7 @@
 "i18n:DevZone.JSONPrefsExchange.ImportResultTitle" = "読込結果";
 "i18n:DevZone.JSONPrefsExchange.ImportSummary:%d%d" = "%d 件の設定を読み込み成功、%d 件失敗。";
 "i18n:DevZone.JSONPrefsExchange.SectionTitle" = "環境設定の JSON 交換";
-"i18n:DictionaryStatus.FactoryDictNotLoaded" = "内蔵辞書はまだ読込中。";
+"i18n:DictionaryStatus.FactoryDictNotLoaded" = "内蔵の純正核心辞書はまだ読込中。";
 "i18n:DictionaryStatus.Loading" = "読み込む中…";
 "i18n:DictionaryStatus.LoadingCHSCoreDict" = "簡体中国語核心辞書読込中…";
 "i18n:DictionaryStatus.LoadingCHTCoreDict" = "繁体中国語核心辞書読込中…";
@@ -153,8 +153,10 @@
 "i18n:LanguageName.LocaleCodeZHHant" = "繁體中国語";
 "i18n:LXMgr.accessFailure.cassette.description" = "カセットファイルを正しくご指定してから、このモードのご使用を。";
 "i18n:LXMgr.accessFailure.cassette.title" = "ファイルアクセス失敗、或いはご指定したファイル位置情報は使えぬ。";
-"i18n:LXMgr.notification.FactoryLexiconLoadingComplete" = "内蔵辞書読込完了";
-"i18n:LXMgr.notification.FactoryLexiconLoadingStarted" = "内蔵辞書読込中…";
+"i18n:LXMgr.notification.AftermarketCoreLexiconLoadingComplete" = "外部供給の核心辞書の読み込みが完了";
+"i18n:LXMgr.notification.AftermarketCoreLexiconLoadingStarted" = "外部供給の核心辞書を読み込み中…";
+"i18n:LXMgr.notification.BundledCoreLexiconLoadingComplete" = "内蔵の純正核心辞書の読み込みが完了";
+"i18n:LXMgr.notification.BundledCoreLexiconLoadingStarted" = "内蔵の純正核心辞書を読み込み中…";
 "i18n:LXMgr.pathInvalidityFound.cassette.description" = "入力機能設定を開いて、カセットファイルのパス設定を再確認してください。";
 "i18n:LXMgr.pathInvalidityFound.cassette.title" = "カセットファイルのアクセスに問題が検出されました";
 "i18n:LXMgr.pathInvalidityFound.iCloudDriveManagedPathAdvice" = "このパスが iCloud 管理下の「Documents」または「Desktop」にある場合は、ファイルまたはフォルダをローカルの場所へ移してから、もう一度指定してください。これらのフォルダが iCloud Drive に管理されているか分からない場合は、Apple Support に相談すれば設定確認の案内を受けられます。";
@@ -325,7 +327,7 @@
 "i18n:settings.importFromKimoTxt.label" = "Yahoo! KeyKey ユーザー辞書ファイルを読込";
 "i18n:settings.importFromKimoTxt.postOpsNotice" = "読み込まなかった分は不合理か、あるいは今のデータベースにすでに既存しています。すべてのデータを独立したテキストファイルとして完全にお書き出ししたい場合は、KeyKeyUserDBKit（GitHub 倉庫: vChewing/KeyKeyUserDBKit）をご利用ください。";
 "i18n:Settings.NoSearchResults" = "一致する設定が見つかりません。";
-"i18n:Settings.OnlyLoadFactoryLanguageModels" = "必要性を判断してから内蔵辞書を読み込む";
+"i18n:Settings.OnlyLoadFactoryLanguageModels" = "必要性を判断してから純正核心辞書を読み込む";
 "i18n:Settings.OpenConfigAssistant.ButtonTitle" = "初心者におすすめ：クイック設定アシスタントを開く";
 "i18n:Settings.OpenConfigAssistant.Choose.AlertMessage" = "ご使用中の入力メソッドには設定アシスタントが同梱されており、オフラインでそのままご利用いただけます。公式サイトの最新版を使うこともできます。\n\nご注意：公式サイトの版は、最新版の入力メソッドにのみ対応している場合があります。";
 "i18n:Settings.OpenConfigAssistant.Choose.AlertTitle" = "設定アシスタントを開く";
@@ -508,7 +510,7 @@
 "i18n:UserDef.kFilterFactoryKanjisOfNonCurrentInputMode.description" = "有効にすると、逆のスクリプトモードにのみ存在する単漢字候補（例：繁体字モードでの簡体字専用文字）が候補ウィンドウから削除されます。倚天中文システム対応の漢字とCNS全字庫漢字は影響を受けません。注意：フィルタ範囲は Unicode 1.0.1（倚天中文システムの収字範囲）に限定されます。それ以降の Unicode バージョンで追加された文字は対象外です。";
 "i18n:UserDef.kFilterFactoryKanjisOfNonCurrentInputMode.shortTitle" = "入力モードに不対応の漢字候補を遮断する";
 "i18n:UserDef.kFilterNonCNSReadingsForCHTInput.description" = "単漢字候補については、全字庫の読みに合致しない結果は完全に削除されず、候補リストの末尾に降格されます。";
-"i18n:UserDef.kFilterNonCNSReadingsForCHTInput.shortTitle" = "全字庫以外の音読みを内蔵辞書繁体中国語検索結果から除く";
+"i18n:UserDef.kFilterNonCNSReadingsForCHTInput.shortTitle" = "全字庫以外の音読みを純正核心辞書の繁体中国語検索結果から除く";
 "i18n:UserDef.kForceCassetteChineseConversion.description" = "この転換はカセットモードだけに使える転換であり、転換結果はこの設定と入力モード次第である。";
 "i18n:UserDef.kForceCassetteChineseConversion.option.0" = "カセットモードによる漢字出力の簡繁転換を行わずにする";
 "i18n:UserDef.kForceCassetteChineseConversion.option.1" = "カセットモードによる漢字出力の簡体繁体転換を常に行う";
@@ -539,7 +541,7 @@
 "i18n:UserDef.kMinCellWidthForHorizontalMatrix.shortTitle" = "多行横型陳列ウィンドウの候補の最小幅:";
 "i18n:UserDef.kMixedAlnumJudgeReadingsBySequentialRawKeyOrder.description" = "この項目は、中英混在入力モードが「入力列が一つの読みであるか」をどう判定するかを決めます。上の「中英混在入力のフォールバックを有効化」を先に有効にしないと機能しません。既定では有効です。\n- 有効時：判定の基準は「キーの打鍵順による生のキー入力列」です。動的な注音配列（大千26、倚天26、許氏、星光、劉氏など）の正規の入力列は、キーをまたいでスロット値を書き換える仕様であるため（例：大千26 の `qquu`＝ㄅㄚ）、その区間が実際に打てる読みであるかは注音エンジン側で判定します。静的な注音配列では従来どおり「キー数 == 占有スロット数」の計数式を用い、冗長キーを「ASCII 接頭辞 ＋ 注音接尾辞」の境界として扱います。\n- 無効時（旧仕様の判定に戻ります）、結果は二つあります：①英字 2 文字の短いトークン（`ls`／`ln`／`lc`／`mv` など）は英文意図と見なされなくなり、再び注音として吸収されます（空白キーでの確定時、その読みの候補字が組まれ、`ls ` は確定されません）。②動的な注音配列はエンジン側の判定を行わなくなります——大千26 は符号長が不定のためこの判定の対象外であり、その正規の多重書き換え入力は単一の読みとして吸収されなくなります（`qquu` のような入力は ASCII バッファに残り、空白キーで `qquu ` として確定されます）。その他の動的配列は「キー数 == 占有スロット数」で判定します（倚天26 の `ge`＝ㄐㄧ は従来どおり）。\n- 声母と韻母の同時打鍵など、注音を厳密な順序で打たなくてもよい挙動を中英混在入力で維持したい場合は、本項目を無効にしてください。そうでなければ有効のままを推奨します。";
 "i18n:UserDef.kMixedAlnumJudgeReadingsBySequentialRawKeyOrder.shortTitle" = "キーの打鍵順による読み判定を有効化";
-"i18n:UserDef.kMixedAlphanumericalEnabled.description" = "この機能は、『とあるパソコン会社のインテリ入力』の入力体験に既に慣れているユーザーに向けて設計されています。この機能は現在の注音解析器で扱える ASCII キーは、まず暫定的な注音入力として扱います。入力列が発音可能な読みとして成立しなくなった時点で、raw ASCII にフォールバックします。弁音入力（つまり注音解析器を任意の弁音配列に設定した場合）とカセットモードでは、この機能は利用できません。この機能を有効にしている場合は、辞書設定ページで、入力体験に影響しうる一部の純正辞書の検索結果を除外するかどうかを確認しておくとよいでしょう。半角約物の入力が必要な場合は、半角句読モードをオンにしてください。なお、本機能は「注音狂打ち」と同時に有効にできます。その場合、本機能のバッファが注音狂打ちの未確定の読みとなり、候補ウィンドウにその読みの候補が即時表示されます。スペースキーはその読みの確定に使われます。";
+"i18n:UserDef.kMixedAlphanumericalEnabled.description" = "この機能は、『とあるパソコン会社のインテリ入力』の入力体験に既に慣れているユーザーに向けて設計されています。この機能は現在の注音解析器で扱える ASCII キーは、まず暫定的な注音入力として扱います。入力列が発音可能な読みとして成立しなくなった時点で、raw ASCII にフォールバックします。弁音入力（つまり注音解析器を任意の弁音配列に設定した場合）とカセットモードでは、この機能は利用できません。この機能を有効にしている場合は、辞書設定ページで、入力体験に影響しうる一部の純正核心辞書の検索結果を除外するかどうかを確認しておくとよいでしょう。半角約物の入力が必要な場合は、半角句読モードをオンにしてください。なお、本機能は「注音狂打ち」と同時に有効にできます。その場合、本機能のバッファが注音狂打ちの未確定の読みとなり、候補ウィンドウにその読みの候補が即時表示されます。スペースキーはその読みの確定に使われます。";
 "i18n:UserDef.kMixedAlphanumericalEnabled.shortTitle" = "中英混在入力のフォールバックを有効化";
 "i18n:UserDef.kNumPadCharInputBehavior.description" = "テンキー文字の入力行為をご指定ください。";
 "i18n:UserDef.kNumPadCharInputBehavior.option.0" = "いつでも半角で直接出力";
@@ -644,8 +646,8 @@
 "i18n:UserDef.kSpecifyShiftTabKeyBehavior.option.0" = "候補文字そのもの";
 "i18n:UserDef.kSpecifyShiftTabKeyBehavior.option.1" = "候補陳列ページ";
 "i18n:UserDef.kSpecifyShiftTabKeyBehavior.shortTitle" = "(Shift+)Tab:";
-"i18n:UserDef.kSuppressFactoryUnigramsOfKanaSyllables.description" = "このスイッチをオンにすると、内蔵辞書は仮名音節データを供給しなくなります。中英混在入力フォールバック中に仮名候補が邪魔だと感じる場合は、この設定を有効にしてください。";
-"i18n:UserDef.kSuppressFactoryUnigramsOfKanaSyllables.shortTitle" = "内蔵辞書の仮名音節データを無効化";
+"i18n:UserDef.kSuppressFactoryUnigramsOfKanaSyllables.description" = "このスイッチをオンにすると、純正核心辞書は仮名音節データを供給しなくなります。中英混在入力フォールバック中に仮名候補が邪魔だと感じる場合は、この設定を有効にしてください。";
+"i18n:UserDef.kSuppressFactoryUnigramsOfKanaSyllables.shortTitle" = "純正核心辞書の仮名音節データを無効化";
 "i18n:UserDef.kSuppressTooltipForIntonationKeyOverrideEvents.description" = "このスイッチをオンにすると、音調キーで後ろ側の漢字の音調を書き直した時にツールチップが表示されなくなります。入力中にツールチップが邪魔だと感じる場合は、この設定を有効にしてください。";
 "i18n:UserDef.kSuppressTooltipForIntonationKeyOverrideEvents.shortTitle" = "後ろ側の漢字の音調を書き直した時のツールチップを表示しない";
 "i18n:UserDef.kSymbolInputEnabled.shortTitle" = "僅かなる絵文字も含む符号入力サポートを起用";
@@ -659,9 +661,9 @@
 "i18n:UserDef.kUpperCaseLetterKeyBehavior.option.3" = "入力緩衝列がからっぽの時、ローマ字（小文字）を直接出力";
 "i18n:UserDef.kUpperCaseLetterKeyBehavior.option.4" = "入力緩衝列がからっぽの時、ローマ字（大文字）を直接出力";
 "i18n:UserDef.kUpperCaseLetterKeyBehavior.shortTitle" = "Shift+文字キー:";
+"i18n:UserDef.kUseAftermarketCoreLexicon.description" = "有効にすると、アプリケーションサポート内に配置された外部供給の核心辞書を優先して用いる。内蔵の純正核心辞書も引き続き読み込まれ、外部供給側に無い種別の語彙表だけを補う。\n外部供給の核心辞書は vChewing-VanguardLexicon の make install で配置するか、他の入力メソッドの辞書提供者がビルドした TextMap を次のパスに手動で置く： `~/Library/Containers/org.atelierInmu.inputmethod.vChewing/Data/Library/Application Support/vChewingFactoryData/VanguardFactoryDict4Typing.txtMap`。\nなお、入力メソッドを自分用にビルドし、App Sandbox を無効にしている場合、そのディレクトリは `~/Library/Application Support/vChewingFactoryData/VanguardFactoryDict4Typing.txtMap` となる。";
+"i18n:UserDef.kUseAftermarketCoreLexicon.shortTitle" = "なるべく外部供給の核心辞書を利用";
 "i18n:UserDef.kUseDynamicCandidateWindowOrigin.shortTitle" = "カーソル所在位置の単語の長さによって候補陳列ウィンドウの位置を調整";
-"i18n:UserDef.kUseExternalFactoryDict.description" = "これで vChewing-VanguardLexicon の make install にて設置した公式辞書ファイルを優先的に用いる。\n他の入力メソッドの辞書提供者がビルドした TextMap も、このパスに手動で配置されている： `~/Library/Containers/org.atelierInmu.inputmethod.vChewing/Data/Library/Application Support/vChewingFactoryData/VanguardFactoryDict4Typing.txtMap`。\nなお、入力メソッドを自分用にビルドし、App Sandbox を無効にしている場合、そのディレクトリは `~/Library/Application Support/vChewingFactoryData/VanguardFactoryDict4Typing.txtMap` となる。";
-"i18n:UserDef.kUseExternalFactoryDict.shortTitle" = "なるべく（内蔵辞書より）外部の公式辞書ファイルを利用";
 "i18n:UserDef.kUseFixedCandidateOrderOnSelection.description" = "これで臨時記憶モジュールは候補陳列の順番に影響を与えなくなる。";
 "i18n:UserDef.kUseFixedCandidateOrderOnSelection.shortTitle" = "候補文字を固定順番で陳列する";
 "i18n:UserDef.kUseHorizontalCandidateList.description" = "入力候補陳列の仕様をご指定ください。";

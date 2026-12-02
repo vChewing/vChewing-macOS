@@ -60,13 +60,13 @@ extension SettingsPanesCocoa {
               renderable.currentControl?.target = self
               renderable.currentControl?.action = #selector(self.lxmgrSyncLMPrefs(_:))
             }
-          UserDef.kUseExternalFactoryDict
+          UserDef.kUseAftermarketCoreLexicon
             .renderCocoa(
               fixWidth: contentWidth,
               prefUITab: .tabDictionary
             ) { renderable in
               renderable.currentControl?.target = self
-              renderable.currentControl?.action = #selector(self.lxmgrConnectCoreDB(_:))
+              renderable.currentControl?.action = #selector(self.lxmgrReloadAftermarketCoreLexicon(_:))
             }
           UserDef.kFilterNonCNSReadingsForCHTInput
             .renderCocoa(
@@ -207,6 +207,11 @@ extension SettingsPanesCocoa {
     @IBAction
     func lxmgrConnectCoreDB(_: NSControl) {
       SettingsUIHost.shared.connectCoreDB()
+    }
+
+    @IBAction
+    func lxmgrReloadAftermarketCoreLexicon(_: NSControl) {
+      SettingsUIHost.shared.reloadAftermarketCoreLexicon()
     }
 
     @IBAction

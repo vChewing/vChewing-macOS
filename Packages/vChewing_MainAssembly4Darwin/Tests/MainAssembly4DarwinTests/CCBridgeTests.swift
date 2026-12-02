@@ -12,7 +12,7 @@ import Testing
 
 /// 步天歌繁簡／康熙轉換橋接（`ChineseConverter` 於 Darwin 宿主的擴充）單元測試。
 ///
-/// 該橋接的資料源是隨 App bundle 出貨的 `convdict.stringmap`；使用者若啟用「外部原廠辭典」，
+/// 該橋接的資料源是隨 App bundle 出貨的 `convdict.stringmap`；使用者若啟用「副廠核心辭典」，
 /// 路徑會改走容器、內容未必與出貨版本一致——故本測試於執行期間顯式關閉該偏好，
 /// 使斷言對象恆為出貨資料。轉換器本身是行程級的惰性單例，故本 Suite 不再另行重設全域狀態。
 @Suite(.serialized)
@@ -33,9 +33,9 @@ final class CCBridgeTests {
   @Test
   func test506_KangXiConversionKeepsSingleCaiAsIs() throws {
     let prefs = PrefMgr.sharedSansDidSetOps
-    let originalUseExternalFactoryDict = prefs.useExternalFactoryDict
-    prefs.useExternalFactoryDict = false
-    defer { prefs.useExternalFactoryDict = originalUseExternalFactoryDict }
+    let originalUseAftermarketCoreLexicon = prefs.useAftermarketCoreLexicon
+    prefs.useAftermarketCoreLexicon = false
+    defer { prefs.useAftermarketCoreLexicon = originalUseAftermarketCoreLexicon }
 
     // 單字攔截
     #expect(ChineseConverter.cnvTradToKangXi("才") == "才")

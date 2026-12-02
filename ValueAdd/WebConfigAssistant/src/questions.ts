@@ -700,7 +700,7 @@ namespace VCA {
       "kPhraseReplacementEnabled", "kSuppressFactoryUnigramsOfKanaSyllables",
       "kEnforceETenDOSCandidateSequence", "kReducePOMLifetimeToNoMoreThan12Hours",
       "kFetchSuggestionsFromPerceptionOverrideModel", "kAllowRescoringSingleKanjiCandidates",
-      "kReflectBPMFVSInCompositionBuffer", "kUseExternalFactoryDict",
+      "kReflectBPMFVSInCompositionBuffer", "kUseAftermarketCoreLexicon",
       "kUserPhrasesDatabaseBypassed", "kShouldAutoReloadUserDataFiles",
       "kFilterFactoryKanjisOfNonCurrentInputMode", "kPreferredRevolverForceLevel",
     ])));

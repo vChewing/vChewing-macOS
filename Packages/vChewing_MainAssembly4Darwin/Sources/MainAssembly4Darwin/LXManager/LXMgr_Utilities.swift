@@ -15,37 +15,58 @@ private let kTemplateNameUserAssociatesCHT = "template-associatedPhrases-cht"
 private let kTemplateNameCandidateSequence = "template-candidate-sequence"
 
 extension LXMgr {
-  // MARK: - 獲取原廠核心語彙檔案資料所在路徑（優先獲取 Containers 下的資料檔案）。
+  // MARK: - 取得原廠核心語彙檔案資料所在路徑。
 
-  // 該函式目前僅供步天歌繁簡轉換引擎使用，並不會檢查目標檔案格式的實際可用性。
-
+  /// 取得辭典資料檔路徑。
+  /// - Parameters:
+  ///   - filenameSansExt: 檔名（不含副檔名）。
+  ///   - bundled: 是否強制取同捆於 app 內者（`true` 時不考慮應用程式支援資料夾之覆寫）。
+  ///   - ext: 副檔名。
+  /// - Note: 未強制同捆時，唯當「盡量使用副廠核心辭典」開啟、且應用程式支援資料夾內
+  ///   確有可讀之覆寫檔，才採用後者。步天歌繁簡轉換引擎之 `convdict.stringmap` 亦經此閘門。
   public static func getBundleDataPath(
     _ filenameSansExt: String,
-    factory: Bool = false,
+    bundled: Bool = false,
     ext: String
   )
     -> String? {
-    guard let factoryPath = Bundle.currentSPM?.path(forResource: filenameSansExt, ofType: ext)
+    guard let bundledPath = Bundle.currentSPM?.path(forResource: filenameSansExt, ofType: ext)
     else { return nil }
-    let factory = PrefMgr.shared.useExternalFactoryDict ? factory : true
+    let preferBundled = PrefMgr.shared.useAftermarketCoreLexicon ? bundled : true
     let containerPath = Self.appSupportURL
       .appendingPathComponent("vChewingFactoryData/\(filenameSansExt).\(ext)").path
       .expandingTildeInPath
     var isFailed = false
-    if !factory {
+    if !preferBundled {
       var isFolder = ObjCBool(false)
       if !FileManager.default
         .fileExists(atPath: containerPath, isDirectory: &isFolder) { isFailed = true }
       if !isFailed, !FileManager.default.isReadableFile(atPath: containerPath) { isFailed = true }
     }
-    let result = (factory || isFailed) ? factoryPath : containerPath
+    let result = (preferBundled || isFailed) ? bundledPath : containerPath
     return result
   }
 
-  // MARK: - 獲取原廠核心語彙檔案（TextMap）的路徑（優先獲取 Containers 下的資料檔案）。
+  // MARK: - 原廠核心辭典（TextMap）之兩份實例路徑
 
-  public static func getCoreDictionaryDBPath(factory: Bool = false) -> String? {
-    getBundleDataPath("VanguardFactoryDict4Typing", factory: factory, ext: "txtMap")
+  /// 內建（同捆）原廠核心辭典之路徑。此即主實例，行程內只載入一次。
+  public static func bundledCoreLexiconPath() -> String? {
+    getBundleDataPath("VanguardFactoryDict4Typing", bundled: true, ext: "txtMap")
+  }
+
+  /// 副廠核心辭典之路徑（舊稱「外置原廠辭典」）。
+  /// - Returns: 偏好未開啟、或檔案不存在／不可讀時為 `nil`。
+  public static func aftermarketCoreLexiconPath() -> String? {
+    guard PrefMgr.shared.useAftermarketCoreLexicon else { return nil }
+    let path = Self.appSupportURL
+      .appendingPathComponent("vChewingFactoryData/VanguardFactoryDict4Typing.txtMap").path
+      .expandingTildeInPath
+    var isFolder = ObjCBool(false)
+    guard FileManager.default.fileExists(atPath: path, isDirectory: &isFolder),
+          !isFolder.boolValue,
+          FileManager.default.isReadableFile(atPath: path)
+    else { return nil }
+    return path
   }
 
   // MARK: - 使用者片語檔案的具體檔案名稱路徑定義

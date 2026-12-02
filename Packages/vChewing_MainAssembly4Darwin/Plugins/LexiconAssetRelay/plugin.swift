@@ -7,12 +7,12 @@ import PackagePlugin
 /// 資源集，取代原本由 `vChewing-VanguardLexicon` 的兩支 plugin 直接編譯注入的做法。
 ///
 /// 動機：那兩支 plugin 的 build command **無 `inputFiles`**，SwiftPM 因此對每個 destination 各跑一次，
-/// `make release` 的 arm64 與 x86_64 兩個 slice 便各建一次原廠辭典（各約 35–49 秒）。改為由
+/// `make release` 的 arm64 與 x86_64 兩個 slice 便各建一次原廠核心辭典（各約 35–49 秒）。改為由
 /// `LexiconZone/LexiconBuildTrigger` 以 host-only 建置一次、集中產物後，本 plugin 僅做位元組複製，
 /// 成本以毫秒計，且對兩個架構都是同一個輸出路徑下的同一份內容。
 ///
 /// 副作用（刻意、且已寫進 `AGENTS.md`）：裸跑 `swift build`／`swift test`／Xcode 建置時，若資產尚未產出，
-/// 本 plugin 會**明確報錯**並指出該跑哪一條命令——而不是讓 app 靜默地少掉原廠辭典。
+/// 本 plugin 會**明確報錯**並指出該跑哪一條命令——而不是讓 app 靜默地少掉原廠核心辭典。
 @main
 struct LexiconAssetRelayPlugin: BuildToolPlugin {
   // MARK: Internal

@@ -4,6 +4,21 @@
 
 import AppKit
 
+/// 原廠核心辭典之載入通知：一律於主佇列遞送。
+///
+/// 5.10 側之完成回呼係 `@Sendable` 且 nonisolated，連 `asyncOnMain` 的 block 閉包亦然；
+/// 故 `Notifier.notify` 這種 MainActor 成員只得經 `DispatchQueue.main.async { @MainActor in … }`
+/// 呼叫——那是 legacy 倉在此處的既有形狀，也是 5.10 唯一能通過的形狀。
+private nonisolated func notifyCoreLexiconLoading(_ messageKey: String) {
+  #if compiler(>=6.2)
+    asyncOnMain { Notifier.notify(message: messageKey.i18n) }
+  #else
+    DispatchQueue.main.async { @MainActor in
+      Notifier.notify(message: messageKey.i18n)
+    }
+  #endif
+}
+
 // MARK: - LXMgr
 
 public final class LXMgr {
@@ -89,55 +104,50 @@ public final class LXMgr {
     Self.loadUserPhraseReplacement()
   }
 
-  // When asyncLoadingUserData is true, connectFactoryDictionary dispatches
-  // the heavy work to a background queue; callers must treat the load state as pending
-  // until the completion handler reports the final result. The FSM already guards against
-  // unloaded factory dictionaries
-  // (InputSession_HandleEvent shows "Factory dictionary not loaded yet." tooltip).
+  // 原廠核心辭典之載入一律非同步（`asyncLoadingUserData` 為真時）；呼叫端必須把載入狀態
+  // 當作 pending，直到完成回呼回報最終結果。FSM 本身已有未載入之護欄
+  // （`InputSession_HandleEvent` 會顯示「原廠核心辭典尚未完成載入。」提示）。
+  //
+  // 兩份辭典分開載入：內建（同捆）者係主實例，只載入一次；副廠核心辭典疊加於其上。
+  // 偏好開關之往復只走 `reloadAftermarketCoreLexicon()`，不會令主實例重載。
   public static func connectCoreDB(dbPath: String? = nil) {
-    guard let path: String = dbPath ?? Self.getCoreDictionaryDBPath() else {
-      fatalError("vChewing factory TextMap data not found.")
+    let bundledPath = Self.bundledCoreLexiconPath()
+    guard let primaryPath = dbPath ?? bundledPath else {
+      fatalError("vChewing bundled core lexicon (TextMap) not found.")
     }
-    Notifier.notify(
-      message: "i18n:LXMgr.notification.FactoryLexiconLoadingStarted".i18n
-    )
-    // bundled TextMap 住在 app bundle 內、受簽章保護；其逐行 VALUES 驗證可略過，
-    // 以縮短載入時間。外部匯入的工廠辭典（住 App Support）仍維持逐行嚴格驗證。
-    let bundledPath = Self.getBundleDataPath(
-      "VanguardFactoryDict4Typing",
-      factory: true,
-      ext: "txtMap"
-    )
-    // 外置辭典可能缺某些 table。此時把它當主辭典、內建者當逐 table 的回退實例；
-    // 顯式指定 dbPath（debug harness）時不掛回退，以免把正式辭典摻進測試資料。
-    let fallbackPath: String? = {
-      guard dbPath == nil, path != bundledPath else { return nil }
-      return bundledPath
-    }()
-    LXAssembly.LXFacade.connectFactoryDictionary(
-      textMapPath: path,
-      fallbackTextMapPath: fallbackPath,
-      validateValues: path != bundledPath,
-      validateFallbackValues: false
+    // 內建（同捆）者受簽章保護 ⇒ 免逐行 VALUES 驗證；外部匯入者仍維持逐行嚴格驗證。
+    let isExplicitExternalPath = dbPath != nil && bundledPath != primaryPath
+    notifyCoreLexiconLoading("i18n:LXMgr.notification.BundledCoreLexiconLoadingStarted")
+    LXAssembly.LXFacade.connectBundledCoreLexicon(
+      textMapPath: primaryPath,
+      validateValues: isExplicitExternalPath
     ) { resultBool in
-      precondition(resultBool, "vChewing factory TextMap loading failed.")
-      #if compiler(>=6.2)
-        asyncOnMain {
-          Notifier.notify(
-            message: "i18n:LXMgr.notification.FactoryLexiconLoadingComplete".i18n
-          )
-        }
-      #else
-        // 5.10 側：本閉包是 `@Sendable` 的完成回呼，其內（連 `asyncOnMain` 的 block 閉包也不例外）
-        // 一律被視為 nonisolated，呼叫 `Notifier.notify` 這種 MainActor 成員會直接報錯。
-        // `DispatchQueue.main.async { @MainActor in … }` 是 legacy 倉在此處的既有寫法，也是
-        // 5.10 唯一能在此情境通過的形狀（`mainSync`／`asyncOnMain` 皆不可）。
-        DispatchQueue.main.async { @MainActor in
-          Notifier.notify(
-            message: "i18n:LXMgr.notification.FactoryLexiconLoadingComplete".i18n
-          )
-        }
-      #endif
+      precondition(resultBool, "vChewing bundled core lexicon loading failed.")
+      notifyCoreLexiconLoading("i18n:LXMgr.notification.BundledCoreLexiconLoadingComplete")
+      // 顯式指定 dbPath（debug harness）時不載入副廠實例，免得把正式辭典摻進測試資料。
+      guard dbPath == nil else { return }
+      asyncOnMain {
+        Self.reloadAftermarketCoreLexicon()
+      }
+    }
+  }
+
+  /// 依「盡量使用副廠核心辭典」開關重載副廠核心辭典。
+  ///
+  /// **只增減副廠實例**：內建主實例之身分不變、亦不重載。開關關閉或檔案不存在時，
+  /// 僅卸載副廠實例。
+  public static func reloadAftermarketCoreLexicon() {
+    guard let path = Self.aftermarketCoreLexiconPath() else {
+      LXAssembly.LXFacade.disconnectAftermarketCoreLexicon()
+      return
+    }
+    notifyCoreLexiconLoading("i18n:LXMgr.notification.AftermarketCoreLexiconLoadingStarted")
+    LXAssembly.LXFacade.connectAftermarketCoreLexicon(
+      textMapPath: path,
+      validateValues: true
+    ) { resultBool in
+      precondition(resultBool, "vChewing aftermarket core lexicon loading failed.")
+      notifyCoreLexiconLoading("i18n:LXMgr.notification.AftermarketCoreLexiconLoadingComplete")
     }
   }
 
@@ -298,20 +308,20 @@ public final class LXMgr {
     }
   }
 
-  /// 清除原廠辭典的所有 QueryBuffer 快取。
+  /// 清除原廠核心辭典的所有 QueryBuffer 快取。
   /// 應在適當的時機呼叫，避免舊查詢結果污染新的查詢。
   public static func flushTrieCaches() {
     LXAssembly.LXFacade.flushTrieCaches()
   }
 
-  /// 釋放原廠辭典反查索引佔用的記憶體。
+  /// 釋放原廠核心辭典反查索引佔用的記憶體。
   /// 關閉獨立 RevLookup 視窗後可呼叫；下次反查會自動重新建立。
   /// 所有載入/卸除操作均經由 UI 行為在 MainActor 上完成，無需額外同步佇列。
   public static func flushFactoryReverseLookupIndex() {
     LXAssembly.LXFacade.flushFactoryReverseLookupIndex()
   }
 
-  /// 預先建立原廠辭典反查索引。
+  /// 預先建立原廠核心辭典反查索引。
   /// 在 RevLookup 視窗顯示時呼叫，使首次查詢無需等待 lazy build。
   public static func preloadFactoryReverseLookupIndex() {
     LXAssembly.LXFacade.preloadFactoryReverseLookupIndex()

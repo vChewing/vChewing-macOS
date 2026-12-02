@@ -125,8 +125,8 @@
           UserDef.kEnforceETenDOSCandidateSequence.renderUI {
             SettingsUIHost.shared.syncLMPrefs()
           }
-          UserDef.kUseExternalFactoryDict.renderUI {
-            SettingsUIHost.shared.connectCoreDB()
+          UserDef.kUseAftermarketCoreLexicon.renderUI {
+            SettingsUIHost.shared.reloadAftermarketCoreLexicon()
           }
           UserDef.kFilterNonCNSReadingsForCHTInput.renderUI {
             SettingsUIHost.shared.connectCoreDB()

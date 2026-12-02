@@ -28,7 +28,7 @@ const PARSER_LABEL_KEYS = [
 test('後設資料：基本不變式', function () {
   const { metadata } = loadCore();
   assert.strictEqual(metadata.schemaVersion, 1);
-  assert.strictEqual(metadata.count, 126);
+  assert.strictEqual(metadata.count, 130);
   assert.strictEqual(metadata.count, metadata.entries.length);
   assert.deepStrictEqual(metadata.locales, ['zh-Hant', 'zh-Hans', 'en', 'ja']);
   assert.deepStrictEqual(metadata.missingI18nKeys, []);
@@ -96,13 +96,16 @@ test('後設資料：每個選項皆落在值域內（＝選項 ⊆ 值域 之�
   assert.deepStrictEqual(VCA.entryByKey('kNumPadCharInputBehavior').range, [0, 5]);
 });
 
-test('後設資料：黑名單恰為六條鍵，且助手之題庫不觸及之', function () {
+test('後設資料：黑名單恰為十條鍵，且助手之題庫不觸及之', function () {
   const { VCA, metadata } = loadCore();
   const blacklisted = metadata.entries.filter(function (e) { return e.exchangeBlacklisted; })
     .map(function (e) { return e.key; }).sort();
   assert.deepStrictEqual(blacklisted, [
     'kAppleLanguages', 'kCandidateServiceMenuContents', 'kCassettePath',
-    'kFailureFlagForPOMObservation', 'kMostRecentInputMode', 'kUserDataFolderSpecified',
+    'kFailureFlagForPOMObservation', 'kMostRecentInputMode',
+    'kSecurityAgentAbnormalDeathStreak', 'kSecurityAgentSessionBootedAt',
+    'kSecurityAgentSessionCleanExitAt', 'kSecurityAgentSessionHeartbeatAt',
+    'kUserDataFolderSpecified',
   ]);
   const asked = VCA.allQuestionKeys();
   for (const key of blacklisted) {

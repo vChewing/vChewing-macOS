@@ -36,6 +36,8 @@ public final class SettingsUIHost {
   public var chkUserLMFilesExist: (_ mode: Shared.InputMode) -> Bool = { _ in false }
   public var initUserLexicons: () -> () = {}
   public var connectCoreDB: () -> () = {}
+  /// 依「盡量使用副廠核心辭典」開關重載副廠核心辭典（內建主實例不動）。
+  public var reloadAftermarketCoreLexicon: () -> () = {}
   public var syncLMPrefs: () -> () = {}
   public var loadUserPhraseReplacement: () -> () = {}
   public var loadCassetteData: () -> () = {}
