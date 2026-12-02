@@ -138,9 +138,15 @@ private struct KeyDropContext {
     case .front: inputHandler.assembler.cursor + 1
     case .rear: inputHandler.assembler.cursor - 1
     }
-    guard currentAssembly.isCursorCuttingRegion(
-      cursor: cursorAfterTask
-    ) else { return nil }
+    // 游標是否切斷節點。除「嚴格位於節點內部」之外，另有「後刪鍵恰砍在節點後端邊界」之情形：
+    // 游標停在該節點首鍵之後（`cursorAfterTask` 即該節點之起點），砍掉的是首鍵、其餘各鍵左移
+    // ——節點同樣被拆斷，但 `isCursorCuttingRegion` 只認「嚴格位於節點內部」者。
+    // 例：三鍵節點「周杰倫」、游標停在「周」之後按 BkSp ⇒ 剩下「杰倫」；若無回補，餘下兩鍵
+    // 會退回自動組句（實測得「節輪」）。此型之下 `removedIndex` 恆為 0。
+    let isCuttingRegion = currentAssembly.isCursorCuttingRegion(cursor: cursorAfterTask)
+    let isRearBoundaryTruncation = direction == .rear
+      && cursorAfterTask == currentAssembly.contextRange(ofGivenCursor: cursorAfterTask).lowerBound
+    guard isCuttingRegion || isRearBoundaryTruncation else { return nil }
     let affectedRegionID = currentAssembly.cursorRegionMap[cursorAfterTask]
     guard let affectedRegionID else { return nil }
     let affectedRegion = currentAssembly[affectedRegionID]
@@ -1209,8 +1215,14 @@ extension InputHandlerProtocol {
   /// 而變成 `(1, A2-C2)` 與 `(1, X2-Z2)`。敝 API 得負責避免上述情況發生、
   /// 以維持使用者對手動覆寫（override）之預期行為。
   ///
+  /// 又有一型同屬「拆斷節點」、但游標恰停在該節點之**後端邊界**：`(1, A1-B1-C1, rear)`。
+  /// 後刪鍵砍掉的是該節點的首鍵 `A1`、其餘各鍵左移，期望結果為 `(0, B1-C1)`；
+  /// `isCursorCuttingRegion` 只認「嚴格位於節點內部」者，故該型須另行放行
+  /// （見 `getManualOverrideKeyDropContext`）。
+  ///
   /// 回補策略：
-  /// 1) 先判斷該刪除是否會導致游標切斷目前覆寫的節點。若是，則產生 KeyDropContext 上下文。
+  /// 1) 先判斷該刪除是否會導致游標切斷目前覆寫的節點（含游標恰在該節點後端邊界之型）。
+  ///    若是，則產生 KeyDropContext 上下文。
   /// 2) 若產生上下文成功，則先執行 `assembler.dropKey(direction:)`，再依序嘗試：
   ///    a. `reapplyCombined`：以整節新鍵陣列做整體覆寫，若成功則早早返回 true。
   ///    b. `reapplyPerKey`：若整節覆寫失敗，則對剩下每個子鍵做單鍵覆寫，嘗試維持使用者之覆寫意圖。

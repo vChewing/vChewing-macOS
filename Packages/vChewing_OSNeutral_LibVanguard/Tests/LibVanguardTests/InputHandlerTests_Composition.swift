@@ -943,4 +943,79 @@ extension LibVanguardTestsRoot.InputHandlerTests {
     #expect(testHandler.assembler.isEmpty)
     #expect(testSession.recentCommissions.isEmpty)
   }
+
+  // MARK: - 鞏固節點之四向刪鍵（含游標恰在節點後端邊界之型）
+
+  /// ★ 上下文鞏固過之節點，**自四個方向各刪一鍵**皆須保全其餘各鍵之手動選字結果。
+  ///
+  /// 既有用例（012）已釘住「節點內部」之兩種刪法，以及「游標在節點首鍵之前、往前刪」；
+  /// 缺口是**游標恰停在節點首鍵之後、按 BkSp（後刪）**：砍掉的是該節點首鍵，其餘各鍵左移。
+  /// `isCursorCuttingRegion` 只認「嚴格位於節點內部」者，故該型一度不生成 `KeyDropContext`，
+  /// 餘下各鍵遂退回自動組句——實測「周杰倫」刪「周」得「節輪」。本用例即釘住該型。
+  ///
+  /// 測試辭典內唯一之三鍵詞（`ㄕㄨㄟˇ-ㄍㄨㄛˇ-ㄓ`「水果汁」）之尾段無同音陷阱（刪首鍵後
+  /// 自動組句仍得「果汁」，測不出差別），故本用例自備一組三鍵詞資料：其單字權重令**未鞏固**時
+  /// 自動組句為「周節輪」、手動選定者為「周杰倫」，差別只在鞏固是否被保全。
+  @Test("IH-Composition-019 Rear-boundary Backspace keeps a consolidated node's values")
+  func test_IH_Composition_019_RearBoundaryBackspaceKeepsConsolidatedNodeValues() throws {
+    guard let testHandler, let testSession else {
+      Issue.record("testHandler and testSession at least one of them is nil.")
+      return
+    }
+    testHandler.prefs.enforceETenDOSCandidateSequence = false
+    testHandler.prefs.fetchSuggestionsFromPerceptionOverrideModel = false
+    testHandler.prefs.useSCPCTypingMode = false
+    testHandler.prefs.useRearCursorMode = false
+    testHandler.prefs.consolidateContextOnCandidateSelection = true
+    testHandler.prefs.keyboardParser = KeyboardParser.ofHanyuPinyin.rawValue
+    testHandler.ensureKeyboardParser()
+    defer {
+      testHandler.currentLM.clearTemporaryData(isFiltering: false)
+      testHandler.clear()
+    }
+    [
+      (["ㄓㄡ"], "周", -5.0),
+      (["ㄐㄧㄝˊ"], "杰", -6.0),
+      (["ㄐㄧㄝˊ"], "節", -0.5),
+      (["ㄌㄨㄣˊ"], "倫", -6.0),
+      (["ㄌㄨㄣˊ"], "輪", -0.5),
+      (["ㄓㄡ", "ㄐㄧㄝˊ", "ㄌㄨㄣˊ"], "周杰倫", -9.0),
+    ].forEach { keyArray, value, score in
+      testHandler.currentLM.insertTemporaryData(
+        unigram: .init(keyArray: keyArray, value: value, score: score),
+        isFiltering: false
+      )
+    }
+    testSession.resetInputHandler(forceComposerCleanup: true)
+
+    typeSentence("zhou1jie2lun2")
+    #expect(generateDisplayedText() == "周節輪", "未鞏固時之自動組句；實得：\(generateDisplayedText())")
+
+    // 於選字窗手動選定「周杰倫」：該節點自此為顯式覆寫（鞏固之對象）。
+    testSession.switchState(testHandler.generateStateOfCandidates())
+    let candidateValues = testSession.state.candidates.map(\.value)
+    guard let targetIndex = candidateValues.firstIndex(of: "周杰倫") else {
+      Issue.record("選字窗內應有「周杰倫」，實得：\(candidateValues)")
+      return
+    }
+    testSession.candidatePairSelectionConfirmed(at: targetIndex)
+    #expect(generateDisplayedText() == "周杰倫")
+    let consolidatedNode = testHandler.assembler.assembledSentence
+    #expect(consolidatedNode.map(\.value) == ["周杰倫"])
+    #expect(consolidatedNode.allSatisfy { $0.isExplicit }, "手動選定之節點應為顯式覆寫")
+
+    // 游標移到「周」之後（Home、再往右一格），按 BkSp：砍掉節點首鍵。
+    #expect(testHandler.triageInput(event: KBEvent.KeyEventData.dataArrowHome.asEvent))
+    #expect(testHandler.triageInput(event: KBEvent.KeyEventData.dataArrowRight.asEvent))
+    #expect(testHandler.assembler.cursor == 1, "實得：\(testHandler.assembler.cursor)")
+    #expect(testHandler.triageInput(event: KBEvent.KeyEventData.backspace.asEvent))
+    #expect(
+      generateDisplayedText() == "杰倫",
+      "自節點後端邊界刪鍵後，餘下各鍵仍應維持手動選定之值；實得：\(generateDisplayedText())"
+    )
+    #expect(
+      testHandler.assembler.assembledSentence.allSatisfy { $0.isExplicit },
+      "餘下各鍵應由回補而成之顯式覆寫承載，實得：\(testHandler.assembler.assembledSentence.map(\.isExplicit))"
+    )
+  }
 }
