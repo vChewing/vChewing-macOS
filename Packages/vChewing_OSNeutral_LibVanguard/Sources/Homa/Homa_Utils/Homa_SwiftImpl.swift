@@ -317,6 +317,9 @@ extension Array {
   /// 純 Swift 實作（本 target 不依賴 `SwiftExtension`）：以 `enumerated()` 之位移充當
   /// 決勝鍵，故結果與元素型別是否 `Comparable` 無涉。用於「次序本身即語義」之處
   /// ——同分元圖之先後決定候選名次與同身份去重之取捨。
+  ///
+  /// 註：SE-0372 自 Swift 5.8 起已保證 `sort`／`sorted` 為穩定排序，故輸出與直接
+  /// `sorted(by:)` 逐位相同；本 helper 現僅為意圖外顯（及呼叫端之名稱相容）而保留。
   func stableSorted(
     by areInIncreasingOrder: (Element, Element) -> Bool
   )

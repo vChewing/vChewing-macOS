@@ -1361,11 +1361,11 @@ extension LXAssembly {
           lxFiltered.unigramsFor(key: keyChain, keyArray: flatKeyArray).lazy.map(\.current)
         )
       rawAllUnigrams.consolidate(filter: dataAsFilter)
-      // 同分者一律維持既有次序——**不得**改用不保證穩定之 `Array.sort`。
+      // 同分者一律維持既有次序。SE-0372 自 Swift 5.8 起保證 `sort`／`sorted` 為穩定排序，
+      // 故 `stableSort` 與直接 `sort(by:)` 等價（`stableSort` 仍保留：其為序列擴充、意圖外顯）。
       // 此處次序即語義：使用者片語先於原廠（見上方 `allUserPhraseUnigrams + rawAllUnigrams`），
       // 而使用者片語本身已反轉為「新列在前」。故同分時「最近一次寫入者」勝出——升權／降權
-      // 之列因此恆能壓過同一讀音底下既有的 `#Override` 列；若此處排序不穩定，同分競品之
-      // 先後即隨實作而異（控頻查核以此序為判準）。
+      // 之列因此恆能壓過同一讀音底下既有的 `#Override` 列（控頻查核以此序為判準）。
       rawAllUnigrams = rawAllUnigrams.stableSort { $0.probability > $1.probability }
       // POM 記憶作為 n-gram 統計來源（S2）：附加於 unigram 之後、不經 consolidate
       // （避免與同名 unigram 去重互擾）。僅餵「帶前後文」的 contextual 記憶——bare unigram
@@ -1979,11 +1979,11 @@ extension LXAssembly {
           }.map(\.current)
         )
       rawAllUnigrams.consolidate(filter: dataAsFilter)
-      // 同分者一律維持既有次序——**不得**改用不保證穩定之 `Array.sort`。
+      // 同分者一律維持既有次序。SE-0372 自 Swift 5.8 起保證 `sort`／`sorted` 為穩定排序，
+      // 故 `stableSort` 與直接 `sort(by:)` 等價（`stableSort` 仍保留：其為序列擴充、意圖外顯）。
       // 此處次序即語義：使用者片語先於原廠（見上方 `allUserPhraseUnigrams + rawAllUnigrams`），
       // 而使用者片語本身已反轉為「新列在前」。故同分時「最近一次寫入者」勝出——升權／降權
-      // 之列因此恆能壓過同一讀音底下既有的 `#Override` 列；若此處排序不穩定，同分競品之
-      // 先後即隨實作而異（控頻查核以此序為判準）。
+      // 之列因此恆能壓過同一讀音底下既有的 `#Override` 列（控頻查核以此序為判準）。
       rawAllUnigrams = rawAllUnigrams.stableSort { $0.probability > $1.probability }
       // POM 記憶作為 n-gram 統計來源——同 fast path：僅餵「帶前後文」的 contextual 記憶。
       // 此為聲調桶（[PossibleKey] alternatives）路徑，keyChain 為各位置代表鍵（無調字形），
