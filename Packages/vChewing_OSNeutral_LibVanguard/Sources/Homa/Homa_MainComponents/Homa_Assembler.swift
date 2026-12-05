@@ -446,7 +446,7 @@ extension Homa {
         rangeOfLengths.forEach { theLength in
           guard position + theLength <= keys.count, position >= 0 else { return }
           let alternativesSlice = keys[position ..< (position + theLength)]
-          var queriedGrams = queryGramsForAlternatives(
+          let queriedGrams = queryGramsForAlternatives(
             alternativesSlice,
             filter: filtering ? contextWordTokens : nil
           )
