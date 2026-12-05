@@ -38,11 +38,15 @@ let package = Package(
   ],
   targets: [
     .target(
+      name: "AppKitCrafted"
+    ),
+    .target(
       name: "Shared_DarwinImpl",
       dependencies: [
         .product(name: "OSFrameworkImpl", package: "vChewing_OSFrameworkImpl"),
         .product(name: "Vanguard", package: "vChewing_OSNeutral_LibVanguard"),
         .product(name: "IMKUtils", package: "vChewing_IMKUtils"),
+        "AppKitCrafted",
       ]
     ),
   ],

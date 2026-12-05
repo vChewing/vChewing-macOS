@@ -19,14 +19,30 @@ let package = Package(
   ],
   targets: [
     .target(
+      name: "AppKitCrafted",
+      swiftSettings: [
+        .defaultIsolation(MainActor.self),
+      ]
+    ),
+    .target(
       name: "Shared_DarwinImpl",
       dependencies: [
         .product(name: "OSFrameworkImpl", package: "vChewing_OSFrameworkImpl"),
         .product(name: "Vanguard", package: "vChewing_OSNeutral_LibVanguard"),
         .product(name: "IMKUtils", package: "vChewing_IMKUtils"),
+        "AppKitCrafted",
       ],
       swiftSettings: [
         .defaultIsolation(MainActor.self), // set Default Actor Isolation
+      ]
+    ),
+    .testTarget(
+      name: "AppKitCraftedTests",
+      dependencies: [
+        "AppKitCrafted",
+      ],
+      swiftSettings: [
+        .defaultIsolation(MainActor.self),
       ]
     ),
     .testTarget(

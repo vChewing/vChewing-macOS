@@ -178,15 +178,10 @@ extension UserDefRenderableCocoa {
         )
         return comboBox
       case .bool where optionsLocalized.isEmpty:
-        let checkBox: NSControl
-        if #unavailable(macOS 10.15) {
-          checkBox = NSButton()
-          (checkBox as? NSButton)?.setButtonType(.switch)
-          (checkBox as? NSButton)?.title = ""
-        } else {
-          checkBox = NSSwitch()
-          checkBox.controlSize = .mini
-        }
+        // 自繪核取方塊：macOS 26／27 之原生 `NSButton`／`NSSwitch` 於進視窗後會為每顆控制項
+        // 建立 AttributeGraph 屬性（實測每顆約 34.5K AG），自繪者為 0（見 P384 之量測）。
+        let checkBox: NSControl = AKCheckbox()
+        (checkBox as? AKCheckbox)?.accessibilityLabelText = def.metaData?.shortTitle?.i18n
         checkBox.bind(
           .value,
           to: NSUserDefaultsController.shared,
@@ -224,15 +219,12 @@ extension UserDefRenderableCocoa {
            .string where !optionsLocalized.isEmpty,
            .string where !optionsLocalizedAsIdentifiables.isEmpty:
         let dropMenu: NSMenu = .init()
-        let btnPopup = NSPopUpButton()
+        // 自繪下拉選單：原生 `NSPopUpButton` 於進視窗後會為每個選單項目建立 AG 屬性與物件
+        // （實測每項約 9.4K AG、59K 足跡）；自繪者僅在按下時才把既有 `NSMenu` 交給系統。
+        let btnPopup = AKPopUpButton()
+        btnPopup.accessibilityLabelText = def.metaData?.shortTitle?.i18n
         var itemShouldBeChosen: NSMenuItem?
         if !optionsLocalizedAsIdentifiables.isEmpty {
-          btnPopup.bind(
-            .selectedObject,
-            to: NSUserDefaultsController.shared,
-            withKeyPath: "values.\(def.rawValue)",
-            options: [.continuouslyUpdatesValue: true]
-          )
           optionsLocalizedAsIdentifiables.forEach { entity in
             guard let obj = entity?.0, let title = entity?.1.i18n else {
               dropMenu.addItem(.separator())
@@ -246,17 +238,9 @@ extension UserDefRenderableCocoa {
             dropMenu.addItem(newItem)
           }
         } else {
-          // 三個排列槽若只以預設值繫結直寫 `UserDefaults`，`PrefMgr.keyboardParser` 的
+          // 三個排列槽若只以預設值直寫 `UserDefaults`，`PrefMgr.keyboardParser` 的
           // 分流（槽位＋`pinyinTypingEnabled` 等閘門）一概不發生——與「直接設定」之按鈕
           // 走的是不同條路，選了等於沒選（P364）。故改走與按鈕相同的入口。
-          btnPopup.bind(
-            .selectedTag,
-            to: NSUserDefaultsController.shared,
-            withKeyPath: "values.\(def.rawValue)",
-            options: [.continuouslyUpdatesValue: true]
-          )
-          // 顯示仍賴上列繫結（按鈕改值時選單才會跟著動）；寫入則另加一層、補走
-          // 「直接設定」按鈕所用的同一個入口 `PrefMgr.keyboardParser`（P364）。
           if Self.parserSlots.contains(def) {
             let proxy = ParserSlotActionProxy()
             btnPopup.target = proxy
@@ -281,10 +265,23 @@ extension UserDefRenderableCocoa {
             dropMenu.addItem(newItem)
           }
         }
-        btnPopup.menu = dropMenu
+        btnPopup.popupMenu = dropMenu
         btnPopup.font = NSFont.systemFont(ofSize: 12)
         btnPopup.setFrameSize(btnPopup.fittingSize)
         btnPopup.select(itemShouldBeChosen)
+        // 非排列槽者：寫回偏好＋對外部變更保持同步；排列槽者已於上列接上專用代理。
+        if !Self.parserSlots.contains(def) {
+          let proxy = PopupPrefsActionProxy(
+            userDef: def,
+            objectMode: !optionsLocalizedAsIdentifiables.isEmpty,
+            popup: btnPopup
+          )
+          btnPopup.target = proxy
+          btnPopup.action = #selector(PopupPrefsActionProxy.commit(_:))
+          objc_setAssociatedObject(
+            btnPopup, &Self.popupProxyKey, proxy, .OBJC_ASSOCIATION_RETAIN
+          )
+        }
         return btnPopup
       case .arrayOfStrings, .dictionary: return nil
       default: return nil
@@ -333,6 +330,80 @@ extension UserDefRenderableCocoa {
   ]
 
   nonisolated(unsafe) static var parserSlotProxyKey: UInt8 = 0
+  nonisolated(unsafe) static var popupProxyKey: UInt8 = 0
+}
+
+// MARK: - PopupPrefsActionProxy
+
+/// 下拉選單之偏好寫回代理：自繪控制項只回報選取，寫回與外部同步由本代理負責。
+///
+/// 何以不用 `NSUserDefaultsController` 之 `selectedTag`／`selectedObject` 繫結：那兩個繫結
+/// 係 `NSPopUpButton` 專屬之私有行為，自訂 `NSControl` 即使 `exposeBinding` 亦只收得到
+/// 「控制器 → 控制項」之單向更新（實測），故改以 target/action 自行接線。
+///
+/// 外部改寫（偏好按鈕、JSON 匯入）則以 `UserDefaults.didChangeNotification` 之 selector 觀察同步。
+final class PopupPrefsActionProxy: NSObject {
+  // MARK: Lifecycle
+
+  init(userDef: UserDef, objectMode: Bool, popup: AKPopUpButton) {
+    self.userDef = userDef
+    self.objectMode = objectMode
+    self.popup = popup
+    super.init()
+    // 外部改寫（含同一視窗內之「直接設定」按鈕與 JSON 匯入）之被動同步。
+    // 用 selector 式通知而非 KVO：後者須覆寫 `observeValue`，而 `MainActor.assumeIsolated`
+    // 起於 macOS 10.15，會破壞 10.9 之可編性。
+    NotificationCenter.default.addObserver(
+      self,
+      selector: #selector(defaultsDidChange(_:)),
+      name: UserDefaults.didChangeNotification,
+      object: nil
+    )
+  }
+
+  deinit {
+    NotificationCenter.default.removeObserver(self)
+  }
+
+  // MARK: Internal
+
+  @objc
+  func defaultsDidChange(_: Notification) {
+    guard let popup else { return }
+    let value = OSUtils.defaultsStore.object(forKey: userDef.rawValue)
+    if let item = item(matching: value) {
+      popup.select(item)
+    }
+  }
+
+  @objc
+  func commit(_ sender: NSControl) {
+    guard let popup = sender as? AKPopUpButton else { return }
+    if objectMode {
+      OSUtils.defaultsStore.set(popup.selectedObject, forKey: userDef.rawValue)
+    } else {
+      OSUtils.defaultsStore.set(popup.selectedTag(), forKey: userDef.rawValue)
+    }
+  }
+
+  // MARK: Private
+
+  private let userDef: UserDef
+  private let objectMode: Bool
+  private weak var popup: AKPopUpButton?
+
+  private func item(matching value: Any?) -> NSMenuItem? {
+    guard let menu = popup?.popupMenu else { return nil }
+    if objectMode {
+      let target = value as? String
+      return menu.items.first {
+        !$0.isSeparatorItem && ($0.representedObject as? String) == target
+      }
+    }
+    let number = value as? NSNumber
+    let target = number?.intValue ?? (value as? Int)
+    return menu.items.first { !$0.isSeparatorItem && $0.tag == target }
+  }
 }
 
 // MARK: - ParserSlotActionProxy
@@ -344,7 +415,8 @@ extension UserDefRenderableCocoa {
 /// 不一致——那正是「下拉選單失效、按鈕卻有效」的由來（P364）。
 final class ParserSlotActionProxy: NSObject {
   @objc
-  func apply(_ sender: NSPopUpButton) {
+  func apply(_ sender: NSControl) {
+    guard let sender = sender as? AKPopUpButton else { return }
     let raw = sender.selectedTag()
     PrefMgr.shared.keyboardParser = raw
     // 與「直接設定」之按鈕同步調：排列定了，客體之鍵盤佈局亦須跟著走（P364）。
