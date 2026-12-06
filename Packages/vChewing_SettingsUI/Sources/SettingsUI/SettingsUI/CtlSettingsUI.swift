@@ -75,8 +75,8 @@
         window?.delegate = nil
         // 此舉抽離 contentView。
         window?.contentView = nil
-        // 立即釋放語彙編輯器共享的程序級文字暫存，不依賴 onDisappear 時序。
-        VwrPhraseEditorUI.txtContentStorage = ""
+        // 關窗才清空語彙編輯器之共用內容狀態（P386：切頁不再清）。
+        PhraseEditorState.shared.reset()
         super.close()
         Self.shared = nil
       }
@@ -119,8 +119,8 @@
       // 因此必須在此處做同等的清理。
       window?.delegate = nil
       window?.contentView = nil
-      // 立即釋放語彙編輯器共享的程序級文字暫存，不依賴 onDisappear 時序。
-      VwrPhraseEditorUI.txtContentStorage = ""
+      // 關窗才清空語彙編輯器之共用內容狀態（P386：切頁不再清）。
+      PhraseEditorState.shared.reset()
       Self.shared = nil
     }
   }

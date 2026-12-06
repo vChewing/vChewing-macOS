@@ -156,28 +156,23 @@
 
     // MARK: - Detail View
 
-    /// 以 ZStack 預渲染全部 page，令所有 UserDefRendered 的 onAppear 觸發，
-    /// 從而事前完整收集 UserDef→Tab 映射。僅當前選中的 page 設為可見與可互動。
+    /// P386：只建當前分頁。舊版以 ZStack 預渲染全部 12 頁（並以透明度切換），
+    /// 令 `UserDefRendered.onAppear` 得以完整登記 UserDef→Tab 映射，代價是每次開窗
+    /// 都建滿 12 頁。現在映射改由 `staticUserDefTabs` 靜態提供，分頁即隨選即建；
+    /// 語彙編輯頁之未存檔內容由 `PhraseEditorState` 承接，切頁不會遺失。
     @ViewBuilder
     private var detailView: some View {
-      ZStack {
-        ForEach(PrefUITabs.allCases) { tab in
-          let isCurrentTab = viewModel.selectedTabID == tab
-          let currentTabView = tab.suiView
-            .environment(\.currentSettingsTab, tab)
-            .opacity(viewModel.selectedTabID == tab ? 1 : 0)
-            .allowsHitTesting(isCurrentTab)
-          if viewModel.tabPagesNotSearchable.contains(tab) || !isCurrentTab {
-            currentTabView
-          } else {
-            // 內建搜尋欄（右上角），Phrases/Clients/Services 不顯示。
-            currentTabView
-              .searchable(
-                text: Bindable(viewModel).searchableText,
-                prompt: Text(verbatim: "i18n:Settings.SearchCurrentPage".i18n)
-              )
-          }
-        }
+      let tab = viewModel.selectedTabID ?? .tabGeneral
+      let page = tab.suiView
+        .environment(\.currentSettingsTab, tab)
+      if viewModel.tabPagesNotSearchable.contains(tab) {
+        page
+      } else {
+        // 內建搜尋欄（右上角），Phrases/Clients/Services 不顯示。
+        page.searchable(
+          text: Bindable(viewModel).searchableText,
+          prompt: Text(verbatim: "i18n:Settings.SearchCurrentPage".i18n)
+        )
       }
     }
 

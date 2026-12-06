@@ -25,10 +25,9 @@
 
     public init(delegate theDelegate: PhraseEditorDelegate? = nil, window: NSWindow? = nil) {
       _txtContent = .init(
-        get: { Self.txtContentStorage },
+        get: { PhraseEditorState.shared.txtContent },
         set: { newValue, _ in
-          Self.txtContentStorage.removeAll()
-          Self.txtContentStorage.append(newValue)
+          PhraseEditorState.shared.txtContent = newValue
         }
       )
       guard let theDelegate = theDelegate else { return }
@@ -128,14 +127,22 @@
         }
 
         GroupBox {
-          TextEditorEX(text: $txtContent)
-            .disabled(selInputMode == .imeModeNULL || isLoading)
-            .frame(minWidth: 320, minHeight: 240)
-            .onChange(of: fileChangeIndicator.id) { _ in
-              Task {
-                if autoReloadExternalModifications { update() }
+          TextEditorEX(
+            text: Binding(
+              get: { txtContent },
+              set: {
+                txtContent = $0
+                PhraseEditorState.shared.hasUnsavedEdits = true
               }
+            )
+          )
+          .disabled(selInputMode == .imeModeNULL || isLoading)
+          .frame(minWidth: 320, minHeight: 240)
+          .onChange(of: fileChangeIndicator.id) { _ in
+            Task {
+              if autoReloadExternalModifications { update() }
             }
+          }
         }
 
         VStack(spacing: 4) {
@@ -186,21 +193,19 @@
           Spacer()
         }
       }.onDisappear {
+        // P386：切頁只卸載視圖；內容留在 `PhraseEditorState`，不得在此清空。
         selInputMode = .imeModeNULL
         selUserDataType = .thePhrases
-        txtContent = "i18n:PhraseEditor.SelectModeFirst".i18n
         isLoading = true
-        Self.txtContentStorage = ""
       }.onAppear {
         guard let delegate = delegate else { return }
         selInputMode = delegate.currentInputMode
-        update()
+        // 有未存檔之編輯就不要再從檔案重載（否則切頁回來即丟內容）。
+        if !PhraseEditorState.shared.hasUnsavedEdits {
+          update()
+        }
       }
     }
-
-    // MARK: Internal
-
-    static var txtContentStorage: String = "i18n:PhraseEditor.SelectModeFirst".i18n
 
     // MARK: Private
 
