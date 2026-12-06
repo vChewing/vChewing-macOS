@@ -10,24 +10,12 @@ import Testing
 
 /// `DualpinSchemaStore`（雙拼方案匯入）之測試。
 ///
-/// 測試隔離比照 `PrefMgrReconciliationTests`：以記憶體容器 `InMemoryDefaultsStore` 覆蓋
-/// `OSUtils.defaultsStore`、並將 `OSUtils.isRunningUnitTests` 設為真；`deinit` 復原開關。
-/// `DualpinSchemaStore` 內部一律走 `PrefMgr.shared`，而 `@AppProperty.container` 係即時解析
-/// `OSUtils.defaultsStore`，故上述覆蓋足以隔離其寫入。
-@Suite(.serialized)
+/// 測試隔離：以 `IsolatedDefaultsScope` 於本用例期間獨佔行程級偏好容器（記憶體容器
+/// `InMemoryDefaultsStore`）並將 `OSUtils.isRunningUnitTests` 設為真；租約結束時一併還原。
+/// `DualpinSchemaStore` 內部一律走 `PrefMgr.shared`，而 `PrefMgr.shared` 係逐次解析
+/// `OSUtils.defaultsStore`，故上述獨佔才是跨 suite 並行下仍能隔離其讀寫的關鍵。
+@Suite(.serialized, IsolatedDefaultsScope())
 final class DualpinSchemaImportTests {
-  // MARK: Lifecycle
-
-  init() {
-    OSUtils.defaultsStore = InMemoryDefaultsStore()
-    OSUtils.isRunningUnitTests = true
-    UserDef.resetAll()
-  }
-
-  deinit {
-    OSUtils.isRunningUnitTests = false
-  }
-
   // MARK: Internal
 
   /// 合法方案（此處以內建微軟雙拼之 JSON 原文為例）應匯入成功，且：

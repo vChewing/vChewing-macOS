@@ -9,28 +9,14 @@ import Testing
 
 /// `PrefMgr.reconcileAfterExternalPrefsImport()` 之測試。
 ///
-/// 測試隔離比照 `Packages/vChewing_SettingsUI/Tests/SettingsUITests/CtlSettingsUITests.swift`：
-/// 以記憶體容器 `InMemoryDefaultsStore` 覆蓋 `OSUtils.defaultsStore`、並將
-/// `OSUtils.isRunningUnitTests` 設為真；`deinit` 復原開關。偏好不再落到磁碟上之具名 suite。
+/// 測試隔離：以 `IsolatedDefaultsScope` 於本用例期間獨佔行程級偏好容器（記憶體容器
+/// `InMemoryDefaultsStore`）並將 `OSUtils.isRunningUnitTests` 設為真；租約結束時一併還原。
+/// 偏好不再落到磁碟上之具名 suite。
 ///
 /// 未含 `UserDef.importFromDictionary` 之端到端斷言：該 API 屬 L1
 /// （`Packages/vChewing_OSNeutral_LibVanguard`）之產物，本測試建立時尚未就緒。
-@Suite(.serialized)
+@Suite(.serialized, IsolatedDefaultsScope())
 final class PrefMgrReconciliationTests {
-  // MARK: Lifecycle
-
-  init() {
-    OSUtils.defaultsStore = InMemoryDefaultsStore()
-    OSUtils.isRunningUnitTests = true
-    UserDef.resetAll()
-  }
-
-  deinit {
-    OSUtils.isRunningUnitTests = false
-  }
-
-  // MARK: Internal
-
   /// 斷言「匯入後之和解」確實觸發三組推式副作用回呼。
   ///
   /// 以下數字即 `reconcileAfterExternalPrefsImport()` 所涵蓋之鍵數；日後新增帶 `didSet` 之偏好時，

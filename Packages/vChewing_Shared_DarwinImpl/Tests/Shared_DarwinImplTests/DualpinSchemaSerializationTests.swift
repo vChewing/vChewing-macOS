@@ -10,21 +10,10 @@ import Testing
 
 /// `DualpinSchemaStore` 之序列化與儲存（`serialize`／`save`）之測試。
 ///
-/// 測試隔離比照 `DualpinSchemaImportTests`：以本套件專屬 suite 覆蓋 `OSUtils.defaultsStore`。
-@Suite(.serialized)
+/// 測試隔離比照 `DualpinSchemaImportTests`：以 `IsolatedDefaultsScope` 於本用例期間獨佔
+/// 行程級偏好容器；租約結束時一併還原，故跨 suite 並行時不會換掉他者之容器。
+@Suite(.serialized, IsolatedDefaultsScope())
 final class DualpinSchemaSerializationTests {
-  // MARK: Lifecycle
-
-  init() {
-    OSUtils.defaultsStore = InMemoryDefaultsStore()
-    OSUtils.isRunningUnitTests = true
-    UserDef.resetAll()
-  }
-
-  deinit {
-    OSUtils.isRunningUnitTests = false
-  }
-
   // MARK: Internal
 
   // MARK: - ① 序列化之形
