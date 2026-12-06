@@ -21,7 +21,7 @@ extension SettingsPanesCocoa {
     // MARK: Internal
 
     let pctUserDictionaryFolder: NSPathControl = .init()
-    let dragRetrieverKimo: NSFileDragRetrieverButton = .init()
+    let dragRetrieverKimo: AKFileDragRetrieverButton = .init()
 
     var windowWidth: CGFloat { SettingsPanesCocoa.windowWidth }
     var contentWidth: CGFloat { SettingsPanesCocoa.contentWidth }
@@ -135,7 +135,7 @@ extension SettingsPanesCocoa {
               NSView()
               NSStackView.build(.horizontal, spacing: 4) {
                 importKimoDragButton()
-                NSButton(
+                AKButton(
                   "i18n:settings.importFromKimoTxt.DirectlyImport",
                   target: self,
                   action: #selector(importKeyKeyUserPhraseSQLiteDBAction(_:))
@@ -150,7 +150,7 @@ extension SettingsPanesCocoa {
       }
     }
 
-    func importKimoDragButton() -> NSFileDragRetrieverButton {
+    func importKimoDragButton() -> AKFileDragRetrieverButton {
       dragRetrieverKimo.postDragHandler = { [weak self] url in
         self?.task4ImportingKeyKeyUserDict(url)
       }
@@ -164,12 +164,12 @@ extension SettingsPanesCocoa {
     func pathControlMainView() -> NSView? {
       NSStackView.build(.horizontal) {
         self.pctUserDictionaryFolder
-        NSButton(
+        AKButton(
           verbatim: "...",
           target: self,
           action: #selector(chooseUserDataFolderToSpecify(_:))
         )
-        NSButton(verbatim: "↻", target: self, action: #selector(resetSpecifiedUserDataFolder(_:)))
+        AKButton(verbatim: "↻", target: self, action: #selector(resetSpecifiedUserDataFolder(_:)))
       }
     }
 

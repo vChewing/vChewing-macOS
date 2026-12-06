@@ -1,0 +1,80 @@
+// (c) 2022 and onwards The vChewing Project (MulanPSL-2.0 License).
+// ====================
+// This code is released under the SPDX-License-Identifier: `MulanPSL-2.0`.
+
+import AppKit
+// AKButton 由 Shared_DarwinImpl 之 `@_exported import AppKitCrafted` 轉出。
+
+/// 與 `AKFileDragRetrieverButton` 同 API，但改以 `AKButton` 自繪外框（P387）。
+final class AKFileDragRetrieverButton: AKButton {
+  // MARK: Lifecycle
+
+  convenience init(
+    _ givenTitle: String? = nil,
+    target: AnyObject? = nil,
+    action: Selector? = nil,
+    postDrag: ((URL) -> ())? = nil
+  ) {
+    self.init(
+      verbatim: givenTitle?.i18n,
+      target: target,
+      action: action,
+      postDrag: postDrag
+    )
+  }
+
+  init(
+    verbatim givenTitle: String? = nil,
+    target: AnyObject? = nil,
+    action: Selector? = nil,
+    postDrag: ((URL) -> ())? = nil
+  ) {
+    super.init(frame: .zero)
+    bezelStyle = .rounded
+    title = givenTitle ?? "DRAG FILE TO HERE"
+    registerForDraggedTypes([.kUTTypeFileURL])
+    self.target = target ?? self
+    self.action = action
+    self.postDragHandler = postDrag ?? postDragHandler
+  }
+
+  required init?(coder: NSCoder) {
+    super.init(coder: coder)
+  }
+
+  // MARK: Internal
+
+  var postDragHandler: ((URL) -> ()) = { url in
+    NSSound.beep()
+    print(url.description)
+  }
+
+  var allowedTypes: [String] = ["txt"]
+
+  override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+    checkExtension(sender) ? .copy : NSDragOperation()
+  }
+
+  override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+    guard let pasteboard = sender.draggingPasteboard.propertyList(
+      forType: NSPasteboard.PasteboardType.kNSFilenamesPboardType
+    ) as? [String], let path = pasteboard.first else {
+      print("failure")
+      return false
+    }
+    postDragHandler(URL(fileURLWithPath: path))
+    return true
+  }
+
+  // MARK: Private
+
+  private func checkExtension(_ drag: NSDraggingInfo) -> Bool {
+    guard let pasteboard = drag.draggingPasteboard.propertyList(
+      forType: NSPasteboard.PasteboardType.kNSFilenamesPboardType
+    ) as? [String], let path = pasteboard.first else {
+      return false
+    }
+    let suffix = URL(fileURLWithPath: path).pathExtension
+    return allowedTypes.contains { $0.lowercased() == suffix }
+  }
+}

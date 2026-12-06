@@ -66,8 +66,8 @@ extension SettingsPanesCocoa {
     func pathControlMainView() -> NSView? {
       NSStackView.build(.horizontal) {
         self.pctCassetteFilePath
-        NSButton(verbatim: "...", target: self, action: #selector(chooseCassetteFileToSpecify(_:)))
-        NSButton(verbatim: "×", target: self, action: #selector(resetCassettePath(_:)))
+        AKButton(verbatim: "...", target: self, action: #selector(chooseCassetteFileToSpecify(_:)))
+        AKButton(verbatim: "×", target: self, action: #selector(resetCassettePath(_:)))
       }
     }
 

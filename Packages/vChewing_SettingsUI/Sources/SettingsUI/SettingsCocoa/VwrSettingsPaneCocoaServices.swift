@@ -23,28 +23,28 @@ extension SettingsPanesCocoa {
     let tableHeight: CGFloat = 390
 
     lazy var tblServices: NSTableView = .init()
-    lazy var btnShowInstructions = NSButton(
+    lazy var btnShowInstructions = AKButton(
       "i18n:PhraseEditor.HowToFill".i18n,
       target: self,
       action: #selector(btnShowInstructionsClicked(_:))
     ).controlSize(.small).withNarrowedFont(size: NSFont.smallSystemFontSize)
-    lazy var btnAddService = NSFileDragRetrieverButton(
+    lazy var btnAddService = AKFileDragRetrieverButton(
       "i18n:ClientManager.AddService".i18n,
       target: self,
       action: #selector(btnAddServiceClicked(_:)),
       postDrag: { [weak self] url in self?.handleDrag(url) }
     ).controlSize(.small).withNarrowedFont(size: NSFont.smallSystemFontSize)
-    lazy var btnRemoveService = NSButton(
+    lazy var btnRemoveService = AKButton(
       "i18n:Common.RemoveSelected".i18n,
       target: self,
       action: #selector(btnRemoveServiceClicked(_:))
     ).controlSize(.small).withNarrowedFont(size: NSFont.smallSystemFontSize)
-    lazy var btnResetService = NSButton(
+    lazy var btnResetService = AKButton(
       "i18n:Common.ResetDefault".i18n,
       target: self,
       action: #selector(btnResetServiceClicked(_:))
     ).controlSize(.small).withNarrowedFont(size: NSFont.smallSystemFontSize)
-    lazy var btnCopyAllToClipboard = NSButton(
+    lazy var btnCopyAllToClipboard = AKButton(
       "i18n:Menu.CopyAllToClipboard".i18n,
       target: self,
       action: #selector(btnCopyAllToClipboardClicked(_:))

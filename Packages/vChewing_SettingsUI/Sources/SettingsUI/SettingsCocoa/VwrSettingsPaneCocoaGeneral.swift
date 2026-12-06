@@ -20,7 +20,7 @@ extension SettingsPanesCocoa {
     // MARK: Internal
 
     var currentLanguageSelectItem: NSMenuItem?
-    let btnLangSelector = NSPopUpButton()
+    let btnLangSelector = AKPopUpButton()
     let languages = ["auto", "en", "zh-Hans", "zh-Hant", "ja"]
     let languageDisplayMap: [String: String] = [
       "auto": "i18n:Settings.OptionAuto",
@@ -86,7 +86,7 @@ extension SettingsPanesCocoa {
         }?.boxed()
         NSStackView.buildSection(width: contentWidth) {
           NSStackView.build(.horizontal) {
-            NSButton(
+            AKButton(
               "i18n:Settings.ApplySCPCPreset.ButtonTitle".i18n,
               target: self,
               action: #selector(applySCPCPreset(_:))
@@ -94,7 +94,7 @@ extension SettingsPanesCocoa {
             NSView()
           }
           NSStackView.build(.horizontal) {
-            NSButton(
+            AKButton(
               "i18n:Settings.OpenConfigAssistant.ButtonTitle".i18n,
               target: self,
               action: #selector(beginOpenConfigAssistant(_:))
@@ -102,7 +102,7 @@ extension SettingsPanesCocoa {
             NSView()
           }
           NSStackView.build(.horizontal) {
-            NSButton(
+            AKButton(
               "i18n:Settings.ImportConfigFromClipboard.ButtonTitle".i18n,
               target: self,
               action: #selector(beginClipboardImport(_:))
@@ -117,18 +117,19 @@ extension SettingsPanesCocoa {
     // Credit: Hiraku (in ObjC; 2022); Refactored by Shiki (2024).
     func prepareLangSelectorButton() {
       let chosenLangObj = PrefMgr.shared.appleLanguages.first ?? "auto"
-      btnLangSelector.menu?.removeAllItems()
+      btnLangSelector.popupMenu?.removeAllItems()
       // 嚴重警告：NSMenu.items 在 macOS 10.13 為止的系統下是唯讀的！！
       // 往這個 property 裡面直接寫東西會導致整個視窗叫不出來！！！
-      btnLangSelector.menu?.appendItems {
+      btnLangSelector.popupMenu?.appendItems {
         for language in languages {
           NSMenuItem(languageDisplayMap[language, default: language].i18n)?.represent(language)
         }
       }
       currentLanguageSelectItem = btnLangSelector.menu?.items.first {
         $0.representedObject as? String == chosenLangObj
-      } ?? btnLangSelector.menu?.items.first
+      } ?? btnLangSelector.popupMenu?.items.first
       btnLangSelector.select(currentLanguageSelectItem)
+      btnLangSelector.reloadMenuTargets()
       btnLangSelector.action = #selector(updateUiLanguageAction(_:))
       btnLangSelector.target = self
       btnLangSelector.font = NSFont.systemFont(ofSize: 12)
@@ -251,7 +252,7 @@ extension SettingsPanesCocoa {
     }
 
     @IBAction
-    func updateUiLanguageAction(_ sender: NSPopUpButton) {
+    func updateUiLanguageAction(_ sender: AKPopUpButton) {
       let language = languages[sender.indexOfSelectedItem]
       guard let bundleID = Bundle.main.bundleIdentifier, bundleID.contains("vChewing") else {
         print("App Language Changed to \(language).")

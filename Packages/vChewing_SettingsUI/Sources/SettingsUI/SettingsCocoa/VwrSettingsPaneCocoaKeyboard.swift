@@ -30,17 +30,17 @@ extension SettingsPanesCocoa {
           NSStackView.build(.horizontal) {
             "i18n:Settings.SectionQuickSetup".i18n.makeNSLabel(fixWidth: contentWidth)
             NSView()
-            NSButton(
+            AKButton(
               verbatim: "↻ㄅ" + " " + "i18n:KeyboardLayout.DachenTraditional".i18n,
               target: self,
               action: #selector(quickSetupButtonDachen(_:))
             )
-            NSButton(
+            AKButton(
               verbatim: "↻ㄅ" + " " + "i18n:KeyboardLayout.EtenTraditionalShort".i18n,
               target: self,
               action: #selector(quickSetupButtonEtenTraditional(_:))
             )
-            NSButton(
+            AKButton(
               verbatim: "↻Ａ", target: self,
               action: #selector(quickSetupButtonHanyuPinyin(_:))
             )
@@ -201,10 +201,10 @@ extension SettingsPanesCocoa {
 
     // MARK: Private
 
-    /// 匯入鈕。`NSFileDragRetrieverButton` 比照 DevZone 之 JSON 匯入鈕：按下走 `importDualpinSchema`，
+    /// 匯入鈕。`AKFileDragRetrieverButton` 比照 DevZone 之 JSON 匯入鈕：按下走 `importDualpinSchema`，
     /// 拽入 `.json` 檔則直接交給 `handleDualpinSchemaImport(from:)`，且自帶 Aqua（`.rounded`）bezel 風格。
-    private lazy var dualpinSchemaImportButton: NSFileDragRetrieverButton = {
-      let result = NSFileDragRetrieverButton()
+    private lazy var dualpinSchemaImportButton: AKFileDragRetrieverButton = {
+      let result = AKFileDragRetrieverButton()
       result.title = "i18n:Settings.DualpinScheme.Import".i18n
       result.target = self
       result.allowedTypes = ["json"]

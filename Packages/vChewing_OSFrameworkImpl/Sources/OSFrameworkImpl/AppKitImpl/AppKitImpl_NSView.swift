@@ -8,6 +8,7 @@ import SwiftExtension
 #if canImport(AppKit)
 
   import AppKit
+  @_exported import AppKitCrafted
 
   // MARK: - NSAlert
 
@@ -154,6 +155,25 @@ import SwiftExtension
 
   extension NSView {
     @discardableResult
+    /// 把本視圖包進一顆自繪之 `AKBox`（取代 `NSBox`：後者每顆約 14.6KB AG）。
+    public func boxed(title: String = "") -> AKBox {
+      let maxDimension = fittingSize
+      let result = AKBox()
+      result.title = title.i18n
+      let minWidth = Swift.max(maxDimension.width + 12, result.intrinsicContentSize.width)
+      let minHeight = Swift.max(
+        maxDimension.height + result.titleRect.height + 14,
+        result.intrinsicContentSize.height
+      )
+      result.makeSimpleConstraint(.width, relation: .greaterThanOrEqual, value: minWidth)
+      result.makeSimpleConstraint(.height, relation: .greaterThanOrEqual, value: minHeight)
+      result.contentView = self
+      if let this = self as? NSStackView, this.orientation == .horizontal {
+        this.spacing = 0
+      }
+      return result
+    }
+
     public func makeSimpleConstraint(
       _ attribute: NSLayoutConstraint.Attribute,
       relation givenRelation: NSLayoutConstraint.Relation,
@@ -213,27 +233,6 @@ import SwiftExtension
       )
       addConstraint(widthConstraint)
       return self
-    }
-
-    public func boxed(title: String = "") -> NSBox {
-      let maxDimension = fittingSize
-      let result = NSBox()
-      result.title = title.i18n
-      if result.title.isEmpty {
-        result.titlePosition = .noTitle
-      }
-      let minWidth = Swift.max(maxDimension.width + 12, result.intrinsicContentSize.width)
-      let minHeight = Swift.max(
-        maxDimension.height + result.titleRect.height + 14,
-        result.intrinsicContentSize.height
-      )
-      result.makeSimpleConstraint(.width, relation: .greaterThanOrEqual, value: minWidth)
-      result.makeSimpleConstraint(.height, relation: .greaterThanOrEqual, value: minHeight)
-      result.contentView = self
-      if let this = self as? NSStackView, this.orientation == .horizontal {
-        this.spacing = 0
-      }
-      return result
     }
   }
 
@@ -399,204 +398,6 @@ import SwiftExtension
         }
         return outerStack.withInsets(insets)
       }
-    }
-  }
-
-  // MARK: - NSLabelView (Lightweight Draw-Based Label)
-
-  /// A lightweight, read-only label view that draws text via
-  /// `NSAttributedString.draw(with:options:)` instead of relying on
-  /// NSTextField's NSCell / field editor infrastructure.
-  /// This significantly reduces per-instance memory overhead while
-  /// retaining full subpixel antialiasing and system font rendering.
-  /// Compatible with macOS 10.9+.
-  public final class NSLabelView: NSView {
-    // MARK: Lifecycle
-
-    override public init(frame frameRect: NSRect) {
-      super.init(frame: frameRect)
-    }
-
-    public required init?(coder: NSCoder) {
-      super.init(coder: coder)
-    }
-
-    // MARK: Public
-
-    override public var isFlipped: Bool { true }
-
-    override public var intrinsicContentSize: NSSize {
-      let resolved = resolvedAttributedString()
-      let maxWidth = preferredMaxLayoutWidth > 0
-        ? preferredMaxLayoutWidth : CGFloat.greatestFiniteMagnitude
-      // Use NSStringDrawing with a layout manager–compatible path
-      // to get precise height that matches what draw(with:options:) will use.
-      let rect = resolved.boundingRect(
-        with: NSSize(width: maxWidth, height: CGFloat.greatestFiniteMagnitude),
-        options: [.usesLineFragmentOrigin, .usesFontLeading]
-      )
-      // Add 1pt vertical slack to avoid clipping from fractional rounding.
-      return NSSize(width: ceil(rect.width), height: ceil(rect.height) + 1)
-    }
-
-    public var attributedStringValue: NSAttributedString = .init() {
-      didSet {
-        invalidateIntrinsicContentSize()
-        needsDisplay = true
-      }
-    }
-
-    /// Semantic text color; injected into attributed string runs that lack
-    /// an explicit `.foregroundColor` attribute. Dynamic colors (e.g.
-    /// `.textColor`) are re-resolved automatically on appearance change.
-    public var textColor: NSColor = {
-      if #available(macOS 10.14, *) {
-        .labelColor
-      } else {
-        .textColor
-      }
-    }() {
-      didSet {
-        invalidateIntrinsicContentSize()
-        needsDisplay = true
-      }
-    }
-
-    /// Default font; injected into attributed string runs that lack
-    /// an explicit `.font` attribute.
-    public var font: NSFont = .systemFont(ofSize: NSFont.systemFontSize) {
-      didSet {
-        invalidateIntrinsicContentSize()
-        needsDisplay = true
-      }
-    }
-
-    public var preferredMaxLayoutWidth: CGFloat = 0 {
-      didSet { invalidateIntrinsicContentSize() }
-    }
-
-    override public func draw(_ dirtyRect: NSRect) {
-      let resolved = resolvedAttributedString()
-      let drawRect = bounds
-      resolved.draw(with: drawRect, options: [.usesLineFragmentOrigin, .usesFontLeading])
-    }
-
-    /// Re-resolve dynamic NSColors when the system appearance changes (dark ↔ light).
-    @available(macOS 10.14, *)
-    override public func viewDidChangeEffectiveAppearance() {
-      super.viewDidChangeEffectiveAppearance()
-      needsDisplay = true
-    }
-
-    // MARK: Private
-
-    /// Build an attributed string with default `.font` and `.foregroundColor`
-    /// filled in for any run that lacks them, so that the draw call renders
-    /// text with the intended appearance.
-    private func resolvedAttributedString() -> NSAttributedString {
-      let source = attributedStringValue
-      guard source.length > 0 else { return source }
-      let mutable = NSMutableAttributedString(attributedString: source)
-      let fullRange = NSRange(location: 0, length: mutable.length)
-      if #available(macOS 11.0, *) {
-        effectiveAppearance.performAsCurrentDrawingAppearance {
-          mutable.enumerateAttributes(in: fullRange, options: []) { attrs, range, _ in
-            if attrs[.font] == nil {
-              mutable.addAttribute(.font, value: font, range: range)
-            }
-            if attrs[.foregroundColor] == nil {
-              mutable.addAttribute(.foregroundColor, value: textColor, range: range)
-            }
-          }
-        }
-      } else {
-        // 10.14–10.15: performAsCurrentDrawingAppearance unavailable.
-        NSAppearance.current = effectiveAppearance
-        mutable.enumerateAttributes(in: fullRange, options: []) { attrs, range, _ in
-          if attrs[.font] == nil {
-            mutable.addAttribute(.font, value: font, range: range)
-          }
-          if attrs[.foregroundColor] == nil {
-            mutable.addAttribute(.foregroundColor, value: textColor, range: range)
-          }
-        }
-      }
-      return mutable
-    }
-  }
-
-  // MARK: - Make NSAttributedString into Label
-
-  extension NSAttributedString {
-    /// Seems that there is no way to persuade the compiler to believe that
-    /// both NSAttributedString and NSLabelView are on the MainActor without
-    /// explicit `@MainActor` annotation (which breaks macOS 10.14- compatibility).
-    /// Therefore, we have to use NSKeyedArchiver to encode this NSAttributedString
-    /// into Plist Data and decode it on the MainActor as a new NSAttributedString
-    /// instance to solve this value-assignment issue.
-    ///
-    /// `requiringSecureCoding:` 與 `unarchivedObject(ofClass:from:)` 皆起於 macOS 10.13，
-    /// 故低於該版本時改用 `vChewing-OSX-Legacy` 所用的舊名（`archivedData(withRootObject:)`
-    /// 與 `unarchiveObject(with:)`）。兩分支皆寫滿，不採單分支形式。
-    public func makeNSLabel(fixWidth: CGFloat? = nil) -> NSLabelView {
-      let archivedData: Data
-      if #unavailable(macOS 10.13) {
-        archivedData = NSKeyedArchiver.archivedData(withRootObject: self)
-      } else {
-        archivedData = (try? NSKeyedArchiver.archivedData(
-          withRootObject: self,
-          requiringSecureCoding: false
-        )) ?? .init([])
-      }
-      let label: NSLabelView = mainSync {
-        let label = NSLabelView()
-        if let fixWidth = fixWidth {
-          label.preferredMaxLayoutWidth = fixWidth
-        }
-        let decodedString: NSAttributedString?
-        if #unavailable(macOS 10.13) {
-          decodedString = NSKeyedUnarchiver.unarchiveObject(with: archivedData) as? NSAttributedString
-        } else {
-          decodedString = try? NSKeyedUnarchiver.unarchivedObject(
-            ofClass: NSAttributedString.self,
-            from: archivedData
-          )
-        }
-        if let decodedString = decodedString {
-          label.attributedStringValue = decodedString
-        }
-        return label
-      }
-      return label
-    }
-  }
-
-  // MARK: - Make String into Label
-
-  extension String {
-    public func makeNSLabel(
-      descriptive: Bool = false,
-      localized: Bool = true,
-      fixWidth: CGFloat? = nil
-    )
-      -> NSLabelView {
-      let rawAttributedString = NSMutableAttributedString(string: localized ? i18n : self)
-      rawAttributedString.addAttributes(
-        [.kern: 0],
-        range: .init(location: 0, length: rawAttributedString.length)
-      )
-      let label = rawAttributedString.makeNSLabel(fixWidth: fixWidth)
-      mainSync {
-        if descriptive {
-          if #available(macOS 10.10, *) {
-            label.textColor = .secondaryLabelColor
-          } else {
-            label.textColor = .textColor.withAlphaComponent(0.55)
-          }
-          label.font = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
-        }
-      }
-      return label
     }
   }
 

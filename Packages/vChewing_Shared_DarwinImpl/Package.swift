@@ -15,6 +15,7 @@ let package = Package(
   dependencies: [
     .package(path: "../vChewing_OSFrameworkImpl"),
     .package(path: "../vChewing_OSNeutral_LibVanguard"),
+    .package(path: "../vChewing_OSNeutral_LibVanguard/Deps/VanguardSwiftExtension"),
     .package(path: "../vChewing_IMKUtils"),
   ],
   targets: [

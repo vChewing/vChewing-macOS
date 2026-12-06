@@ -19,7 +19,7 @@ extension SettingsPanesCocoa {
 
     // MARK: Internal
 
-    let dragRetrieverJSONImport: NSFileDragRetrieverButton = .init()
+    let dragRetrieverJSONImport: AKFileDragRetrieverButton = .init()
 
     var windowWidth: CGFloat { SettingsPanesCocoa.windowWidth }
     var contentWidth: CGFloat { SettingsPanesCocoa.contentWidth }
@@ -97,7 +97,7 @@ extension SettingsPanesCocoa {
               "i18n:DevZone.JSONPrefsExchange.SectionTitle"
                 .makeNSLabel(fixWidth: contentWidth - 200)
               NSView()
-              NSButton(
+              AKButton(
                 "i18n:DevZone.JSONPrefsExchange.Export",
                 target: self,
                 action: #selector(exportPrefsAsJSON(_:))
@@ -130,7 +130,7 @@ extension SettingsPanesCocoa {
       return lines.joined(separator: "\n")
     }
 
-    func jsonImportDragButton() -> NSFileDragRetrieverButton {
+    func jsonImportDragButton() -> AKFileDragRetrieverButton {
       dragRetrieverJSONImport.title = "i18n:DevZone.JSONPrefsExchange.Import".i18n
       dragRetrieverJSONImport.target = self
       dragRetrieverJSONImport.allowedTypes = ["json"]

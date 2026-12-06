@@ -70,27 +70,20 @@ extension SettingsPanesCocoa {
 
     // MARK: Internal
 
-    let cmbPEInputModeMenu = NSPopUpButton()
-    let cmbPEDataTypeMenu = NSPopUpButton()
-    let btnPEReload = NSButton()
-    let btnPEConsolidate = NSButton()
-    let btnPESave = NSButton()
-    let btnPEOpenExternally = NSButton()
-    let txtPECommentField = NSTextField()
-    let txtPEField1 = NSTextField()
-    let txtPEField2 = NSTextField()
-    let txtPEField3 = NSTextField()
-    let btnPEAdd = NSButton()
-    let txtPETipsTitle: NSTextField = {
-      let field = NSTextField()
-      field.isEditable = false
-      field.isBezeled = false
-      field.drawsBackground = false
-      field.isSelectable = false
-      return field
-    }()
+    let cmbPEInputModeMenu = AKPopUpButton()
+    let cmbPEDataTypeMenu = AKPopUpButton()
+    let btnPEReload = AKButton()
+    let btnPEConsolidate = AKButton()
+    let btnPESave = AKButton()
+    let btnPEOpenExternally = AKButton()
+    let txtPECommentField = AKTextField()
+    let txtPEField1 = AKTextField()
+    let txtPEField2 = AKTextField()
+    let txtPEField3 = AKTextField()
+    let btnPEAdd = AKButton()
+    let txtPETipsTitle = NSLabelView()
 
-    let btnPETips = NSButton()
+    let btnPETips = AKButton()
     let formatter: NumberFormatter = {
       let formatter = NumberFormatter()
       formatter.numberStyle = .decimal
@@ -285,26 +278,27 @@ extension SettingsPanesCocoa.Phrases: NSTextViewDelegate, NSTextFieldDelegate {
 
   func initPhraseEditor() {
     // InputMode combobox.
-    cmbPEInputModeMenu.menu?.removeAllItems()
-    cmbPEInputModeMenu.menu?.appendItems {
+    cmbPEInputModeMenu.popupMenu?.removeAllItems()
+    cmbPEInputModeMenu.popupMenu?.appendItems {
       NSMenu.Item("i18n:LanguageName.LocaleCodeZHHans")?.tag(0).represent(Shared.InputMode.imeModeCHS)
       NSMenu.Item("i18n:LanguageName.LocaleCodeZHHant")?.tag(1).represent(Shared.InputMode.imeModeCHT)
     }
-    let toSelect = cmbPEInputModeMenu.menu?.items.first {
+    let toSelect = cmbPEInputModeMenu.popupMenu?.items.first {
       $0.representedObject as? Shared.InputMode == IMEApp.currentInputMode
-    } ?? cmbPEInputModeMenu.menu?.items.first
+    } ?? cmbPEInputModeMenu.popupMenu?.items.first
     cmbPEInputModeMenu.select(toSelect)
+    cmbPEInputModeMenu.reloadMenuTargets()
 
     // DataType combobox.
-    cmbPEDataTypeMenu.menu?.removeAllItems()
+    cmbPEDataTypeMenu.popupMenu?.removeAllItems()
     // 嚴重警告：NSMenu.items 在 macOS 10.13 為止的系統下是唯讀的！！
     // 往這個 property 裡面直接寫東西會導致整個視窗叫不出來！！！
-    cmbPEDataTypeMenu.menu?.appendItems {
+    cmbPEDataTypeMenu.popupMenu?.appendItems {
       for (tag, neta) in LXAssembly.ReplaceableUserDataType.allCases.enumerated() {
         NSMenu.Item(verbatim: neta.localizedDescription)?.tag(tag)
       }
     }
-    cmbPEDataTypeMenu.select(cmbPEDataTypeMenu.menu?.items.first)
+    cmbPEDataTypeMenu.select(cmbPEDataTypeMenu.popupMenu?.items.first)
 
     // Buttons.
     btnPEReload.title = "↻"
@@ -316,7 +310,9 @@ extension SettingsPanesCocoa.Phrases: NSTextViewDelegate, NSTextFieldDelegate {
 
     // In-place-add tip row.
     txtPETipsTitle.font = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
-    txtPETipsTitle.stringValue = "💡 " + "i18n:Settings.Tips.YouMayAddPhrasesInPlace.shortTitle".i18n
+    txtPETipsTitle.attributedStringValue = NSAttributedString(
+      string: "💡 " + "i18n:Settings.Tips.YouMayAddPhrasesInPlace.shortTitle".i18n
+    )
     btnPETips.title = "i18n:Common.MoreIntel".i18n.withEllipsis
     btnPETips.bezelStyle = .rounded
     btnPETips.cell?.controlSize = .small
@@ -354,8 +350,8 @@ extension SettingsPanesCocoa.Phrases: NSTextViewDelegate, NSTextFieldDelegate {
     btnPEConsolidate.bezelStyle = .rounded
     btnPESave.bezelStyle = .rounded
     btnPEOpenExternally.bezelStyle = .rounded
-    txtPECommentField.cell?.controlSize = .small
-    txtPECommentField.font = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
+    // 欄位一律用標準字級（low-DPI 下小號字難以辨識生僻字）；四欄同高以維持列高一致。
+    [txtPECommentField, txtPEField1, txtPEField2, txtPEField3].forEach { $0.fixedHeight = 22 }
     cmbPEInputModeMenu.setContentCompressionResistancePriority(.defaultHigh, for: .horizontal)
     cmbPEInputModeMenu.setContentHuggingPriority(.defaultHigh, for: .horizontal)
 
@@ -390,10 +386,10 @@ extension SettingsPanesCocoa.Phrases: NSTextViewDelegate, NSTextFieldDelegate {
   public func controlTextDidChange(_: Notification) { setPEUIControlAvailability() }
 
   @IBAction
-  func inputModePEMenuDidChange(_: NSPopUpButton) { updatePhraseEditor() }
+  func inputModePEMenuDidChange(_: AKPopUpButton) { updatePhraseEditor() }
 
   @IBAction
-  func dataTypePEMenuDidChange(_: NSPopUpButton) { updatePhraseEditor() }
+  func dataTypePEMenuDidChange(_: AKPopUpButton) { updatePhraseEditor() }
 
   @IBAction
   func reloadPEButtonClicked(_: NSButton) { updatePhraseEditor() }

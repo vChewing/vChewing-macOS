@@ -98,11 +98,11 @@ extension SettingsPanesCocoa {
               verticalButtonStackSpacing = nil
             }
             NSStackView.build(.vertical, spacing: verticalButtonStackSpacing, width: 114) {
-              NSButton(
+              AKButton(
                 "i18n:aboutWindow.WEBSITE_BUTTON",
                 target: self, action: #selector(btnWebSiteAction(_:))
               )
-              NSButton(
+              AKButton(
                 "i18n:aboutWindow.BUGREPORT_BUTTON",
                 target: self, action: #selector(btnBugReportAction(_:))
               )

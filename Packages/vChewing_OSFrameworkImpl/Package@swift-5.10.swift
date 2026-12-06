@@ -31,11 +31,22 @@ let package = Package(
       type: .static,
       targets: ["OSFrameworkImpl"]
     ),
+    .library(
+      name: "AppKitCrafted",
+      type: .static,
+      targets: ["AppKitCrafted"]
+    ),
   ],
   dependencies: [
     .package(path: "../vChewing_OSNeutral_LibVanguard/Deps/VanguardSwiftExtension"),
   ],
   targets: [
+    .target(
+      name: "AppKitCrafted",
+      dependencies: [
+        .product(name: "VanguardSwiftExtension", package: "VanguardSwiftExtension"),
+      ]
+    ),
     .target(
       name: "OSFrameworkImplViaObjC",
       cSettings: [
@@ -45,6 +56,7 @@ let package = Package(
     .target(
       name: "OSFrameworkImpl",
       dependencies: [
+        "AppKitCrafted",
         "OSFrameworkImplViaObjC",
         .product(name: "VanguardSwiftExtension", package: "VanguardSwiftExtension"),
       ]

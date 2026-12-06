@@ -22,7 +22,10 @@ public final class CtlSettingsCocoa: NSWindowController, NSWindowDelegate {
   // MARK: Lifecycle
 
   public init() {
-    let totalWidth = kSidebarWidth + 1 + SettingsPanesCocoa.windowWidth
+    // 右侧 pane 之 NSScrollView 使用 legacy 捲軸（占寬），若不加此餘裕，clip 會比
+    // documentView 窄一級而出現水平捲動。
+    let scrollerAllowance = NSScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy)
+    let totalWidth = kSidebarWidth + 1 + SettingsPanesCocoa.windowWidth + scrollerAllowance
     super.init(
       window: .init(
         contentRect: CGRect(x: 401, y: 295, width: totalWidth, height: 620),
@@ -418,7 +421,7 @@ extension CtlSettingsCocoa {
     sidebarContainer.addSubview(searchField)
 
     // Hidden button for ⌘F keyboard shortcut.
-    let searchShortcutButton = NSButton()
+    let searchShortcutButton = AKButton()
     searchShortcutButton.title = ""
     searchShortcutButton.isTransparent = true
     searchShortcutButton.keyEquivalent = "f"
@@ -450,7 +453,7 @@ extension CtlSettingsCocoa {
     }
 
     // Homepage & Donation link button.
-    let linkButton = NSButton()
+    let linkButton = AKButton()
     linkButton.translatesAutoresizingMaskIntoConstraints = false
     linkButton.title = "i18n:settings.button.hpAndDonation".i18n
     if #available(macOS 10.14, *) {
@@ -655,6 +658,11 @@ extension CtlSettingsCocoa: NSTableViewDelegate, NSTableViewDataSource {
     return searchResultRowView(for: row)
   }
 
+  public func tableView(_ tableView: NSTableView, rowViewForRow _: Int) -> NSTableRowView? {
+    guard tableView === sidebarTableView else { return nil }
+    return SidebarRowView()
+  }
+
   public func tableViewSelectionDidChange(_ notification: Notification) {
     guard let tableView = notification.object as? NSTableView, tableView === sidebarTableView else { return }
     let row = tableView.selectedRow
@@ -812,5 +820,51 @@ extension UserDef {
       }
     }
     return renderable.render(fixWidth: fixWidth)
+  }
+}
+
+// MARK: - SidebarRowView
+
+/// 讓標題字色與 NSTableView 實際畫出的選取底色共用同一個 `isEmphasized` 判斷，
+/// 避免「底色灰、字卻白」之類的不一致。
+private final class SidebarRowView: NSTableRowView {
+  // MARK: Internal
+
+  override var isEmphasized: Bool {
+    didSet { syncLabelColors() }
+  }
+
+  override var isSelected: Bool {
+    didSet { syncLabelColors() }
+  }
+
+  override func drawSelection(in dirtyRect: NSRect) {
+    syncLabelColors()
+    super.drawSelection(in: dirtyRect)
+  }
+
+  override func didAddSubview(_ subview: NSView) {
+    super.didAddSubview(subview)
+    syncLabelColors()
+  }
+
+  // MARK: Private
+
+  private func syncLabelColors() {
+    let defaultColor: NSColor
+    if #unavailable(macOS 10.10) {
+      defaultColor = .textColor
+    } else {
+      defaultColor = .labelColor
+    }
+    let color = (isSelected && isEmphasized) ? NSColor.white : defaultColor
+    collectLabels(in: self).forEach { $0.textColor = color }
+  }
+
+  private func collectLabels(in view: NSView) -> [NSLabelView] {
+    view.subviews.flatMap { subview -> [NSLabelView] in
+      if let label = subview as? NSLabelView { return [label] }
+      return collectLabels(in: subview)
+    }
   }
 }

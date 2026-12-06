@@ -24,12 +24,12 @@ extension SettingsPanesCocoa {
     let tableHeight: CGFloat = 390
 
     lazy var tblClients: NSTableView = .init()
-    lazy var btnAddClient = NSButton(
+    lazy var btnAddClient = AKButton(
       "i18n:ClientManager.AddClient",
       target: self,
       action: #selector(btnAddClientClicked(_:))
     ).controlSize(.small).withNarrowedFont(size: NSFont.smallSystemFontSize)
-    lazy var btnRemoveClient = NSButton(
+    lazy var btnRemoveClient = AKButton(
       "i18n:Common.RemoveSelected",
       target: self,
       action: #selector(btnRemoveClientClicked(_:))

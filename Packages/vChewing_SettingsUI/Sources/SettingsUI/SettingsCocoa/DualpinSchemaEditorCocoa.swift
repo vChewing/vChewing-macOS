@@ -73,40 +73,40 @@ public final class DualpinSchemaEditorCocoa: NSView, NSTextFieldDelegate {
   private var selectedInitialSyllable = ""
   private var selectedFinalSyllable = ""
 
-  private let nameField = NSTextField()
-  private let rawIDField = NSTextField()
-  private let templatePopup = NSPopUpButton()
-  private let nullOnsetModePopup = NSPopUpButton()
-  private let nullOnsetKeyPopup = NSPopUpButton()
-  private let initialSyllablePopup = NSPopUpButton()
-  private let finalSyllablePopup = NSPopUpButton()
-  private let initialKeyPopup = NSPopUpButton()
-  private let finalKeyPopup = NSPopUpButton()
+  private let nameField = AKTextField()
+  private let rawIDField = AKTextField()
+  private let templatePopup = AKPopUpButton()
+  private let nullOnsetModePopup = AKPopUpButton()
+  private let nullOnsetKeyPopup = AKPopUpButton()
+  private let initialSyllablePopup = AKPopUpButton()
+  private let finalSyllablePopup = AKPopUpButton()
+  private let initialKeyPopup = AKPopUpButton()
+  private let finalKeyPopup = AKPopUpButton()
   private let initialHintLabel = NSAttributedString(string: "").makeNSLabel()
   private let finalHintLabel = NSAttributedString(string: "").makeNSLabel()
   private let keyboardGrid = DualpinEditorKeyboardGridCocoa()
   private let summaryLabel = NSAttributedString(string: "").makeNSLabel()
   private let codableLabel = NSAttributedString(string: "").makeNSLabel()
   /// 校驗明細鈕。明細改以 sheet 呈現（原本之展開盒見 `showValidationDetails(_:)` 之註解）。
-  private lazy var detailsButton = NSButton(
+  private lazy var detailsButton = AKButton(
     verbatim: DualpinEditorText.validationDetails + "…",
     target: self,
     action: #selector(showValidationDetails(_:))
   )
-  // 三顆動作鈕一律走 DSL 之 `NSButton(verbatim:target:action:)`：該建構子會顯式宣告 Aqua
-  // （`.rounded`）bezel 風格。裸 `NSButton()` 不宣告者，在 macOS 10.9 上不會自動取得此風格，
+  // 三顆動作鈕一律走 DSL 之 `AKButton(verbatim:target:action:)`：該建構子會顯式宣告 Aqua
+  // （`.rounded`）bezel 風格。裸 `AKButton()` 不宣告者，在 macOS 10.9 上不會自動取得此風格，
   // 而呈 Windows 2000 式之方角外觀。
-  private lazy var saveButton = NSButton(
+  private lazy var saveButton = AKButton(
     verbatim: DualpinEditorText.save,
     target: self,
     action: #selector(saveDraft(_:))
   )
-  private lazy var exportButton = NSButton(
+  private lazy var exportButton = AKButton(
     verbatim: DualpinEditorText.export,
     target: self,
     action: #selector(exportSchema(_:))
   )
-  private lazy var revertButton = NSButton(
+  private lazy var revertButton = AKButton(
     verbatim: DualpinEditorText.revert,
     target: self,
     action: #selector(revertDraft(_:))
@@ -254,6 +254,9 @@ public final class DualpinSchemaEditorCocoa: NSView, NSTextFieldDelegate {
     let fieldWidth = contentWidth - labelWidth - 6
     nameField.makeSimpleConstraint(.width, relation: .equal, value: fieldWidth)
     rawIDField.makeSimpleConstraint(.width, relation: .equal, value: fieldWidth)
+    // 欄位高度明示鎖定：`rawIDField` 用 11pt 等寬字，若不鎖高會隨 intrinsic 坍縮而裁字。
+    nameField.fixedHeight = 22
+    rawIDField.fixedHeight = 22
     let nameRow = [makeRowLabel(DualpinEditorText.name, width: labelWidth), nameField]
       .stack(.horizontal, spacing: 6)
     let rawIDRow = [makeRowLabel(DualpinEditorText.rawID, width: labelWidth), rawIDField]
@@ -351,8 +354,8 @@ public final class DualpinSchemaEditorCocoa: NSView, NSTextFieldDelegate {
 
   private func assignmentRow(
     table: DualpinEditorTable,
-    syllablePopup: NSPopUpButton,
-    keyPopup: NSPopUpButton,
+    syllablePopup: AKPopUpButton,
+    keyPopup: AKPopUpButton,
     hintLabel: NSLabelView,
     widths: (table: CGFloat, syllable: CGFloat, key: CGFloat),
     spacing: CGFloat
@@ -441,14 +444,14 @@ public final class DualpinSchemaEditorCocoa: NSView, NSTextFieldDelegate {
     exportButton.isEnabled = report.isUsable
   }
 
-  private func fill(popup: NSPopUpButton, titles: [String], selecting title: String?) {
+  private func fill(popup: AKPopUpButton, titles: [String], selecting title: String?) {
     popup.removeAllItems()
     popup.addItems(withTitles: titles)
     guard let title, let index = titles.firstIndex(of: title) else { return }
     popup.selectItem(at: index)
   }
 
-  private func refreshKeyPopup(popup: NSPopUpButton, table: DualpinEditorTable, syllable: String) {
+  private func refreshKeyPopup(popup: AKPopUpButton, table: DualpinEditorTable, syllable: String) {
     let titles = DualpinEditorKeyboard.allKeys.map { key in
       let occupied = draft.syllables(atKey: key, in: table).filter { $0 != syllable }
       guard !occupied.isEmpty else { return DualpinEditorText.keyLabel(key) }
@@ -599,7 +602,7 @@ public final class DualpinSchemaEditorCocoa: NSView, NSTextFieldDelegate {
   }
 
   @objc
-  private func templateChanged(_ sender: NSPopUpButton) {
+  private func templateChanged(_ sender: AKPopUpButton) {
     let index = sender.indexOfSelectedItem
     guard DualpinSchemaTemplate.allCases.indices.contains(index) else { return }
     let template = DualpinSchemaTemplate.allCases[index]
@@ -608,7 +611,7 @@ public final class DualpinSchemaEditorCocoa: NSView, NSTextFieldDelegate {
   }
 
   @objc
-  private func nullOnsetModeChanged(_ sender: NSPopUpButton) {
+  private func nullOnsetModeChanged(_ sender: AKPopUpButton) {
     let index = sender.indexOfSelectedItem
     guard DualpinNullOnsetMode.allCases.indices.contains(index) else { return }
     let mode = DualpinNullOnsetMode.allCases[index]
@@ -618,7 +621,7 @@ public final class DualpinSchemaEditorCocoa: NSView, NSTextFieldDelegate {
   }
 
   @objc
-  private func nullOnsetKeyChanged(_ sender: NSPopUpButton) {
+  private func nullOnsetKeyChanged(_ sender: AKPopUpButton) {
     let keys = DualpinEditorKeyboard.allKeys
     let index = sender.indexOfSelectedItem
     guard keys.indices.contains(index) else { return }
@@ -628,7 +631,7 @@ public final class DualpinSchemaEditorCocoa: NSView, NSTextFieldDelegate {
   }
 
   @objc
-  private func initialSyllableChanged(_ sender: NSPopUpButton) {
+  private func initialSyllableChanged(_ sender: AKPopUpButton) {
     let syllables = draft.syllables(in: .initials)
     let index = sender.indexOfSelectedItem
     guard syllables.indices.contains(index) else { return }
@@ -637,7 +640,7 @@ public final class DualpinSchemaEditorCocoa: NSView, NSTextFieldDelegate {
   }
 
   @objc
-  private func finalSyllableChanged(_ sender: NSPopUpButton) {
+  private func finalSyllableChanged(_ sender: AKPopUpButton) {
     let syllables = draft.syllables(in: .finals)
     let index = sender.indexOfSelectedItem
     guard syllables.indices.contains(index) else { return }
@@ -646,7 +649,7 @@ public final class DualpinSchemaEditorCocoa: NSView, NSTextFieldDelegate {
   }
 
   @objc
-  private func initialKeyChanged(_ sender: NSPopUpButton) {
+  private func initialKeyChanged(_ sender: AKPopUpButton) {
     let keys = DualpinEditorKeyboard.allKeys
     let index = sender.indexOfSelectedItem
     guard keys.indices.contains(index) else { return }
@@ -655,7 +658,7 @@ public final class DualpinSchemaEditorCocoa: NSView, NSTextFieldDelegate {
   }
 
   @objc
-  private func finalKeyChanged(_ sender: NSPopUpButton) {
+  private func finalKeyChanged(_ sender: AKPopUpButton) {
     let keys = DualpinEditorKeyboard.allKeys
     let index = sender.indexOfSelectedItem
     guard keys.indices.contains(index) else { return }

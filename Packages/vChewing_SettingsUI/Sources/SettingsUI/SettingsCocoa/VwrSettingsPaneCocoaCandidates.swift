@@ -140,7 +140,7 @@ extension SettingsPanesCocoa {
           NSStackView.build(.horizontal) {
             "i18n:Menu.WhereIsIMKCandidateWindow".makeNSLabel(fixWidth: contentWidth)
             NSView()
-            NSButton(
+            AKButton(
               verbatim: "...",
               target: self,
               action: #selector(whereIsIMKCandidatesWindow(_:))
@@ -166,7 +166,7 @@ extension SettingsPanesCocoa {
     }
 
     @IBAction
-    func candidateKeysDidSet(_ sender: NSComboBox) {
+    func candidateKeysDidSet(_ sender: AKComboBox) {
       let keys = sender.stringValue.trimmingCharacters(
         in: .whitespacesAndNewlines
       ).lowercased().deduplicated
@@ -178,7 +178,8 @@ extension SettingsPanesCocoa {
       let alert = NSAlert(error: "i18n:ErrorMessage.InvalidSelectionKeys".i18n)
       alert.informativeText = errorResult
       IMEApp.buzz()
-      if let window = CtlSettingsCocoa.shared?.window {
+      // 優先用控制項自身所在之視窗：單例之視窗可能已不在螢幕上，sheet 掛上去等於沒顯示。
+      if let window = sender.window ?? CtlSettingsCocoa.shared?.window {
         alert.beginSheetModal(for: window) { _ in
           sender.stringValue = CandidateKey.defaultKeys
         }
