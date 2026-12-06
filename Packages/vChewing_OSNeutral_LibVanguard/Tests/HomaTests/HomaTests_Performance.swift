@@ -71,7 +71,8 @@ extension HomaTestsRoot {
         // Windows CI 實測 5.88 ms、Linux CI 5.50 ms；macOS 本地 0.27 ms（約 20×）。
         let sentenceBudget = 0.010
       #else
-        let sentenceBudget = 0.005
+        // macOS 本地實測 0.27–0.47 ms；5 ms 之舊預算於慢機或負載下過緊，放寬至 7 ms。
+        let sentenceBudget = 0.007
       #endif
       #expect(
         averageTime < sentenceBudget,
