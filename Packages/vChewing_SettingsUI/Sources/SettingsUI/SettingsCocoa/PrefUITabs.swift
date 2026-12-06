@@ -105,39 +105,16 @@ extension PrefUITabs {
 
   public var icon: NSImage {
     let note = "\(rawValue) Preferences" + " \(i18nTitle)"
-    if #available(macOS 14.0, *) {
-      let name: String = {
-        switch self {
-        case .tabAbout:
-          return "info.circle.fill"
-        case .tabGeneral:
-          return "wrench.and.screwdriver.fill"
-        case .tabCandidates:
-          return "filemenu.and.selection"
-        case .tabBehavior:
-          return "switch.2"
-        case .tabOutput:
-          return "text.append"
-        case .tabDictionary:
-          return "text.book.closed.fill"
-        case .tabPhrases:
-          return "tablecells.badge.ellipsis"
-        case .tabCassette:
-          return "externaldrive.fill.badge.plus"
-        case .tabKeyboard:
-          return "keyboard.macwindow"
-        case .tabClients:
-          return "square.and.pencil"
-        case .tabServices:
-          return "gearshape.fill"
-        case .tabDevZone:
-          return "pc"
-        }
-      }()
-      return NSImage(systemSymbolName: name, accessibilityDescription: note) ?? NSImage()
-    }
+    // 一律用既有之 `PrefToolbar-*` 點陣資產，不再於 macOS 14+ 改用 SF Symbols：後者會把
+    // 符號繪製與其快取拉進偏好設定行程，而這些分頁圖示本來就有現成資產。
+    // 資產住 SettingsUI 套件資源 bundle；找不到時才退回 app 自身之 asset catalogue。
     let legacyName = "PrefToolbar-\(rawValue)"
-    let matchedImage = NSImage(named: legacyName) ?? NSImage()
+    let matchedImage = Self.iconBundle?.image(forResource: NSImage.Name(legacyName))
+      ?? NSImage(named: legacyName)
+      ?? NSImage()
+    // 取不到圖時（例如 `swift test` 之行程裡沒有資源 bundle）不可 `lockFocus`：零尺寸會拋
+    // `NSImageCacheException`，整個測試行程就此中止。
+    guard matchedImage.size != .zero else { return NSImage(size: NSSize(width: 16, height: 16)) }
     let newImage = NSImage(size: matchedImage.size)
     newImage.lockFocus()
     let imageRect = CGRect(origin: .zero, size: matchedImage.size)
@@ -147,4 +124,21 @@ extension PrefUITabs {
     newImage.accessibilityDescription = note
     return newImage
   }
+
+  /// SettingsUI 之 SwiftPM 資源 bundle：兩個 app 之組裝腳本都把它放進 `Contents/Resources/`；
+  /// `swift test` 之類之情境則與執行檔同層。刻意不以 `Bundle.module`——其 accessor 找不到即
+  /// `fatalError`，10.9 會直接崩；此處找不到就回 `nil`，退回 app 的 asset catalogue。
+  private static let iconBundle: Bundle? = {
+    let bundleName = "SettingsUI_SettingsUI"
+    let roots: [URL] = [
+      Bundle.main.resourceURL,
+      Bundle.main.bundleURL,
+      Bundle.main.executableURL?.deletingLastPathComponent(),
+    ].compactMap { $0 }
+    for root in roots {
+      let candidate = root.appendingPathComponent("\(bundleName).bundle")
+      if let bundle = Bundle(url: candidate) { return bundle }
+    }
+    return nil
+  }()
 }

@@ -29,6 +29,7 @@ let package = Package(
         .product(name: "IMKUtils", package: "vChewing_IMKUtils"),
         .product(name: "BookmarkManager", package: "Jad_BookmarkManager"),
       ],
+      resources: [.process("Resources")],
       swiftSettings: [
         .defaultIsolation(MainActor.self), // set Default Actor Isolation
       ]

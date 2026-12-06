@@ -46,7 +46,8 @@ let package = Package(
         .product(name: "OSFrameworkImpl", package: "vChewing_OSFrameworkImpl"),
         .product(name: "IMKUtils", package: "vChewing_IMKUtils"),
         .product(name: "BookmarkManager", package: "Jad_BookmarkManager"),
-      ]
+      ],
+      resources: [.process("Resources")]
     ),
   ],
   swiftLanguageVersions: [.v5]
