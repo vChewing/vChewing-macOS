@@ -24,7 +24,7 @@ extension SettingsPanesCocoa {
       initPhraseEditor()
       view = body ?? .init()
       (view as? NSStackView)?.alignment = .centerX
-      view.makeSimpleConstraint(.width, relation: .equal, value: windowWidth)
+      _ = view.makeSimpleConstraint(.width, relation: .equal, value: windowWidth)
     }
 
     override public func viewWillAppear() {

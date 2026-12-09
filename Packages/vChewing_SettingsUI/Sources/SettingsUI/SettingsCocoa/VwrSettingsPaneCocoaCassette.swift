@@ -14,7 +14,7 @@ extension SettingsPanesCocoa {
       prepareCassetteFolderPathControl(pctCassetteFilePath)
       view = body ?? .init()
       (view as? NSStackView)?.alignment = .centerX
-      view.makeSimpleConstraint(.width, relation: .equal, value: windowWidth)
+      _ = view.makeSimpleConstraint(.width, relation: .equal, value: windowWidth)
       prepareCassetteFolderPathControl(pctCassetteFilePath) // 需要這第二次。
     }
 
@@ -91,9 +91,9 @@ extension SettingsPanesCocoa {
       pathCtl.setContentHuggingPriority(.defaultLow, for: .horizontal)
       pathCtl.setContentHuggingPriority(.defaultHigh, for: .vertical)
       pathCtl.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-      pathCtl.makeSimpleConstraint(.height, relation: .equal, value: NSFont.smallSystemFontSize * 2)
+      _ = pathCtl.makeSimpleConstraint(.height, relation: .equal, value: NSFont.smallSystemFontSize * 2)
       // 寬度若由 windowWidth 反推（=contentWidth−80），會比「兩按鈕＋間距」實耗（≥84）少 4pt 而觸發衝突；改以 contentWidth 為底並留緩衝。
-      pathCtl.makeSimpleConstraint(.width, relation: .equal, value: contentWidth - 90)
+      _ = pathCtl.makeSimpleConstraint(.width, relation: .equal, value: contentWidth - 90)
       let currentPath = SettingsUIHost.shared.cassettePath()
       pathCtl.url = currentPath.isEmpty ? nil : URL(fileURLWithPath: SettingsUIHost.shared.cassettePath())
       pathCtl.toolTip = "i18n:ClientManager.DragTargetInstruction".i18n

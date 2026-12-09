@@ -18,7 +18,7 @@ struct StackSectionTests {
   @Test
   func testDetachedSectionKeepsItsChildWidthConstraint() throws {
     let child = NSView()
-    child.makeSimpleConstraint(.width, relation: .equal, value: 500)
+    _ = child.makeSimpleConstraint(.width, relation: .equal, value: 500)
     let section = try #require(NSStackView.buildSection(width: 500) {
       child
     })
@@ -36,7 +36,7 @@ struct StackSectionTests {
   @Test
   func testBoxedSectionKeepsItsChildWidthConstraint() throws {
     let child = NSView()
-    child.makeSimpleConstraint(.width, relation: .equal, value: 500)
+    _ = child.makeSimpleConstraint(.width, relation: .equal, value: 500)
     let section = try #require(NSStackView.buildSection(width: 500) {
       child
     })

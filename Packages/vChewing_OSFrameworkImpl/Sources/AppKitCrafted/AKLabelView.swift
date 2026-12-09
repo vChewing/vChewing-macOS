@@ -76,6 +76,16 @@ public final class AKLabelView: NSView {
     }
   }
 
+  /// 字影顏色：非 `nil` 時，於字之下方 1pt 另畫一道同字之暗影（`nil` 即不加）。
+  ///
+  /// **何以不用 `NSAttributedString` 之 `.shadow` 屬性**：其 `shadowOffset` 之方向隨繪製階層與
+  /// 系統版本而異——同一顆 `NSShadow`，於 10.9 之側欄列朝上、於現代 macOS 之表格列朝下（兩者皆
+  /// 以真機／真階層實測），單一常數不可能同時正確。此處改為「先畫暗影、再畫正文」，位移寫在本
+  /// 視圖之座標裡；本類 `isFlipped` 為真，故 y 加 1 即向下，與階層、系統皆無關。
+  public var dropShadowColor: NSColor? {
+    didSet { needsDisplay = true }
+  }
+
   /// 換行寬度上限；0 表示不設限。
   public var preferredMaxLayoutWidth: CGFloat = 0 {
     didSet { invalidateIntrinsicContentSize() }
@@ -89,7 +99,18 @@ public final class AKLabelView: NSView {
 
   override public func draw(_ dirtyRect: NSRect) {
     let resolved = resolvedAttributedString()
-    resolved.draw(with: bounds, options: [.usesLineFragmentOrigin, .usesFontLeading])
+    let options: NSString.DrawingOptions = [.usesLineFragmentOrigin, .usesFontLeading]
+    if let dropShadowColor, resolved.length > 0 {
+      let shadow = NSMutableAttributedString(attributedString: resolved)
+      shadow.addAttribute(
+        .foregroundColor,
+        value: dropShadowColor,
+        range: NSRange(location: 0, length: shadow.length)
+      )
+      // y 加 1 即向下（本類 flipped），不經 `.shadow` 屬性。
+      shadow.draw(with: bounds.offsetBy(dx: 0, dy: 1), options: options)
+    }
+    resolved.draw(with: bounds, options: options)
   }
 
   override public func viewDidMoveToWindow() {

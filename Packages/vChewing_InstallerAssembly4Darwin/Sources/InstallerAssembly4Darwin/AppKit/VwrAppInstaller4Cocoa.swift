@@ -60,7 +60,7 @@ public final class VwrAppInstaller4Cocoa: NSViewController, InstallerVMProtocol 
     // 置中的安裝程式內容（圓角卡片＋陰影，外觀對應 SwiftUI 版的 GroupBox）。
     let content = body ?? .init()
     (content as? NSStackView)?.alignment = .centerX
-    content.makeSimpleConstraint(.width, relation: .equal, value: windowWidth)
+    _ = content.makeSimpleConstraint(.width, relation: .equal, value: windowWidth)
     let card = InstallerCardView()
     container.addSubview(card)
     card.translatesAutoresizingMaskIntoConstraints = false
@@ -214,8 +214,8 @@ public final class VwrAppInstaller4Cocoa: NSViewController, InstallerVMProtocol 
     let img = maybeImg ?? .init(size: .init(width: 63, height: 310))
     let result = NSImageView()
     result.image = img
-    result.makeSimpleConstraint(.width, relation: .equal, value: 63)
-    result.makeSimpleConstraint(.height, relation: .equal, value: 310)
+    _ = result.makeSimpleConstraint(.width, relation: .equal, value: 63)
+    _ = result.makeSimpleConstraint(.height, relation: .equal, value: 310)
     if imgIsNull {
       result.wantsLayer = true
       result.layer?.backgroundColor = NSColor.black.cgColor
@@ -239,7 +239,7 @@ public final class VwrAppInstaller4Cocoa: NSViewController, InstallerVMProtocol 
     clipView.autoresizingMask = [.width, .height]
     clipView.drawsBackground = false
     scrollView.contentView = clipView
-    scrollView.makeSimpleConstraint(
+    _ = scrollView.makeSimpleConstraint(
       .width, relation: .equal, value: contentWidth - imgWidth - 30
     )
     scrollView.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
@@ -515,9 +515,9 @@ public final class VwrAppInstaller4Cocoa: NSViewController, InstallerVMProtocol 
 // MARK: - InstallerCardView
 
 /// 置中的安裝程式內容卡片：以 CoreGraphics 直接繪製圓角底色與 thick round-rectangle
-/// outline，外觀對應 SwiftUI 版的 GroupBox（`.background(underPageBackgroundColor)`＋
-/// `.clipShape(RoundedRectangle(16))` 疊於其上）。
-private final class InstallerCardView: NSView {
+/// outline，外觀對應 SwiftUI 版的 GroupBox（`.clipShape(RoundedRectangle(16))` 疊於其上）。
+/// 底色見 `makeCardFillColor()`——**不用** `underPageBackgroundColor`：該值在 10.9 係 ~0.66 之中灰。
+final class InstallerCardView: NSView {
   // MARK: Internal
 
   /// 外框留白：frame 比可見圓角矩形多出的邊距，讓 outline 得以在 bounds 內繪製
@@ -547,9 +547,27 @@ private final class InstallerCardView: NSView {
     NSColor.controlBackgroundColor.setFill()
     outlinePath.fill()
     NSGraphicsContext.restoreGraphicsState()
-    // 底色：underPageBackgroundColor（dynamic color，隨 bright／dark 自動變化）。
-    NSColor.underPageBackgroundColor.setFill()
+    // 底色：見 `makeCardFillColor()`（亮色外觀取 SwiftUI GroupBox 之實測值）。
+    Self.makeCardFillColor().setFill()
     path.fill()
+  }
+
+  /// 卡片底色。
+  ///
+  /// **何以不用 `underPageBackgroundColor`**：SwiftUI 版安裝程式之卡片即 `GroupBox`，實測（亮色外觀、
+  /// 白底）其面為 `#F9F9F9`（0.975）；而 `underPageBackgroundColor` 在 10.9 係 ~0.66 之中灰
+  /// ——事主回報「亮色下太灰」。現代系統之該值已偏淺，故兩端看起來才會不一致。
+  /// 亮色外觀一律取 0.975；暗色外觀沿用 `underPageBackgroundColor`（該值隨系統給出深色底）。
+  static func makeCardFillColor() -> NSColor {
+    let background = NSColor.windowBackgroundColor
+    guard let rgb = background.usingColorSpace(.deviceRGB) else { return background }
+    var hue: CGFloat = 0
+    var saturation: CGFloat = 0
+    var brightness: CGFloat = 0
+    var alpha: CGFloat = 0
+    rgb.getHue(&hue, saturation: &saturation, brightness: &brightness, alpha: &alpha)
+    guard brightness > 0.5 else { return NSColor.underPageBackgroundColor }
+    return NSColor(srgbRed: 0.975, green: 0.975, blue: 0.975, alpha: 1)
   }
 
   // MARK: Private

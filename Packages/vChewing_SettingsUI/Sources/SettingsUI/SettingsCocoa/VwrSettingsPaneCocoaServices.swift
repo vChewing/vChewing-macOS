@@ -14,7 +14,7 @@ extension SettingsPanesCocoa {
       tblServices.reloadData()
       view = body ?? .init()
       (view as? NSStackView)?.alignment = .centerX
-      view.makeSimpleConstraint(.width, relation: .equal, value: windowWidth)
+      _ = view.makeSimpleConstraint(.width, relation: .equal, value: windowWidth)
       btnRemoveService.keyEquivalent = .init(NSEvent.SpecialKey.delete.unicodeScalar)
     }
 

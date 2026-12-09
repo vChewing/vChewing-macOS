@@ -28,7 +28,7 @@ public final class DualpinSchemaEditorCocoa: NSView, NSTextFieldDelegate {
     let built = buildBody() ?? NSView()
     addSubview(built)
     built.pinEdges(to: self)
-    makeSimpleConstraint(.width, relation: .equal, value: width)
+    _ = makeSimpleConstraint(.width, relation: .equal, value: width)
     loadFromPreferences()
   }
 
@@ -197,15 +197,15 @@ public final class DualpinSchemaEditorCocoa: NSView, NSTextFieldDelegate {
     divider.wantsLayer = true
     divider.layer?.backgroundColor = NSColor.gray.withAlphaComponent(0.2).cgColor
     divider.translatesAutoresizingMaskIntoConstraints = false
-    divider.makeSimpleConstraint(.height, relation: .equal, value: 1)
-    divider.makeSimpleConstraint(.width, relation: .equal, value: contentWidth)
+    _ = divider.makeSimpleConstraint(.height, relation: .equal, value: 1)
+    _ = divider.makeSimpleConstraint(.width, relation: .equal, value: contentWidth)
     return divider
   }
 
   /// 行標籤：佔容器寬之定比，行內之控件隨後（控制項一律靠右）。
   private func makeRowLabel(_ text: String, width: CGFloat) -> NSLabelView {
     let label = text.makeNSLabel()
-    label.makeSimpleConstraint(.width, relation: .equal, value: width)
+    _ = label.makeSimpleConstraint(.width, relation: .equal, value: width)
     return label
   }
 
@@ -215,14 +215,14 @@ public final class DualpinSchemaEditorCocoa: NSView, NSTextFieldDelegate {
   /// 三控件之列（左右各一空白＋居中物）＝兩道間隙等分（居中物真正居中）。
   @discardableResult
   private func fillWidth<T: NSView>(_ row: T?) -> T? {
-    row?.makeSimpleConstraint(.width, relation: .equal, value: contentWidth)
+    _ = row?.makeSimpleConstraint(.width, relation: .equal, value: contentWidth)
     return row
   }
 
   /// 將單一控件靠右塞進定寬之欄位（令指派列與其標題列逐欄對位）。
   private func makeColumn(_ view: NSView, width: CGFloat) -> NSView? {
     guard let column = [NSView(), view].stack(.horizontal, spacing: 0) else { return nil }
-    column.makeSimpleConstraint(.width, relation: .equal, value: width)
+    _ = column.makeSimpleConstraint(.width, relation: .equal, value: width)
     return column
   }
 
@@ -252,8 +252,8 @@ public final class DualpinSchemaEditorCocoa: NSView, NSTextFieldDelegate {
   private func identityRows() -> NSView? {
     let labelWidth = contentWidth * 0.4
     let fieldWidth = contentWidth - labelWidth - 6
-    nameField.makeSimpleConstraint(.width, relation: .equal, value: fieldWidth)
-    rawIDField.makeSimpleConstraint(.width, relation: .equal, value: fieldWidth)
+    _ = nameField.makeSimpleConstraint(.width, relation: .equal, value: fieldWidth)
+    _ = rawIDField.makeSimpleConstraint(.width, relation: .equal, value: fieldWidth)
     // 欄位高度明示鎖定：`rawIDField` 用 11pt 等寬字，若不鎖高會隨 intrinsic 坍縮而裁字。
     nameField.fixedHeight = 22
     rawIDField.fixedHeight = 22
@@ -295,7 +295,7 @@ public final class DualpinSchemaEditorCocoa: NSView, NSTextFieldDelegate {
     let leftSpacer = NSView()
     let rightSpacer = NSView()
     [leftSpacer, rightSpacer].forEach {
-      $0.makeSimpleConstraint(.width, relation: .equal, value: side)
+      _ = $0.makeSimpleConstraint(.width, relation: .equal, value: side)
     }
     let centered = [leftSpacer, keyboardGrid, rightSpacer].stack(.horizontal, spacing: 0)
     return [titleLabel, centered].compactMap { $0 }
@@ -310,10 +310,10 @@ public final class DualpinSchemaEditorCocoa: NSView, NSTextFieldDelegate {
     let hintColumnWidth =
       contentWidth - tableLabelWidth - syllableColumnWidth - keyColumnWidth - columnSpacing * 3
     [initialHintLabel, finalHintLabel].forEach {
-      $0.makeSimpleConstraint(.width, relation: .equal, value: hintColumnWidth)
+      _ = $0.makeSimpleConstraint(.width, relation: .equal, value: hintColumnWidth)
     }
     let tableSpacer = NSView()
-    tableSpacer.makeSimpleConstraint(.width, relation: .equal, value: tableLabelWidth)
+    _ = tableSpacer.makeSimpleConstraint(.width, relation: .equal, value: tableLabelWidth)
     let headerRow = [
       tableSpacer,
       makeColumn(

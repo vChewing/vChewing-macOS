@@ -57,6 +57,8 @@
       // （macOS 26 之終末版本即不再回報，遂見內容左右裁切）。故於內容安裝之後顯式釘住，
       // 使視窗之最小寬恆為兩欄之實需總和。
       window?.contentMinSize = NSSize(width: Self.windowWidth, height: 0)
+      // 全螢幕之客體在前時，設定窗須跟到當前 Space，否則會被排到別的 Space、看似「叫不出來」。
+      window?.collectionBehavior = [.moveToActiveSpace]
       var preferencesTitleName = "i18n:Menu.vChewingSettings".i18n
       preferencesTitleName.removeLast()
       window?.title = preferencesTitleName
@@ -101,8 +103,15 @@
         // 單元測試／診斷宿主（pendingUnitTests）下略過「強制置前＋強迫視窗層級」，
         // 避免測試或 Instruments 錄製期間視窗搶焦點。
         if !OSUtils.isRunningUnitTests {
-          sharedWindow.orderFrontRegardless() // 逼著視窗往最前方顯示
-          sharedWindow.level = .statusBar
+          // 先啟用本行程：背景行程未啟用時，視窗無法成為 key window（使用者會覺得它不是
+          // 「當前視窗」）。層級留在 `.normal`：此窗是一般視窗，不得凌駕於 Spotlight 與選單
+          // 內嵌搜尋欄之上——能浮在兩者之上的只有「面板」（選字窗、浮動組字窗、注音反查等）。
+          NSApp.activateForSettingsWindow()
+          sharedWindow.level = .normal
+          // 同層級之最前——即使本行程非最前（全螢幕客體在前時尤需此步）。
+          sharedWindow.orderFrontRegardless()
+          // 行程已啟用，故可成為 key window。
+          sharedWindow.makeKeyAndOrderFront(nil)
         }
         shared.showWindow(shared)
         if !OSUtils.isRunningUnitTests {

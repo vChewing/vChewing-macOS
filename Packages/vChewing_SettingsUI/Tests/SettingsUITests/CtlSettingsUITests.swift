@@ -44,6 +44,19 @@ final class CtlSettingsUITests {
     #expect(CtlSettingsUI.shared?.window?.contentView == nil)
   }
 
+  /// 視窗層級須留在 `.normal`（面板才可凌駕 Spotlight），但須跟到當前 Space——全螢幕之客體在前時，
+  /// 否則視窗會被排到別的 Space、看似「叫不出來」。
+  @Test
+  func testSettingsWindowStaysNormalAndFollowsTheActiveSpace() throws {
+    guard #available(macOS 14, *) else { return }
+    CtlSettingsUI.show()
+    defer { CtlSettingsUI.shared?.close() }
+    RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+    let window = try #require(CtlSettingsUI.shared?.window)
+    #expect(window.level == .normal, "設定窗不得抬升層級")
+    #expect(window.collectionBehavior.contains(.moveToActiveSpace), "設定窗須跟到當前 Space")
+  }
+
   /// 視窗所宣告之寬度不得短於內容之實需寬。
   ///
   /// 內容之實需寬即 `NavigationSplitView` 之 `NSSplitView` 的 fitting 寬

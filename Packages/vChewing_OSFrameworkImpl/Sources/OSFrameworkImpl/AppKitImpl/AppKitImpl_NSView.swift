@@ -165,8 +165,8 @@ import SwiftExtension
         maxDimension.height + result.titleRect.height + 14,
         result.intrinsicContentSize.height
       )
-      result.makeSimpleConstraint(.width, relation: .greaterThanOrEqual, value: minWidth)
-      result.makeSimpleConstraint(.height, relation: .greaterThanOrEqual, value: minHeight)
+      _ = result.makeSimpleConstraint(.width, relation: .greaterThanOrEqual, value: minWidth)
+      _ = result.makeSimpleConstraint(.height, relation: .greaterThanOrEqual, value: minHeight)
       result.contentView = self
       if let this = self as? NSStackView, this.orientation == .horizontal {
         this.spacing = 0
@@ -279,14 +279,14 @@ import SwiftExtension
         for (index, view) in viewsRendered.enumerated() {
           if index > 0, withDividers {
             let divider = SectionDividerView()
-            divider.makeSimpleConstraint(.width, relation: .equal, value: gap * 2 + 1)
+            _ = divider.makeSimpleConstraint(.width, relation: .equal, value: gap * 2 + 1)
             items.append(divider)
           } else if index > 0 {
             let pad = NSView()
-            pad.makeSimpleConstraint(.width, relation: .equal, value: gap)
+            _ = pad.makeSimpleConstraint(.width, relation: .equal, value: gap)
             items.append(pad)
           }
-          view.makeSimpleConstraint(.width, relation: .equal, value: itemWidth)
+          _ = view.makeSimpleConstraint(.width, relation: .equal, value: itemWidth)
           items.append(view)
         }
         return build(.horizontal, divider: false, spacing: 0) {
@@ -370,9 +370,9 @@ import SwiftExtension
             divider.layer?.backgroundColor = NSColor.gray.withAlphaComponent(0.2).cgColor
             switch orientation {
             case .horizontal:
-              divider.makeSimpleConstraint(.width, relation: .equal, value: 1)
+              _ = divider.makeSimpleConstraint(.width, relation: .equal, value: 1)
             case .vertical:
-              divider.makeSimpleConstraint(.height, relation: .equal, value: 1)
+              _ = divider.makeSimpleConstraint(.height, relation: .equal, value: 1)
             @unknown default: break
             }
             divider.translatesAutoresizingMaskIntoConstraints = false
@@ -392,14 +392,14 @@ import SwiftExtension
           switch orientation {
           case .horizontal:
             if !hasEqualHeight {
-              subView.makeSimpleConstraint(
+              _ = subView.makeSimpleConstraint(
                 .height,
                 relation: .greaterThanOrEqual,
                 value: subView.intrinsicContentSize.height
               )
             }
             if !hasEqualWidth {
-              subView.makeSimpleConstraint(
+              _ = subView.makeSimpleConstraint(
                 .width,
                 relation: .greaterThanOrEqual,
                 value: subView.intrinsicContentSize.width
@@ -407,14 +407,14 @@ import SwiftExtension
             }
           case .vertical:
             if !hasEqualWidth {
-              subView.makeSimpleConstraint(
+              _ = subView.makeSimpleConstraint(
                 .width,
                 relation: .greaterThanOrEqual,
                 value: subView.intrinsicContentSize.width
               )
             }
             if !hasEqualHeight {
-              subView.makeSimpleConstraint(
+              _ = subView.makeSimpleConstraint(
                 .height,
                 relation: .greaterThanOrEqual,
                 value: subView.intrinsicContentSize.height

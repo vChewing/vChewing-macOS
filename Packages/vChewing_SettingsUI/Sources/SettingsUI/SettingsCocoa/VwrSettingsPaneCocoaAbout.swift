@@ -20,17 +20,29 @@ extension SettingsPanesCocoa {
     override public func loadView() {
       view = body ?? .init()
       (view as? NSStackView)?.alignment = .centerX
-      view.makeSimpleConstraint(.width, relation: .equal, value: windowWidth)
+      _ = view.makeSimpleConstraint(.width, relation: .equal, value: windowWidth)
     }
 
     // MARK: Internal
 
     let imgWidth: CGFloat = 63
+    /// 底列按鈕欄之固定寬（兩顆鈕同寬）。原 114，依事主指示再加寬 15% 並取整：114 × 1.15 ＝ 131.1 ⇒ 131。
+    let buttonColumnWidth: CGFloat = 131
+    /// 各橫列之欄距。**顯式給定**：`Array.stack` 在 10.10 以下會把預設間距減 1，兩端將不一致、
+    /// 橫向總寬也就湊不齊 `contentWidth`。
+    let rowColumnGap: CGFloat = 8
 
     var windowWidth: CGFloat { SettingsPanesCocoa.windowWidth }
     var contentWidth: CGFloat { SettingsPanesCocoa.contentWidth }
-    // 文字欄可用寬：contentWidth − banner(63) − 8pt 行距 − 4pt 緩衝；只扣 63 會使 eulaBox 總寬推出 contentWidth、觸發 Auto Layout 衝突。
-    var textColumnWidth: CGFloat { contentWidth - imgWidth - 12 }
+    /// 文字欄可用寬：`contentWidth` − banner(63) − 欄距(8)，與 banner 之和恰為 `contentWidth`。
+    /// 舊制多扣 4pt 緩衝（`- 12`）：現代系統之 `equalSpacing` 會把這 4pt 補進欄距、右緣看起來仍齊；
+    /// 10.9 之 `hasEqualSpacing` 則整列靠左，EULA 容器因此短少 4pt（事主回報）。
+    var textColumnWidth: CGFloat { contentWidth - imgWidth - rowColumnGap }
+    /// 底列之聲明欄寬：`contentWidth` 扣掉按鈕欄與欄距，兩欄之和恰為 `contentWidth`。
+    /// 舊制用 `contentWidth - 140` 且未釘死欄寬——標籤只取 `preferredMaxLayoutWidth`（換行上限），
+    /// 實得寬度縮到文字自然寬（實測 202pt），餘裕全被 `NSStackView` 當成欄距：現代系統把鈕推到右緣、
+    /// 左欄看起來極窄；10.9 則整列靠左、鈕不齊右（P391 事主回報）。
+    var disclaimerWidth: CGFloat { contentWidth - buttonColumnWidth - rowColumnGap }
 
     var appNameAndVersionString: NSAttributedString {
       let strResult = NSMutableAttributedString(string: "i18n:aboutWindow.APP_NAME".i18n)
@@ -62,7 +74,7 @@ extension SettingsPanesCocoa {
     var body: NSView? {
       NSStackView.build(.vertical, insets: .new(all: 14)) {
         NSStackView.buildSection(width: contentWidth) {
-          NSStackView.build(.horizontal) {
+          NSStackView.build(.horizontal, spacing: rowColumnGap) {
             bannerImage
             NSStackView.build(.vertical) {
               appNameAndVersionString.makeNSLabel(fixWidth: textColumnWidth)
@@ -86,18 +98,19 @@ extension SettingsPanesCocoa {
               eulaBox
             }
           }
-          NSStackView.build(.horizontal) {
+          NSStackView.build(.horizontal, spacing: rowColumnGap) {
             NSStackView.build(.vertical) {
               "i18n:aboutWindow.DISCLAIMER_TEXT".makeNSLabel(
-                descriptive: true, fixWidth: contentWidth - 140
+                descriptive: true, fixWidth: disclaimerWidth
               )
               NSView()
-            }
+            }?
+              .makeSimpleConstraint(.width, relation: .equal, value: disclaimerWidth)
             var verticalButtonStackSpacing: CGFloat? = 4
             if #unavailable(macOS 10.10) {
               verticalButtonStackSpacing = nil
             }
-            NSStackView.build(.vertical, spacing: verticalButtonStackSpacing, width: 114) {
+            NSStackView.build(.vertical, spacing: verticalButtonStackSpacing, width: buttonColumnWidth) {
               AKButton(
                 "i18n:aboutWindow.WEBSITE_BUTTON",
                 target: self, action: #selector(btnWebSiteAction(_:))
@@ -123,8 +136,8 @@ extension SettingsPanesCocoa {
       let img = maybeImg ?? .init(size: .init(width: 63, height: 310))
       let result = NSImageView()
       result.image = img
-      result.makeSimpleConstraint(.width, relation: .equal, value: 63)
-      result.makeSimpleConstraint(.height, relation: .equal, value: 310)
+      _ = result.makeSimpleConstraint(.width, relation: .equal, value: 63)
+      _ = result.makeSimpleConstraint(.height, relation: .equal, value: 310)
       if imgIsNull {
         result.wantsLayer = true
         result.layer?.backgroundColor = NSColor.black.cgColor
@@ -148,7 +161,7 @@ extension SettingsPanesCocoa {
       clipView.autoresizingMask = [.width, .height]
       clipView.drawsBackground = false
       scrollView.contentView = clipView
-      scrollView.makeSimpleConstraint(
+      _ = scrollView.makeSimpleConstraint(
         .width, relation: .equal, value: textColumnWidth
       )
       scrollView.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)

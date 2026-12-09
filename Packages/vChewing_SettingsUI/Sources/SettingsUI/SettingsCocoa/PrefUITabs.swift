@@ -103,42 +103,149 @@ extension PrefUITabs {
     }
   }
 
+  /// 側欄圖示。資產係以 SF Symbols 離線產生之純白字形（見
+  /// `Scripts/generate-pref-toolbar-icons.swift`）：11 以上留白、以 `isTemplate` 交由繪製層上色；
+  /// 10.9 則填 `#6A7382`（事主指定），因其下之標籤層不替樣板圖上色、白字形在淺灰漸層上等於隱形。
   public var icon: NSImage {
-    // 每顆圖示之 `lockFocus` 重繪約 1ms（12 顆即 12ms），而側欄每次 `reloadData()` 都會重取一輪；
-    // 圖示係靜態資產、不隨外觀變化（`isTemplate` 由系統上色），故依分頁快取一份即可（P389）。
-    if let cached = Self.iconCache[self] { return cached }
+    cachedIcon(kind: .normal)
+  }
+
+  /// 選取列用之變體：10.9 沒有樣板上色，故另備一顆填白之點陣；其餘系統即同一顆樣板
+  /// （上色由 `SidebarIconView` 依標籤色處理）。
+  var selectedIcon: NSImage {
+    cachedIcon(kind: .selected)
+  }
+
+  /// 10.9 之選取列：字形之下另墊一道同形之暗影（與標題之字影同色、同位移）。
+  var shadowIcon: NSImage {
+    cachedIcon(kind: .shadow)
+  }
+
+  /// 10.9 之點陣圖示填色（P391 指定）。10.9 之標籤層不替樣板圖上色，白色字形在淺灰漸層上
+  /// 等於隱形，故以 `#6A7382` 落色；選取態另備填白之變體（見 `selectedIcon`）。
+  static let aquaSidebarIconColor = NSColor(
+    srgbRed: 106.0 / 255.0,
+    green: 115.0 / 255.0,
+    blue: 130.0 / 255.0,
+    alpha: 1
+  )
+
+  /// 10.9 之選取列所用的字影色（標題與圖示共用）。
+  static let iconShadowColor = NSColor.black.withAlphaComponent(0.45)
+
+  /// 10.9 沒有樣板上色之可言，須自行填色。
+  static var usesAquaIconFill: Bool {
+    if #unavailable(macOS 10.10) { return true }
+    return false
+  }
+
+  /// 由資產造出當下可用之圖示：`legacyAqua` 為真時填色（非樣板；選取態填白）；
+  /// 否則原樣留白、標為樣板，由 `SidebarIconView`／SwiftUI 依外觀上色。
+  static func makeIcon(from source: NSImage, legacyAqua: Bool, selected: Bool = false) -> NSImage {
+    guard legacyAqua else {
+      source.isTemplate = true
+      return source
+    }
+    return makeFilledImage(from: source, fill: selected ? .white : aquaSidebarIconColor)
+  }
+
+  // MARK: Private
+
+  private enum IconKind {
+    case normal
+    case selected
+    case shadow
+  }
+
+  private func cachedIcon(kind: IconKind) -> NSImage {
+    // 圖示係靜態資產；十二顆各校一次約 12ms，而側欄每次 `reloadData()` 都會重取一輪，故快取（P389）。
+    if let cached = Self.cache[kind]?[self] { return cached }
     let note = "\(rawValue) Preferences" + " \(i18nTitle)"
-    // 一律用既有之 `PrefToolbar-*` 點陣資產，不再於 macOS 14+ 改用 SF Symbols：後者會把
-    // 符號繪製與其快取拉進偏好設定行程，而這些分頁圖示本來就有現成資產。
-    // 資產住 SettingsUI 套件資源 bundle；找不到時才退回 app 自身之 asset catalogue。
     let legacyName = "PrefToolbar-\(rawValue)"
+    // 資產住 SettingsUI 套件資源 bundle；找不到時才退回 app 自身之 asset catalogue。
     let matchedImage = Self.iconBundle?.image(forResource: NSImage.Name(legacyName))
       ?? NSImage(named: legacyName)
       ?? NSImage()
-    // 取不到圖時（例如 `swift test` 之行程裡沒有資源 bundle）不可 `lockFocus`：零尺寸會拋
+    // 取不到圖時（例如資源 bundle 缺席之宿主）不可 `lockFocus`：零尺寸會拋
     // `NSImageCacheException`，整個測試行程就此中止。
     guard matchedImage.size != .zero else { return NSImage(size: NSSize(width: 16, height: 16)) }
-    let newImage = NSImage(size: matchedImage.size)
-    newImage.lockFocus()
-    let imageRect = CGRect(origin: .zero, size: matchedImage.size)
-    matchedImage.draw(in: imageRect, from: imageRect, operation: .sourceOver, fraction: 0.85)
-    newImage.unlockFocus()
-    newImage.isTemplate = true
-    newImage.accessibilityDescription = note
-    Self.iconCache[self] = newImage
-    return newImage
+    let image: NSImage = switch kind {
+    case .normal:
+      Self.makeIcon(from: matchedImage, legacyAqua: Self.usesAquaIconFill)
+    case .selected:
+      Self.makeIcon(from: matchedImage, legacyAqua: Self.usesAquaIconFill, selected: true)
+    case .shadow:
+      Self.makeFilledImage(from: matchedImage, fill: Self.iconShadowColor)
+    }
+    image.accessibilityDescription = note
+    Self.cache[kind, default: [:]][self] = image
+    return image
   }
 
-  private static var iconCache: [PrefUITabs: NSImage] = [:]
+  /// 以 `fill` 覆寫 `source` 之字形顏色，並逐級（1x／2x）各落一顆 rep。
+  ///
+  /// 每顆 rep 之點數尺寸皆等於 `source.size`、像素尺寸則按級別放大；`NSGraphicsContext` 建於
+  /// `rep.size` 已設定之後，故繪製座標仍以點為單位、由 context 自己換算成像素。`lockFocus`
+  /// 只落一顆 1x 點陣（其 cache rep 為 72dpi），交出去之後無論螢幕倍率為何都只能放大那一顆
+  /// ——10.9 側欄圖示「恆為 1x 素材」即此（P391）。AppKit 之 `-drawInRect:…` 會依目的 context
+  /// 之倍率挑用來源最合適的 rep，2x 那顆因此承載 `PrefToolbar-*@2x.png` 的細節、或該級別之
+  /// 符號繪製，而非 1x 之放大。
+  ///
+  /// 由此函式可見（而非 `private`）係供測試直接驗各 rep 之像素尺寸與內容；對外仍只經 `icon`。
+  static func makeFilledImage(from source: NSImage, fill: NSColor) -> NSImage {
+    let size = source.size
+    let result = NSImage(size: size)
+    for scale in [CGFloat(1), 2] {
+      let pixelsWide = max(1, Int((size.width * scale).rounded()))
+      let pixelsHigh = max(1, Int((size.height * scale).rounded()))
+      guard let rep = NSBitmapImageRep(
+        bitmapDataPlanes: nil,
+        pixelsWide: pixelsWide,
+        pixelsHigh: pixelsHigh,
+        bitsPerSample: 8,
+        samplesPerPixel: 4,
+        hasAlpha: true,
+        isPlanar: false,
+        colorSpaceName: .deviceRGB,
+        bytesPerRow: 0,
+        bitsPerPixel: 0
+      ) else { continue }
+      rep.size = size
+      guard let context = NSGraphicsContext(bitmapImageRep: rep) else { continue }
+      NSGraphicsContext.saveGraphicsState()
+      NSGraphicsContext.current = context
+      let rect = NSRect(origin: .zero, size: size)
+      source.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1)
+      // 以 `.sourceIn` 依字形之 alpha 上色：填色本身若帶 alpha（如字影之 45% 黑），
+      // 結果之 alpha 即 `fill.alpha × 字形 alpha`。`sourceAtop` 會把 alpha 拉回 1——
+      // 那會讓「45% 黑字影」變成「不透明之灰字」（事主所見顏色不一致即此）。
+      NSGraphicsContext.current?.compositingOperation = .sourceIn
+      fill.setFill()
+      NSBezierPath(rect: rect).fill()
+      NSGraphicsContext.restoreGraphicsState()
+      result.addRepresentation(rep)
+    }
+    return result
+  }
+
+  private static var cache: [IconKind: [PrefUITabs: NSImage]] = [:]
 
   /// SettingsUI 之 SwiftPM 資源 bundle：兩個 app 之組裝腳本都把它放進 `Contents/Resources/`；
   /// `swift test` 之類之情境則與執行檔同層。刻意不以 `Bundle.module`——其 accessor 找不到即
   /// `fatalError`，10.9 會直接崩；此處找不到就回 `nil`，退回 app 的 asset catalogue。
+  ///
+  /// 何以除 `Bundle.main` 之外還要問 `Bundle(for:)`：Swift Testing 之宿主不是 app，而是
+  /// toolchain 內之 `swift-pm`（實測 `Bundle.main.bundleURL` 即該執行檔），資源 bundle 其實
+  /// 躺在測試 bundle 之 `Contents/Resources/`——`Bundle(for:)` 取「定義本類之 bundle」，
+  /// 於測試即該測試 bundle、於 app 即主 bundle，兩邊皆對。
   private static let iconBundle: Bundle? = {
     let bundleName = "SettingsUI_SettingsUI"
+    let codeBundle = Bundle(for: SettingsUIIconBundleMarker.self)
     let roots: [URL] = [
       Bundle.main.resourceURL,
+      codeBundle.resourceURL,
       Bundle.main.bundleURL,
+      codeBundle.bundleURL,
       Bundle.main.executableURL?.deletingLastPathComponent(),
     ].compactMap { $0 }
     for root in roots {
@@ -148,3 +255,8 @@ extension PrefUITabs {
     return nil
   }()
 }
+
+// MARK: - SettingsUIIconBundleMarker
+
+/// 只為 `Bundle(for:)` 而存在：取「定義 SettingsUI 之 bundle」，於測試宿主與 app 皆能命中。
+private final class SettingsUIIconBundleMarker: NSObject {}

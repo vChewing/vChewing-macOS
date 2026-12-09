@@ -178,8 +178,8 @@ extension UserDefRenderableCocoa {
       rowHeight += 2 + descSize.height
     }
     row.frame.size = NSSize(width: width, height: rowHeight)
-    row.makeSimpleConstraint(.width, relation: .equal, value: width)
-    row.makeSimpleConstraint(.height, relation: .equal, value: rowHeight)
+    _ = row.makeSimpleConstraint(.width, relation: .equal, value: width)
+    _ = row.makeSimpleConstraint(.height, relation: .equal, value: rowHeight)
     return row
   }
 
@@ -235,8 +235,8 @@ extension UserDefRenderableCocoa {
     }
     textField.preferredMaxLayoutWidth = fixedWidth ?? 0
     if let fixedWidth = fixedWidth {
-      textField.makeSimpleConstraint(.width, relation: .lessThanOrEqual, value: fixedWidth)
-      textField.makeSimpleConstraint(
+      _ = textField.makeSimpleConstraint(.width, relation: .lessThanOrEqual, value: fixedWidth)
+      _ = textField.makeSimpleConstraint(
         .height,
         relation: .lessThanOrEqual,
         value: textField.fittingSize.height
@@ -267,8 +267,8 @@ extension UserDefRenderableCocoa {
     if let fixedWidth = fixedWidth, let textLabel = textLabel {
       let specifiedWidth = fixedWidth - controlWidth - NSFont.systemFontSize
       textLabel.preferredMaxLayoutWidth = specifiedWidth
-      textLabel.makeSimpleConstraint(.width, relation: .lessThanOrEqual, value: specifiedWidth)
-      textLabel.makeSimpleConstraint(
+      _ = textLabel.makeSimpleConstraint(.width, relation: .lessThanOrEqual, value: specifiedWidth)
+      _ = textLabel.makeSimpleConstraint(
         .height,
         relation: .lessThanOrEqual,
         value: textLabel.fittingSize.height
@@ -282,7 +282,7 @@ extension UserDefRenderableCocoa {
       switch def.dataType {
       case .string where def == .kCandidateKeys:
         let comboBox = AKComboBox()
-        comboBox.makeSimpleConstraint(.width, relation: .equal, value: 128)
+        _ = comboBox.makeSimpleConstraint(.width, relation: .equal, value: 128)
         comboBox.font = NSFont.systemFont(ofSize: 12)
         comboBox.suggestions = CandidateKey.suggestions
         comboBox.bind(

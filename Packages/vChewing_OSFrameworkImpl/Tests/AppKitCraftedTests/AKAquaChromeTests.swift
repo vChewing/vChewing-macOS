@@ -249,6 +249,13 @@ final class AKAquaChromeTests {
       )
     )
     rep.size = view.bounds.size
+    // 動態色（如 `secondarySystemFill`）係依「繪製當下之外觀」解析，而此處之視圖未入窗，
+    // `effectiveAppearance` 遂跟隨系統：深色外觀之機器上，flat 鈕面會變成白色疊層、疊在白底上
+    // 仍是 255，令 `testFlatStyleIsUnaffectedByTheAquaWork` 誤紅。固定在 Aqua 下繪製，
+    // 這些 10.9／flat 美術之斷言才與機器外觀無關。
+    if #available(macOS 10.14, *) {
+      view.appearance = NSAppearance(named: .aqua)
+    }
     let context = try #require(NSGraphicsContext(bitmapImageRep: rep))
     NSGraphicsContext.saveGraphicsState()
     defer { NSGraphicsContext.restoreGraphicsState() }

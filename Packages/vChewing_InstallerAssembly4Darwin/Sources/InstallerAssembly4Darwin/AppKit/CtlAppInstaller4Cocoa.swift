@@ -63,8 +63,12 @@ public final class CtlAppInstaller4Cocoa: NSWindowController, NSWindowDelegate {
         shared.windowDidLoad()
       }
       sharedWindow.setPosition(vertical: .center, horizontal: .center, padding: 0)
+      // `orderFrontRegardless()` 已足以把視窗提到同層級之最前（即使本行程非最前），
+      // 故層級留在 `.normal`：此窗是一般視窗，不得凌駕於 Spotlight 與選單內嵌搜尋欄之上
+      // ——能浮在兩者之上的只有「面板」（選字窗、浮動組字窗、注音反查等）。P391 之前此處為
+      // `.statusBar`（25），此窗因此會蓋掉 Spotlight。
       sharedWindow.orderFrontRegardless() // 逼著視窗往最前方顯示
-      sharedWindow.level = .statusBar
+      sharedWindow.level = .normal
       shared.showWindow(shared)
       NSApp.popup()
     }

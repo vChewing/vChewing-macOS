@@ -57,4 +57,42 @@ final class AKLabelViewTests {
       #expect(label.accessibilityLabel() == "全形（符號）")
     }
   }
+
+  @Test
+  func testDropShadowIsDrawnBelowTheGlyph() throws {
+    let label = AKLabelView(frame: NSRect(x: 0, y: 0, width: 120, height: 120))
+    label.attributedStringValue = NSAttributedString(string: "F")
+    label.font = NSFont.boldSystemFont(ofSize: 40)
+    label.textColor = .white
+    label.dropShadowColor = NSColor(srgbRed: 1, green: 0, blue: 0, alpha: 1)
+
+    // 字影係本類自行以 flipped 座標位移 1pt 而畫，與繪製階層無關；仍走真視窗以免漏掉翻轉。
+    let window = NSWindow(
+      contentRect: label.frame,
+      styleMask: [.borderless],
+      backing: .buffered,
+      defer: false
+    )
+    window.contentView = label
+    window.displayIfNeeded()
+    let rep = try #require(label.bitmapImageRepForCachingDisplay(in: label.bounds))
+    label.cacheDisplay(in: label.bounds, to: rep)
+
+    var whiteRows: [Int] = []
+    var shadowRows: [Int] = []
+    for y in 0 ..< rep.pixelsHigh {
+      for x in 0 ..< rep.pixelsWide {
+        guard let color = rep.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
+        if color.alphaComponent < 0.5 { continue }
+        if color.redComponent > 0.9, color.greenComponent > 0.9, color.blueComponent > 0.9 {
+          whiteRows.append(y)
+        } else if color.redComponent > 0.8, color.greenComponent < 0.3 {
+          shadowRows.append(y)
+        }
+      }
+    }
+    let whiteBottom = try #require(whiteRows.max(), "應量得白色字形")
+    let shadowBottom = try #require(shadowRows.max(), "`dropShadowColor` 應已畫出字影")
+    #expect(shadowBottom > whiteBottom, "字影應落在字形之下方（列序自頂往下）")
+  }
 }
