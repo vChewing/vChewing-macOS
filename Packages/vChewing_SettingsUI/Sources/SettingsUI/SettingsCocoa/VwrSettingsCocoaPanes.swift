@@ -25,7 +25,7 @@ public final class SettingsPanesCocoa {
   // 此值與 `buildSection(.horizontal, width:)` 之算式同源；兩處若不一致，欄內 row 之 == 寬約束
   // 會與欄寬互斥（P389 之 regression 即此：兩欄貼在一起、讀起來像一整條長列）。
   public static var contentHalfWidth: CGFloat {
-    (contentWidth - 8 - 1 - 2 * NSStackView.sectionColumnGap) / 2
+    (contentWidth - 1 - 2 * NSStackView.sectionColumnGap) / 2
   }
 
   public let ctlPageAbout = SettingsPanesCocoa.About()

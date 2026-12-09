@@ -272,7 +272,9 @@ import SwiftExtension
         let count = CGFloat(viewsRendered.count)
         let gap: CGFloat = NSStackView.sectionColumnGap
         let dividerTotal = withDividers ? (count - 1) * (gap * 2 + 1) : (count - 1) * gap
-        itemWidth = Swift.max(0, (width - 8 - dividerTotal) / count)
+        // 欄寬之和須等於 `width`（不含 `withInsets` 之八點）：分節之外框＝內容＋八點內距，
+        // 與縱向分節同寬；先前多扣了那八點，令兩欄之區塊框比其餘各框窄八點（P390 之 regression）。
+        itemWidth = Swift.max(0, (width - dividerTotal) / count)
         var items: [NSView?] = []
         for (index, view) in viewsRendered.enumerated() {
           if index > 0, withDividers {

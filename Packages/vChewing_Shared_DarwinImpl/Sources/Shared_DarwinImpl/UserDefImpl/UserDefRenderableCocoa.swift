@@ -104,12 +104,125 @@ public final class UserDefRenderableCocoa: NSObject, Identifiable {
 
 extension UserDefRenderableCocoa {
   public func render(fixWidth fixedWith: CGFloat? = nil) -> NSView? {
-    let result: NSStackView? = NSStackView.build(.vertical) {
-      renderMainLine(fixedWidth: fixedWith)
-      renderDescription(fixedWidth: fixedWith)
+    makeManualRow(fixWidth: fixedWith)
+  }
+
+  /// 以 `AKManualStackView` 手排一列：主列（標題、彈性空白、控件）＋說明文字。
+  /// 不建 `NSStackView`、不建容器或間隔視圖、不為列內子視圖加約束（P390）。
+  private func makeManualRow(fixWidth: CGFloat?) -> NSView? {
+    let override = mainViewOverride?()
+    let control: NSView? = override ?? currentControl ?? renderFunctionControl()
+
+    var titleLabel: NSLabelView?
+    if override == nil, !hideTitle, let strTitle = def.metaData?.shortTitle {
+      titleLabel = strTitle.makeNSLabel()
     }
-    result?.makeSimpleConstraint(.width, relation: .equal, value: fixedWith)
-    return result
+
+    var controlSize = NSSize.zero
+    if let control {
+      controlSize = Self.detachFromAutoLayout(control)
+      if controlSize.width <= 0 { controlSize = control.fittingSize }
+    }
+
+    let gap = NSFont.systemFontSize
+    let titleNaturalWidth = titleLabel.map { $0.fittingSize.width } ?? 0
+    let width = fixWidth ?? (titleNaturalWidth + gap + controlSize.width)
+
+    var titleSize = NSSize.zero
+    var lineHeight = controlSize.height
+    if let titleLabel {
+      // 主列有兩道間距（標題—彈性空白、彈性空白—控件），故須扣兩份；只扣一份會令控件
+      // 凸出列右緣（10.9 之窄容器下即被視窗切邊）。
+      let titleWidth = Swift.max(width - controlSize.width - gap * 2, 0)
+      titleLabel.preferredMaxLayoutWidth = titleWidth
+      let height = Self.height(of: titleLabel, width: titleWidth)
+      titleSize = NSSize(width: titleWidth, height: height)
+      lineHeight = Swift.max(lineHeight, height)
+    }
+    if width <= 0 { return nil }
+
+    let line = AKManualStackView(.horizontal, spacing: gap)
+    line.crossAlignment = .center
+    if let titleLabel {
+      line.addArrangedSubview(titleLabel, size: titleSize)
+      line.addArrangedSubview(NSView(), size: NSSize(width: 0, height: 0), flexible: true)
+    }
+    if let control, controlSize.width > 0, controlSize.height > 0 {
+      line.addArrangedSubview(
+        control,
+        size: NSSize(width: controlSize.width, height: controlSize.height)
+      )
+    }
+    line.frame.size = NSSize(width: width, height: lineHeight)
+
+    var descLabel: NSLabelView?
+    var descSize = NSSize.zero
+    if let text = inlineDescriptionLocalized {
+      let label = text.makeNSLabel(descriptive: true)
+      if #available(macOS 10.10, *), tinySize {
+        label.font = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
+      }
+      label.preferredMaxLayoutWidth = width
+      let height = Self.height(of: label, width: width)
+      descSize = NSSize(width: width, height: height)
+      label.frame.size = descSize
+      descLabel = label
+    }
+
+    let row = AKManualStackView(.vertical, spacing: 2)
+    row.crossAlignment = .leading
+    row.addArrangedSubview(line, size: NSSize(width: width, height: lineHeight))
+    var rowHeight = lineHeight
+    if let descLabel, descSize.height > 0 {
+      row.addArrangedSubview(descLabel, size: descSize)
+      rowHeight += 2 + descSize.height
+    }
+    row.frame.size = NSSize(width: width, height: rowHeight)
+    row.makeSimpleConstraint(.width, relation: .equal, value: width)
+    row.makeSimpleConstraint(.height, relation: .equal, value: rowHeight)
+    return row
+  }
+
+  /// 令子視圖退出 Auto Layout：取其 `==` 寬高約束之常數為尺寸，然後移除該等約束。
+  private static func detachFromAutoLayout(_ view: NSView) -> NSSize {
+    // 以 `intrinsicContentSize` 為先：10.9 之 `fittingSize` 對未入窗且無約束之自繪控件會回報過大之高度
+    // （實測列高因此多出一截）。控件皆有覆寫 `intrinsicContentSize`；無效時才退回 `fittingSize`。
+    var size = view.intrinsicContentSize
+    // `NSView.noIntrinsicMetric` 為 -1（10.11 才有該常數名），故以 ≤ 0 判之。
+    if size.width <= 0 || size.height <= 0 {
+      size = view.fittingSize
+    }
+    var removals: [NSLayoutConstraint] = []
+    for constraint in view.constraints
+      where constraint.firstItem as? NSView === view
+      && constraint.secondItem == nil
+      && constraint.relation == .equal {
+      switch constraint.firstAttribute {
+      case .width: size.width = constraint.constant
+      case .height: size.height = constraint.constant
+      default: continue
+      }
+      removals.append(constraint)
+    }
+    view.removeConstraints(removals)
+    view.translatesAutoresizingMaskIntoConstraints = true
+    return size
+  }
+
+  /// 量標籤在給定寬度下之實高：取其自身之 `intrinsicContentSize`（與其繪製同一條排版路徑），
+  /// 無效時才以有界高度提案重算。`AKLabelView` 非 `NSControl`，無 `cell` 可量。
+  private static func height(of label: NSLabelView, width: CGFloat) -> CGFloat {
+    guard width > 0 else { return 0 }
+    label.preferredMaxLayoutWidth = width
+    let measured = label.intrinsicContentSize.height
+    if measured > 0, measured < 10_000 { return ceil(measured) }
+    let string = label.attributedStringValue
+    guard string.length > 0 else { return 0 }
+    let rect = string.boundingRect(
+      with: NSSize(width: width, height: 10_000),
+      options: [.usesLineFragmentOrigin, .usesFontLeading]
+    )
+    return ceil(rect.height)
   }
 
   public func renderDescription(fixedWidth: CGFloat? = nil) -> NSLabelView? {
