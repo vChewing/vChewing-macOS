@@ -21,9 +21,12 @@ public final class SettingsPanesCocoa {
   public static var contentWidth: CGFloat { windowWidth - 65 }
   public static var innerContentWidth: CGFloat { contentWidth - 37 }
   public static var tabContainerWidth: CGFloat { contentWidth + 20 }
-  // 此值必須等於 buildSection(.horizontal, width:) 的單欄實得寬（(width−4)/2−6）；
-  // 先前自訂為 contentWidth/2−4 會讓欄內 row 固定寬比欄寬多 4pt、觸發 Auto Layout 衝突。
-  public static var contentHalfWidth: CGFloat { (contentWidth - 4) / 2 - 6 }
+  // 兩欄小節之單欄實得寬：扣掉 `buildSection` 之 8pt 內距、1pt 分隔線、分隔線兩側各 13pt 留白。
+  // 此值與 `buildSection(.horizontal, width:)` 之算式同源；兩處若不一致，欄內 row 之 == 寬約束
+  // 會與欄寬互斥（P389 之 regression 即此：兩欄貼在一起、讀起來像一整條長列）。
+  public static var contentHalfWidth: CGFloat {
+    (contentWidth - 8 - 1 - 2 * NSStackView.sectionColumnGap) / 2
+  }
 
   public let ctlPageAbout = SettingsPanesCocoa.About()
   public let ctlPageGeneral = SettingsPanesCocoa.General()
@@ -40,18 +43,32 @@ public final class SettingsPanesCocoa {
 }
 
 extension SettingsPanesCocoa {
-  public func preload() {
-    ctlPageGeneral.loadView()
-    ctlPageCandidates.loadView()
-    ctlPageBehavior.loadView()
-    ctlPageOutput.loadView()
-    ctlPageDictionary.loadView()
-    // Phrases 刻意不預載：開窗即全文載入詞庫文字徒增記憶體，改由首次造訪該頁才載入（與 About 同例）。
-    ctlPageCassette.loadView()
-    ctlPageKeyboard.loadView()
-    ctlPageClients.loadView()
-    ctlPageServices.loadView()
-    ctlPageDevZone.loadView()
+  /// 依分頁取得對應之面板控制器。**不觸發** `loadView()`：面板自 P389 起只在首次造訪時建立，
+  /// 與 SwiftUI 側（P386）同制。先前之 `preload()` 會在 `CtlSettingsCocoa.init` 內把十個面板
+  /// 一次建完——實測佔開窗耗時九成以上，且未拜訪之分頁毫無回報。
+  public func pane(for tab: PrefUITabs) -> NSViewController {
+    switch tab {
+    case .tabAbout: return ctlPageAbout
+    case .tabGeneral: return ctlPageGeneral
+    case .tabCandidates: return ctlPageCandidates
+    case .tabBehavior: return ctlPageBehavior
+    case .tabOutput: return ctlPageOutput
+    case .tabDictionary: return ctlPageDictionary
+    case .tabPhrases: return ctlPagePhrases
+    case .tabCassette: return ctlPageCassette
+    case .tabKeyboard: return ctlPageKeyboard
+    case .tabClients: return ctlPageClients
+    case .tabServices: return ctlPageServices
+    case .tabDevZone: return ctlPageDevZone
+    }
+  }
+
+  /// 已建立（`isViewLoaded`）之分頁集合；供測試釘住「惰性建立」之承諾（故不公開）。
+  /// `isViewLoaded` 起於 macOS 10.10（10.9 無對等之唯讀查法，且不得以取 `.view` 代查——那正是要驗之事），
+  /// 故 10.9 回 `nil`。
+  var loadedTabs: Set<PrefUITabs>? {
+    guard #available(macOS 10.10, *) else { return nil }
+    return Set(PrefUITabs.allCases.filter { pane(for: $0).isViewLoaded })
   }
 
   public static func warnAboutComDlg32Inavailability() {

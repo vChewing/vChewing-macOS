@@ -239,6 +239,10 @@ import SwiftExtension
   // MARK: - Stacks
 
   extension NSStackView {
+    /// 橫向分節之欄間留白：分隔線兩側各留此寬。與 `SettingsPanesCocoa.contentHalfWidth` 共用，
+    /// 以免兩處各寫一個 13 而漂移。
+    public static let sectionColumnGap: CGFloat = 13
+
     public var requiresConstraintBasedLayout: Bool {
       true
     }
@@ -259,10 +263,34 @@ import SwiftExtension
       }
       guard !viewsRendered.isEmpty else { return nil }
       var itemWidth = width
-      var splitterDelta: CGFloat = 4
-      splitterDelta = withDividers ? splitterDelta : 0
       if let width = width, orientation == .horizontal, !viewsRendered.isEmpty {
-        itemWidth = (width - splitterDelta) / CGFloat(viewsRendered.count) - 6
+        // 分欄寬度須扣掉欄間留白與分隔線；留白取 13pt，與 SwiftUI 側之
+        // `HStack(spacing: NSFont.systemFontSize)` 對齊。邊距 8pt 即 `withInsets` 之四邊各 4。
+        // 此處另行組裝（不以 `Array.stack(divider:)`）：後者以 gravity area 置入子視圖，
+        // `equalSpacing` 於此不分配留白，兩欄會貼在一起、讀起來像一整條長列（P389 之 regression）。
+        // 改以顯式留白視圖夾住分隔線，欄距即為定值。
+        let count = CGFloat(viewsRendered.count)
+        let gap: CGFloat = NSStackView.sectionColumnGap
+        let dividerTotal = withDividers ? (count - 1) * (gap * 2 + 1) : (count - 1) * gap
+        itemWidth = Swift.max(0, (width - 8 - dividerTotal) / count)
+        var items: [NSView?] = []
+        for (index, view) in viewsRendered.enumerated() {
+          if index > 0, withDividers {
+            let divider = SectionDividerView()
+            divider.makeSimpleConstraint(.width, relation: .equal, value: gap * 2 + 1)
+            items.append(divider)
+          } else if index > 0 {
+            let pad = NSView()
+            pad.makeSimpleConstraint(.width, relation: .equal, value: gap)
+            items.append(pad)
+          }
+          view.makeSimpleConstraint(.width, relation: .equal, value: itemWidth)
+          items.append(view)
+        }
+        return build(.horizontal, divider: false, spacing: 0) {
+          for item in items { item }
+        }?
+          .withInsets(.new(all: 4))
       }
       func giveViews() -> [NSView?] { viewsRendered }
       let result = build(
@@ -273,6 +301,12 @@ import SwiftExtension
         views: giveViews
       )?
         .withInsets(.new(all: 4))
+      // 退出 autoresizing：`boxed()` 會對本節叫 `fittingSize`，而彼時它尚未入窗、仍帶 autoresizing
+      // mask——寬／高被釘在 0，便與子視圖之 == 寬約束（如 `contentWidth`）及分隔線之 height == 1
+      // 互斥，AppKit 逐條記下不可滿足約束並斷開（實測 Keyboard 面板一次建置 317 筆、約佔其耗時
+      // 三分之一；10.9 之 os_log 更慢，此即舊版「點分頁要等兩秒」之主因）。`fittingSize` 不需要
+      // 該 mask 也量得出實需尺寸。
+      result?.translatesAutoresizingMaskIntoConstraints = false
       return result
     }
 
@@ -342,7 +376,10 @@ import SwiftExtension
             divider.translatesAutoresizingMaskIntoConstraints = false
             outerStack.addView(divider, in: orientation == .horizontal ? .leading : .top)
           }
-          subView.layoutSubtreeIfNeeded()
+          // 不在這裡排版：`subView` 尚未入窗，逐顆 `layoutSubtreeIfNeeded()` 會令每一列各自啟動一次
+          // Auto Layout（實測 Keyboard 面板之建置，2712 個主執行緒樣本中有 2086 個落在
+          // `_layoutSubtreeIfNeededAndAllowTemporaryEngine:`）；而下面要讀的 `intrinsicContentSize`
+          // 本就不需排版。移除後 Keyboard 之 `loadView` 73.9 → 31.1ms，逐頁截圖核對無異（P389）。
           // 子視圖已有自訂 == 寬/高者不再補 ≥ intrinsic（否則 makeSimpleConstraint 的 (.equal, .greaterThanOrEqual) 分支會把 == 拉高成 intrinsicContentSize、使 path 等控件塞不回容器而觸發衝突）。
           let hasEqualHeight = subView.constraints.contains {
             $0.firstAttribute == .height && $0.relation == .equal
@@ -705,3 +742,16 @@ import SwiftExtension
   }
 
 #endif
+
+// MARK: - SectionDividerView
+
+/// 橫向分節之欄間分隔：寬度含兩側留白，繪製時只在正中央畫 1pt 灰線。
+/// 以一顆視圖同時表達「留白＋線」，免去兩顆留白視圖之版面成本（P389）。
+final class SectionDividerView: NSView {
+  override func draw(_ dirtyRect: NSRect) {
+    super.draw(dirtyRect)
+    NSColor.gray.withAlphaComponent(0.2).setFill()
+    let line = NSRect(x: bounds.midX - 0.5, y: bounds.minY, width: 1, height: bounds.height)
+    line.fill()
+  }
+}

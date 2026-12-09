@@ -104,6 +104,9 @@ extension PrefUITabs {
   }
 
   public var icon: NSImage {
+    // 每顆圖示之 `lockFocus` 重繪約 1ms（12 顆即 12ms），而側欄每次 `reloadData()` 都會重取一輪；
+    // 圖示係靜態資產、不隨外觀變化（`isTemplate` 由系統上色），故依分頁快取一份即可（P389）。
+    if let cached = Self.iconCache[self] { return cached }
     let note = "\(rawValue) Preferences" + " \(i18nTitle)"
     // 一律用既有之 `PrefToolbar-*` 點陣資產，不再於 macOS 14+ 改用 SF Symbols：後者會把
     // 符號繪製與其快取拉進偏好設定行程，而這些分頁圖示本來就有現成資產。
@@ -122,8 +125,11 @@ extension PrefUITabs {
     newImage.unlockFocus()
     newImage.isTemplate = true
     newImage.accessibilityDescription = note
+    Self.iconCache[self] = newImage
     return newImage
   }
+
+  private static var iconCache: [PrefUITabs: NSImage] = [:]
 
   /// SettingsUI 之 SwiftPM 資源 bundle：兩個 app 之組裝腳本都把它放進 `Contents/Resources/`；
   /// `swift test` 之類之情境則與執行檔同層。刻意不以 `Bundle.module`——其 accessor 找不到即

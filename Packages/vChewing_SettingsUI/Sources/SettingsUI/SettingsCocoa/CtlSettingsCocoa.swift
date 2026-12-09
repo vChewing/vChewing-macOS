@@ -34,9 +34,9 @@ public final class CtlSettingsCocoa: NSWindowController, NSWindowDelegate {
         defer: true
       )
     )
-    autoreleasepool {
-      panes.preload()
-    }
+    // 面板自 P389 起不在開窗時預建：各分頁於首次造訪時才 `loadView()`（與 SwiftUI 側 P386 同制）。
+    // 原 `panes.preload()` 會把十個面板一次建完，實測 620ms 之開窗耗時裡佔約 575ms；
+    // 未拜訪之分頁既看不到、也無回報。搜尋所需之 UserDef→分頁映射改由 `SettingsUserDefTabs.appKit` 靜態提供。
   }
 
   required init?(coder: NSCoder) {
@@ -242,6 +242,18 @@ public final class CtlSettingsCocoa: NSWindowController, NSWindowDelegate {
     return v
   }()
 
+  /// 搜尋用之 UserDef→分頁映射：靜態表（涵蓋未曾拜訪、因而尚未渲染之分頁）＋執行期登記（表外者）。
+  /// 分頁自 P389 起惰性建立，故 `userDefMap` 單獨不再足以支撐搜尋。
+  private var searchableUserDefTabs: [UserDef: Set<PrefUITabs>] {
+    var result = SettingsUserDefTabs.appKit
+    for (tab, userDefs) in userDefMap {
+      for userDef in userDefs {
+        result[userDef, default: []].insert(tab)
+      }
+    }
+    return result
+  }
+
   @objc
   private func searchFieldDidChange(_ sender: NSSearchField) {
     let query = sender.stringValue
@@ -254,21 +266,24 @@ public final class CtlSettingsCocoa: NSWindowController, NSWindowDelegate {
 
   private func performSearch(_ query: String) {
     currentSearchResults.removeAll()
-    for (tab, userDefs) in userDefMap {
-      for userDef in userDefs {
-        guard let meta = userDef.metaData else { continue }
-        let title = meta.shortTitle?.i18n ?? ""
-        let desc = meta.description?.i18n ?? ""
-        // `localizedStandardContains(_:)` 起於 macOS 10.11；10.10 走 `vChewing-OSX-Legacy` 同款的
-        // `range(of:options:)` 對位寫法（§5.1(g)），兩分支皆寫滿（§5.5 第 2 條）。
-        let match: Bool
-        if #unavailable(macOS 10.11) {
-          match = title.range(of: query, options: [.caseInsensitive, .diacriticInsensitive]) != nil
-            || desc.range(of: query, options: [.caseInsensitive, .diacriticInsensitive]) != nil
-        } else {
-          match = title.localizedStandardContains(query) || desc.localizedStandardContains(query)
-        }
-        guard match else { continue }
+    let tabMap = searchableUserDefTabs
+    // 逐 `UserDef.allCases` 走訪、分頁按 `PrefUITabs.allCases` 之序展開：同名結果之次序才不會隨
+    // 字典迭代序浮動（`UserDef` 與分頁皆是小 enum，逐一比對的成本可忽略）。
+    for userDef in UserDef.allCases {
+      guard let tabs = tabMap[userDef], !tabs.isEmpty, let meta = userDef.metaData else { continue }
+      let title = meta.shortTitle?.i18n ?? ""
+      let desc = meta.description?.i18n ?? ""
+      // `localizedStandardContains(_:)` 起於 macOS 10.11；10.10 走 `vChewing-OSX-Legacy` 同款的
+      // `range(of:options:)` 對位寫法（§5.1(g)），兩分支皆寫滿（§5.5 第 2 條）。
+      let match: Bool
+      if #unavailable(macOS 10.11) {
+        match = title.range(of: query, options: [.caseInsensitive, .diacriticInsensitive]) != nil
+          || desc.range(of: query, options: [.caseInsensitive, .diacriticInsensitive]) != nil
+      } else {
+        match = title.localizedStandardContains(query) || desc.localizedStandardContains(query)
+      }
+      guard match else { continue }
+      for tab in PrefUITabs.allCases where tabs.contains(tab) {
         currentSearchResults.append((title: title.isEmpty ? userDef.rawValue : title, tab: tab))
       }
     }
@@ -618,20 +633,9 @@ extension CtlSettingsCocoa {
   }
 
   private func viewForTab(_ tab: PrefUITabs) -> NSView {
-    switch tab {
-    case .tabAbout: return panes.ctlPageAbout.view
-    case .tabGeneral: return panes.ctlPageGeneral.view
-    case .tabCandidates: return panes.ctlPageCandidates.view
-    case .tabBehavior: return panes.ctlPageBehavior.view
-    case .tabOutput: return panes.ctlPageOutput.view
-    case .tabDictionary: return panes.ctlPageDictionary.view
-    case .tabPhrases: return panes.ctlPagePhrases.view
-    case .tabCassette: return panes.ctlPageCassette.view
-    case .tabKeyboard: return panes.ctlPageKeyboard.view
-    case .tabClients: return panes.ctlPageClients.view
-    case .tabServices: return panes.ctlPageServices.view
-    case .tabDevZone: return panes.ctlPageDevZone.view
-    }
+    // 取 `.view` 即於首次造訪時觸發 `loadView()`（P389）；面板物件本身在 `SettingsPanesCocoa` 內常駐，
+    // 故切頁不重建、其控制項狀態與語彙編輯器之未存檔內容皆不隨切頁遺失。
+    panes.pane(for: tab).view
   }
 }
 
