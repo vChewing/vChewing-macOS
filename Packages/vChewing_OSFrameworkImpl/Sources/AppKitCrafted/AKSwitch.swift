@@ -36,6 +36,24 @@ public final class AKSwitch: NSControl, AKAccessibleControl {
 
   // MARK: Public
 
+  /// 兩種畫風：10.10+ 之現行開關，與 10.9 之 Aqua 滑槽開關。
+  public enum Style {
+    case modern
+    case aqua
+  }
+
+  /// 測試與離屏預覽之覆寫；正式路徑不得設定。
+  nonisolated(unsafe) public static var styleOverride: Style?
+
+  /// 依系統版本決定畫風。
+  public static var defaultStyle: Style {
+    if #unavailable(macOS 10.10) {
+      return .aqua
+    } else {
+      return .modern
+    }
+  }
+
   override public var isEnabled: Bool {
     didSet { needsDisplay = true }
   }
@@ -60,6 +78,11 @@ public final class AKSwitch: NSControl, AKAccessibleControl {
 
   /// 測試與離屏預覽之覆寫；正式路徑不得設定。
   public var keyStateOverride: Bool?
+
+  /// 畫風；預設依系統版本決定，測試與離屏預覽可覆寫。
+  public var style: Style = AKSwitch.defaultStyle {
+    didSet { needsDisplay = true }
+  }
 
   /// 軌道尺寸；`intrinsicContentSize` 即由此推出。預設取 SettingsCocoa 慣用之小號（約 1.9 : 1）；
   /// 需要其他尺寸時，用 ``init(trackSize:)`` 或直接改此屬性。
@@ -123,48 +146,11 @@ public final class AKSwitch: NSControl, AKAccessibleControl {
       width: Swift.max(trackSize.width, 24),
       height: Swift.max(trackSize.height, 14)
     )
-    let trackPath = NSBezierPath(
-      roundedRect: trackRect,
-      xRadius: trackRect.height / 2,
-      yRadius: trackRect.height / 2
-    )
-    (isOn ? onTrackColor : AKDrawingSupport.switchTrackOffColor).setFill()
-    trackPath.fill()
-
-    if AKDrawingSupport.shouldShowShapeHints {
-      // 開啟態之標記畫在強調色軌道上，取白色（明亮模式下不可用深色，否則會糊在藍底上）；
-      // 關閉態畫在灰軌上，取隨明暗外觀推導之次要色。
-      let markerColor: NSColor = isOn ? .white : AKDrawingSupport.stateMarkerColor(for: self)
-      drawStateMarker(in: trackRect, color: markerColor)
-    }
-
-    // 旋鈕：兩端全圓之膠囊（macOS 26 之形制），非正圓。
-    let knobInset: CGFloat = 2
-    let knobHeight = trackRect.height - knobInset * 2
-    let knobWidth = (knobHeight * 1.45).rounded()
-    let knobTravel = trackRect.width - knobInset * 2 - knobWidth
-    let knobRect = NSRect(
-      x: trackRect.minX + knobInset + (isOn ? knobTravel : 0),
-      y: trackRect.minY + knobInset,
-      width: knobWidth,
-      height: knobHeight
-    )
-    let knobPath = NSBezierPath(
-      roundedRect: knobRect,
-      xRadius: knobHeight / 2,
-      yRadius: knobHeight / 2
-    )
-    NSColor.white.setFill()
-    knobPath.fill()
-    if !isOn {
-      AKDrawingSupport.borderColor.setStroke()
-      knobPath.lineWidth = 0.5
-      knobPath.stroke()
-    }
-
-    if !isEnabled {
-      AKDrawingSupport.bezelBackgroundColor.withAlphaComponent(0.45).setFill()
-      trackPath.fill()
+    switch style {
+    case .modern:
+      drawModern(in: trackRect)
+    case .aqua:
+      drawAqua(in: trackRect)
     }
   }
 
@@ -204,6 +190,27 @@ public final class AKSwitch: NSControl, AKAccessibleControl {
 
   // MARK: Private
 
+  /// 10.9 之選取藍：`#007AFF`（hue ≈ 211°）——取 Aqua 選取藍之基色，
+  /// 開啟態再疊成上 12% 黑、下 16% 白之縱向漸層。10.9 之美術本身不帶顏色語義，
+  /// 開啟態之顏色由本專案補上；非 key 視窗時飽和度減半（與原生同）。
+  private static let aquaOnTintBase = NSColor(deviceRed: 0, green: 122.0 / 255, blue: 1, alpha: 1)
+
+  private static let aquaTrackTop = NSColor(deviceWhite: 176.0 / 255, alpha: 1)
+  private static let aquaTrackBottom = NSColor(deviceWhite: 201.0 / 255, alpha: 1)
+  private static let aquaTrackBorder = NSColor(deviceWhite: 124.0 / 255, alpha: 1)
+  private static let aquaOnBorder = NSColor(deviceRed: 40.0 / 255, green: 110.0 / 255, blue: 176.0 / 255, alpha: 1)
+  private static let aquaKnobBottom = NSColor(deviceWhite: 244.0 / 255, alpha: 1)
+  private static let aquaKnobBorder = NSColor(deviceWhite: 156.0 / 255, alpha: 1)
+
+  private var aquaOnTrackColors: (top: NSColor, bottom: NSColor) {
+    let isKey = keyStateOverride ?? (window?.isKeyWindow ?? true)
+    var base = Self.aquaOnTintBase
+    if !isKey { base = AKDrawingSupport.color(base, saturationScale: 0.5) }
+    let top = base.blended(withFraction: 0.12, of: .black) ?? base
+    let bottom = base.blended(withFraction: 0.16, of: .white) ?? base
+    return (top, bottom)
+  }
+
   /// 開啟態之軌道色：所屬視窗非 key 時，飽和度減半（原生開關之慣例）。
   private var onTrackColor: NSColor {
     let base = AKDrawingSupport.accentColor
@@ -221,6 +228,115 @@ public final class AKSwitch: NSControl, AKAccessibleControl {
     }
   }
 
+  /// 10.10+ 之現行形制：圓角軌道＋膠囊旋鈕、開啟態取強調色。
+  private func drawModern(in trackRect: NSRect) {
+    let trackPath = NSBezierPath(
+      roundedRect: trackRect,
+      xRadius: trackRect.height / 2,
+      yRadius: trackRect.height / 2
+    )
+    (isOn ? onTrackColor : AKDrawingSupport.switchTrackOffColor).setFill()
+    trackPath.fill()
+
+    // 旋鈕：兩端全圓之膠囊（macOS 26 之形制），非正圓。
+    let knobInset: CGFloat = 2
+    let knobHeight = trackRect.height - knobInset * 2
+    let knobWidth = (knobHeight * 1.45).rounded()
+    let knobTravel = trackRect.width - knobInset * 2 - knobWidth
+    let knobRect = NSRect(
+      x: trackRect.minX + knobInset + (isOn ? knobTravel : 0),
+      y: trackRect.minY + knobInset,
+      width: knobWidth,
+      height: knobHeight
+    )
+    if AKDrawingSupport.shouldShowShapeHints {
+      drawStateMarker(in: trackRect, knobRect: knobRect, gapBase: trackRect.height * 0.18)
+    }
+    let knobPath = NSBezierPath(
+      roundedRect: knobRect,
+      xRadius: knobHeight / 2,
+      yRadius: knobHeight / 2
+    )
+    NSColor.white.setFill()
+    knobPath.fill()
+    if !isOn {
+      AKDrawingSupport.borderColor.setStroke()
+      knobPath.lineWidth = 0.5
+      knobPath.stroke()
+    }
+
+    if !isEnabled {
+      AKDrawingSupport.bezelBackgroundColor.withAlphaComponent(0.45).setFill()
+      trackPath.fill()
+    }
+  }
+
+  /// 10.9 之 Aqua 形制：滑槽＋方形圓角旋鈕（參考 Time Machine 面板之 `NSSwitch`）。
+  ///
+  /// 10.9 之美術本身不帶顏色語義（開／關只差旋鈕位置），故開啟態由本類別自行給軌道上一層
+  /// 強調色（10.9 之藍去飽和），並保留「不以顏色區分」之形狀提示。
+  private func drawAqua(in trackRect: NSRect) {
+    let radius = Swift.min(6, (trackRect.height * 0.28).rounded())
+    let trackPath = NSBezierPath(roundedRect: trackRect, xRadius: radius, yRadius: radius)
+    let hairline = 1 / AKDrawingSupport.backingScale(for: self)
+
+    // 軌道：關閉態為上深下淺之灰；開啟態為 10.9 選取藍之縱向漸層（上疊 12% 黑、下疊 16% 白）。
+    let onColors = aquaOnTrackColors
+    fillVerticalGradient(
+      in: trackPath,
+      from: isOn ? onColors.top : Self.aquaTrackTop,
+      to: isOn ? onColors.bottom : Self.aquaTrackBottom,
+      angle: -90
+    )
+    // 上緣內陰影：1pt 之黑 12%。
+    NSGraphicsContext.saveGraphicsState()
+    trackPath.addClip()
+    NSColor.black.withAlphaComponent(0.12).setFill()
+    NSRect(x: trackRect.minX, y: trackRect.maxY - 1, width: trackRect.width, height: 1).fill()
+    NSGraphicsContext.restoreGraphicsState()
+    // 外框。
+    trackPath.lineWidth = hairline
+    (isOn ? Self.aquaOnBorder : Self.aquaTrackBorder).setStroke()
+    trackPath.stroke()
+
+    let knobInset: CGFloat = 1
+    let knobHeight = trackRect.height - knobInset * 2
+    let knobWidth = Swift.max(10, (trackRect.width * 0.42).rounded())
+    let knobTravel = trackRect.width - knobInset * 2 - knobWidth
+    let knobRect = NSRect(
+      x: trackRect.minX + knobInset + (isOn ? knobTravel : 0),
+      y: trackRect.minY + knobInset,
+      width: knobWidth,
+      height: knobHeight
+    )
+    if AKDrawingSupport.shouldShowShapeHints {
+      drawStateMarker(in: trackRect, knobRect: knobRect, gapBase: trackRect.height * 0.20)
+    }
+    let knobRadius = Swift.min(4.5, (knobHeight * 0.28).rounded())
+    let knobPath = NSBezierPath(roundedRect: knobRect, xRadius: knobRadius, yRadius: knobRadius)
+    fillVerticalGradient(in: knobPath, from: .white, to: Self.aquaKnobBottom, angle: -90)
+    knobPath.lineWidth = hairline
+    Self.aquaKnobBorder.setStroke()
+    knobPath.stroke()
+
+    if !isEnabled {
+      AKDrawingSupport.bezelBackgroundColor.withAlphaComponent(0.45).setFill()
+      trackPath.fill()
+    }
+  }
+
+  private func fillVerticalGradient(in path: NSBezierPath, from top: NSColor, to bottom: NSColor, angle: CGFloat) {
+    guard let gradient = NSGradient(colors: [top, bottom], atLocations: [0, 1], colorSpace: .deviceRGB) else {
+      top.setFill()
+      path.fill()
+      return
+    }
+    NSGraphicsContext.saveGraphicsState()
+    path.addClip()
+    gradient.draw(in: path.bounds, angle: angle)
+    NSGraphicsContext.restoreGraphicsState()
+  }
+
   @objc
   private func keyStateChanged() {
     needsDisplay = true
@@ -231,41 +347,28 @@ public final class AKSwitch: NSControl, AKAccessibleControl {
     needsDisplay = true
   }
 
-  /// 狀態標記：關閉態在右側畫「○」、開啟態在左側畫「｜」，皆取次要色（macOS 26 之形制）。
+  /// 狀態標記：關閉態在旋鈕右側畫「○」、開啟態在旋鈕左側畫「｜」。
+  ///
+  /// 兩種畫風共用此幾何：只吃軌道矩形、旋鈕矩形與間距基數。標記顏色由呼叫端決定：
+  /// 現代風在藍軌上用白色、在灰軌上用外觀推導之次要色；Aqua 風則一律取對比色。
   ///
   /// 兩個標記皆以 `NSBezierPath` 向量繪製、**不走文字**，故不涉 `.kern` 之調整；
   /// 日後若改用 `NSAttributedString` 畫全形符號，務必手動加 `.kern = 0`（與 NSLabel 同例）。
-  private func drawStateMarker(in trackRect: NSRect, color markerColor: NSColor) {
+  private func drawStateMarker(in trackRect: NSRect, knobRect: NSRect, gapBase: CGFloat) {
+    let markerColor: NSColor = isOn ? .white : AKDrawingSupport.stateMarkerColor(for: self)
     let centerY = trackRect.midY
-    // 標記貼著旋鈕之內側、留固定間距（SwiftUI 版式）；旋鈕與標記皆由同一組幾何推導。
-    let knobInset: CGFloat = 2
-    let knobHeight = trackRect.height - knobInset * 2
-    let knobWidth = (knobHeight * 1.45).rounded()
-    let knobTravel = trackRect.width - knobInset * 2 - knobWidth
-    let knobMinX = trackRect.minX + knobInset + (isOn ? knobTravel : 0)
-    let knobMaxX = knobMinX + knobWidth
-    let gap = Swift.max(3, (trackRect.height * 0.18).rounded())
+    let gap = Swift.max(3, gapBase.rounded())
     if isOn {
       let barWidth: CGFloat = 2.5
       let barHeight = (trackRect.height * 0.42).rounded()
-      let barX = Swift.max(trackRect.minX + 3, knobMinX - gap - barWidth)
-      let barRect = NSRect(
-        x: barX,
-        y: centerY - barHeight / 2,
-        width: barWidth,
-        height: barHeight
-      )
+      let barX = Swift.max(trackRect.minX + 3, knobRect.minX - gap - barWidth)
+      let barRect = NSRect(x: barX, y: centerY - barHeight / 2, width: barWidth, height: barHeight)
       markerColor.setFill()
       NSBezierPath(roundedRect: barRect, xRadius: barWidth / 2, yRadius: barWidth / 2).fill()
     } else {
       let diameter = (trackRect.height * 0.34).rounded()
-      let circleX = Swift.min(trackRect.maxX - 3 - diameter, knobMaxX + gap)
-      let circleRect = NSRect(
-        x: circleX,
-        y: centerY - diameter / 2,
-        width: diameter,
-        height: diameter
-      )
+      let circleX = Swift.min(trackRect.maxX - 3 - diameter, knobRect.maxX + gap)
+      let circleRect = NSRect(x: circleX, y: centerY - diameter / 2, width: diameter, height: diameter)
       let circle = NSBezierPath(ovalIn: circleRect)
       circle.lineWidth = 1.4
       markerColor.setStroke()

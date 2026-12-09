@@ -9,8 +9,15 @@ import AppKit
 /// 自繪之區塊外框，取代 `NSBox`（後者每顆約 14.6KB AG）。
 ///
 /// 10.10+ 之樣式：無邊框之半透明卡片（以 0.031 之黑／白疊在底色上，隨明暗外觀換色）。
-/// 10.9 之 Aqua 樣式：淺灰面、半點寬之髮絲邊（上緣最深），四緣各有短內陰影；
-/// 視窗為 key 時上緣陰影加深（實測 193 → 170），非 key 時回淺。
+///
+/// 10.9 之 Aqua 樣式：`NSBox` 自己不畫框——`-[NSBox drawRect:]` 只把 `bounds` 轉給
+/// `_DrawThemeBox`，後者組 `kCUIWidgetKey = kCUIWidgetFrameGroupBox`（另有 `kCUIIsFlippedKey`）
+/// 再交 `-[NSAppearance _drawInRect:context:options:inView:]` 由 CoreUI 畫。
+/// 對應之美術為 `ArtFile.bin` 之 `groupbox.primary`（34×34、列切片 7/18/9、行切片 8/18/8）：
+/// 面為黑 9/255（3.5%）、四緣有約 2pt 之柔內陰影（邊緣 49/255 → 5 裝置像素後 10/255）。
+/// `groupbox.primary`、`groupbox.secondary`、`groupbox.inactive` 三者在 10.9 逐位元組相同，
+/// 故本類別不再區分視窗 key 狀態；`groupbox.opaque.*` 只差在面為透明（由 `NSBox` 自填底色），
+/// 本專案之區塊皆非不透明，故不處理。
 open class AKBox: NSView {
   // MARK: Open
 
@@ -23,9 +30,6 @@ open class AKBox: NSView {
       height: inner.height + contentViewMargins.height * 2 + titleRect.height
     )
   }
-
-  /// 測試與離屏預覽之覆寫；正式路徑不得設定。
-  open var keyStateOverride: Bool?
 
   open var title: String = "" {
     didSet { needsDisplay = true }
@@ -50,16 +54,6 @@ open class AKBox: NSView {
     return NSRect(x: 0, y: 0, width: bounds.width, height: 17)
   }
 
-  override open func viewDidMoveToWindow() {
-    super.viewDidMoveToWindow()
-    let center = NotificationCenter.default
-    center.removeObserver(self)
-    guard window != nil else { return }
-    for name in [NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification] {
-      center.addObserver(self, selector: #selector(keyStateChanged), name: name, object: window)
-    }
-  }
-
   override open func layout() {
     super.layout()
     guard let contentView else { return }
@@ -73,78 +67,28 @@ open class AKBox: NSView {
   }
 
   override open func draw(_ dirtyRect: NSRect) {
-    let style = AKButton.defaultStyle
-    let path = NSBezierPath(
-      roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5),
-      xRadius: style == .aqua ? 4 : 6,
-      yRadius: style == .aqua ? 4 : 6
-    )
-    switch style {
+    switch AKButton.defaultStyle {
     case .flat:
       flatFaceColor.setFill()
-      path.fill()
+      NSBezierPath(
+        roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5),
+        xRadius: 6,
+        yRadius: 6
+      ).fill()
     case .aqua:
-      // 10.9 之 Aqua 區塊：淺灰面（#E4E4E4）＋ 半點寬之髮絲邊（上緣最深 #C1C1C1、左右 #CA、下緣 #CF），
-      // 上緣再疊 2pt 之短內陰影。四緣不對稱是 Aqua 原樣，勿一體套用。
-      let face = NSBezierPath(roundedRect: bounds, xRadius: 4, yRadius: 4)
-      NSColor(deviceWhite: 228.0 / 255, alpha: 1).setFill()
-      face.fill()
-      NSGraphicsContext.saveGraphicsState()
-      // 髮絲邊：0.5pt（2x 下恰為 1 裝置像素），整圈 0.12，上緣再補 0.037。
-      let border = NSBezierPath(
-        roundedRect: bounds.insetBy(dx: 0.25, dy: 0.25),
-        xRadius: 4,
-        yRadius: 4
-      )
-      border.lineWidth = 0.5
-      NSColor.black.withAlphaComponent(0.105 * Self.aquaShadowScale).setStroke()
-      border.stroke()
-      // 視窗是否 key 會改變 Aqua 內陰影的深淺：非 key 時上緣約 193、key 時約 170（10.9 實測）。
-      let isKeyWindow = keyStateOverride ?? (window?.isKeyWindow ?? true)
-      let topLine = NSBezierPath()
-      topLine.move(to: NSPoint(x: 4, y: 0.25))
-      topLine.line(to: NSPoint(x: max(4, bounds.width - 4), y: 0.25))
-      topLine.lineWidth = 0.5
-      NSColor.black.withAlphaComponent((isKeyWindow ? 0.10 : 0.032) * Self.aquaShadowScale).setStroke()
-      topLine.stroke()
-      // 左右與下緣各補一道 1px 之淡內陰影（上緣另有較長之漸層，故排除之上段）。
-      NSGraphicsContext.saveGraphicsState()
-      NSBezierPath(rect: NSRect(x: 0, y: 3, width: bounds.width, height: max(0, bounds.height - 3))).addClip()
-      let sideBand = NSBezierPath(
-        roundedRect: bounds.insetBy(dx: 1.0, dy: 1.0),
-        xRadius: 3,
-        yRadius: 3
-      )
-      sideBand.lineWidth = 0.5
-      NSColor.black.withAlphaComponent(0.04 * Self.aquaShadowScale).setStroke()
-      sideBand.stroke()
-      NSGraphicsContext.restoreGraphicsState()
-      // 上緣短內陰影：自髮絲邊以下 2pt 內衰減至 0；只作用於上緣（左右下三緣僅留髮絲邊）。
-      let depth: CGFloat = 2.0
-      face.addClip()
-      NSBezierPath(rect: NSRect(x: 0, y: 0, width: bounds.width, height: depth + 1)).addClip()
-      let bands = 5
-      for index in 0 ..< bands {
-        let t = CGFloat(index) / CGFloat(bands - 1)
-        let inset = 0.5 + t * depth
-        let band = NSBezierPath(
-          roundedRect: bounds.insetBy(dx: inset, dy: inset),
-          xRadius: max(0, 4 - inset),
-          yRadius: max(0, 4 - inset)
-        )
-        band.lineWidth = 0.5
-        NSColor.black.withAlphaComponent((isKeyWindow ? 0.13 : 0.075) * Self.aquaShadowScale * pow(1 - t, 1.5))
-          .setStroke()
-        band.stroke()
-      }
-      NSGraphicsContext.restoreGraphicsState()
+      drawAquaBox()
     }
   }
 
   // MARK: Private
 
-  /// 10.9 Aqua 陰影之整體倍率（1.0＝依實機量測值；事主觀感偏淺，故加成）。
-  private static let aquaShadowScale: CGFloat = 2.0
+  /// 10.9 之 `groupbox` 於四緣之柔內陰影，以三圈 1pt 描邊疊出（不倚賴 `NSShadow`：
+  /// 內陰影法在 flipped 視圖內實測落不進裁切區）。三圈之累積 alpha 依次為
+  /// 0.17／0.087／0.049，對應美術邊緣 46–49/255 起、至第 3 圈回到面之 9/255。
+  private static let aquaRingAlphas: [CGFloat] = [0.14, 0.055, 0.016]
+  private static let aquaTopEdgeAlpha: CGFloat = 0.05
+  private static let aquaFaceAlpha: CGFloat = 9.0 / 255
+  private static let aquaCornerRadius: CGFloat = 4
 
   private var flatFaceColor: NSColor {
     var isDark = false
@@ -156,8 +100,34 @@ open class AKBox: NSView {
     return (isDark ? NSColor.white : NSColor.black).withAlphaComponent(0.031)
   }
 
-  @objc
-  private func keyStateChanged() {
-    needsDisplay = true
+  private func drawAquaBox() {
+    let radius = Self.aquaCornerRadius
+    let path = NSBezierPath(
+      roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5),
+      xRadius: radius,
+      yRadius: radius
+    )
+    // 面：黑 9/255。半透明是刻意的——CoreUI 之美術即為半透明疊層，會隨底色自動深淺。
+    NSColor.black.withAlphaComponent(Self.aquaFaceAlpha).setFill()
+    path.fill()
+    // 三圈內陰影。
+    for (index, alpha) in Self.aquaRingAlphas.enumerated() {
+      let inset = 0.5 + CGFloat(index)
+      let ring = NSBezierPath(
+        roundedRect: bounds.insetBy(dx: inset, dy: inset),
+        xRadius: max(0, radius - CGFloat(index + 1)),
+        yRadius: max(0, radius - CGFloat(index + 1))
+      )
+      ring.lineWidth = 1
+      NSColor.black.withAlphaComponent(alpha).setStroke()
+      ring.stroke()
+    }
+    // 上緣再補一道：美術之上緣較左右兩緣深約 0.04。
+    let topEdge = NSBezierPath()
+    topEdge.move(to: NSPoint(x: radius + 0.5, y: 0.5))
+    topEdge.line(to: NSPoint(x: max(radius + 0.5, bounds.width - radius - 0.5), y: 0.5))
+    topEdge.lineWidth = 1
+    NSColor.black.withAlphaComponent(Self.aquaTopEdgeAlpha).setStroke()
+    topEdge.stroke()
   }
 }

@@ -11,20 +11,25 @@ enum AKDrawingSupport {
   /// 測試與離屏預覽之覆寫；正式路徑不得設定。
   nonisolated(unsafe) static var shapeHintOverride: Bool?
 
+  /// 測試與離屏預覽之背板倍率覆寫；正式路徑不得設定。
+  ///
+  /// 離屏描繪（測試、探針）沒有視窗，`window?.backingScaleFactor` 取不到真實倍率；
+  /// 而若干邊框之粗細係以**裝置像素**計，故須由呼叫端聲明倍率。
+  nonisolated(unsafe) static var previewBackingScale: CGFloat?
+
+  /// 測試與離屏預覽之強調色覆寫；正式路徑不得設定。
+  ///
+  /// 用途：在現行系統上離屏預覽 10.9 之外觀時，得注入 10.9 之去飽和藍，
+  /// 免得預覽誤用現行系統之強調色。
+  nonisolated(unsafe) static var accentOverride: NSColor?
+
   static var accentColor: NSColor {
+    if let override = accentOverride { return override }
     if #unavailable(macOS 10.10) {
-      // 10.9 沒有強調色 API；`.blue` 在該系統上看起來過豔，故把飽和度減 0.25。
-      var hue: CGFloat = 0
-      var saturation: CGFloat = 0
-      var brightness: CGFloat = 0
-      var alpha: CGFloat = 0
-      NSColor.blue.getHue(&hue, saturation: &saturation, brightness: &brightness, alpha: &alpha)
-      return NSColor(
-        calibratedHue: hue,
-        saturation: saturation * 0.75,
-        brightness: brightness,
-        alpha: alpha
-      )
+      // 10.9 無強調色 API。取 Aqua 之選取藍為定值：美術 `menu.selection`（10.9）之內緣為
+      // `#3C75F3`（hue ≈ 221°）。**不可**改用 `NSColor.blue` 去飽和——其 hue 為 240°，
+      // 去飽和後偏紫（P388 實測）。
+      return NSColor(deviceRed: 0.24, green: 0.46, blue: 0.95, alpha: 1)
     } else if #unavailable(macOS 10.14) {
       return .systemBlue
     } else {
@@ -86,6 +91,12 @@ enum AKDrawingSupport {
     } else {
       return NSWorkspace.shared.accessibilityDisplayShouldDifferentiateWithoutColor
     }
+  }
+
+  /// 目前繪製之背板倍率：優先取預覽覆寫，其次視窗；無視窗時視為 1x。
+  static func backingScale(for view: NSView) -> CGFloat {
+    if let override = previewBackingScale { return max(1, override) }
+    return max(1, view.window?.backingScaleFactor ?? 1)
   }
 
   /// 以倍率調整顏色之飽和度（非 key 視窗之開啟態開關用）。
