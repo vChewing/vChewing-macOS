@@ -1008,8 +1008,17 @@ extension InputHandlerProtocol {
         tooltipMessage = "i18n:PhraseOperation.UnfilterPhraseSucceeded"
         tooltipColorState = .succeeded
       }
+      // 就地加詞／控頻成功時，附記本次寫入之記錄（詞與讀音分列兩行；只取當前繁簡模式那一列）。
+      // 移出濾除清單者並非添入或控頻，故不附記。
+      var tooltipText = tooltipMessage.i18n
+      if !areWeUnfiltering {
+        let recordLine = IMEStateParsed(state).userPhraseOperationRecordLine
+        if !recordLine.isEmpty {
+          tooltipText += "\n" + recordLine
+        }
+      }
       var newState = generateStateOfInputting()
-      newState.tooltip = tooltipMessage.i18n
+      newState.tooltip = tooltipText
       newState.data.tooltipColorState = tooltipColorState
       newState.tooltipDuration = 1.85
       session.switchState(newState)

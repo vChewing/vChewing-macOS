@@ -401,6 +401,30 @@ extension IMEStateParsed {
   }
 }
 
+// MARK: - userPhraseOperationRecordLine
+
+extension IMEStateParsed {
+  /// 標記態就地加詞／控頻成功後，附於成功訊息之後的記錄：詞一行、讀音一行。
+  ///
+  /// 就地加詞／控頻會同時寫入當前模式與跨簡繁之兩列；此處只示**當前輸入模式**那一列
+  /// （即方才實際添入／調整權重者）。
+  ///
+  /// 詞與讀音分居兩行（`◆` 與 `◇`）而非併成一行：詞可能甚長，併排會令提示橫向失控。
+  ///
+  /// 讀音之呈現一律走 ``readingThreadForDisplay``——與 marking 模式所示之讀音行同源：
+  /// 是否改以漢語拼音呈現、是否採教科書式，乃至直排輸入時之退回注音，皆與 marking
+  /// 模式一致。
+  ///
+  /// - Returns: 形如 `"◆  詞\n◇  讀音"` 之兩行；當前狀態無標記內容時為空字串。
+  public var userPhraseOperationRecordLine: String {
+    let pair = state.data.userPhraseKVPair
+    guard !pair.value.isEmpty else { return "" }
+    let reading = readingThreadForDisplay
+    guard !reading.isEmpty else { return "◆  \(pair.value)" }
+    return "◆  \(pair.value)\n◇  \(reading)"
+  }
+}
+
 // MARK: - hardenVerticalPunctuationsIfNeeded
 
 extension IMEStateParsed {
