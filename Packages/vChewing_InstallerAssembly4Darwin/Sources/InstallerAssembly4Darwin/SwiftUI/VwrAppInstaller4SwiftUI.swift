@@ -34,7 +34,7 @@
               VStack(alignment: .leading, spacing: 2) {
                 HStack {
                   Text("i18n:installer.APP_NAME").fontWeight(.heavy).lineLimit(1)
-                  Text("v\(versionString) Build \(installingVersion)").lineLimit(1)
+                  Text(displayedMainVersionLine).lineLimit(1)
                 }.fixedSize()
                 if let minimumOSSupportedDescriptionString {
                   Text(verbatim: minimumOSSupportedDescriptionString)
@@ -210,6 +210,14 @@
             .padding()
             .foregroundStyle(Color.white)
             .shadow(color: .black, radius: 0, x: 5, y: 5)
+        }
+        // 動態子版本號（簽署時戳）置於 color mesh 之左下角：字串較長，不與標題同列。
+        .overlay(alignment: .bottomLeading) {
+          Text(displayedSignedDateLine)
+            .font(.system(size: NSFont.systemFontSize))
+            .padding()
+            .foregroundStyle(Color.white)
+            .shadow(color: .black, radius: 3, x: 0, y: 3)
         }
         .overlay {
           content

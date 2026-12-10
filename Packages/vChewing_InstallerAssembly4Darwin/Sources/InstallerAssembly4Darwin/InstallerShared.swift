@@ -61,6 +61,67 @@ func makeStagingURL(
   return candidate
 }
 
+/// 安裝器內嵌之 IME bundle（`Contents/Resources/vChewing.app`）；AppBundle 形式之安裝器皆有。
+var embeddedIMEBundle: Bundle? {
+  Bundle.main.path(forResource: kTargetBin, ofType: kTargetType).flatMap { Bundle(path: $0) }
+}
+
+/// 把 `date` 排成 `yyyyMMdd.HHmm`（UTC+8），與 `Shared_DarwinImpl` 之 `Date.stringTag` 同制。
+/// 之所以不直接引用後者：安裝器之標的只鏈 `VanguardSwiftExtension`，不背整包 `Shared_DarwinImpl`。
+func installerDateTag(_ date: Date) -> String {
+  let formatter = DateFormatter()
+  formatter.dateFormat = "yyyyMMdd.HHmm"
+  formatter.timeZone = TimeZone(secondsFromGMT: 28_800) ?? .current
+  return formatter.string(from: date)
+}
+
+/// 依指定 bundle 之版本資訊與簽署／修改時間，拆成兩段：
+/// 主版本行 `v5.1.4 Build 5140`、動態子版本行 `20261211.0257 Unsigned`。
+///
+/// 簽署日期優先（`getCodeSignedDate()`），取不到才退回可執行檔之修改時間並標 `Unsigned`——
+/// 與 `Shared_DarwinImpl` 之 `IMEApp.appSignedDateLabel` 同一判準。
+func makeDynamicVersionComponents(
+  for bundle: Bundle,
+  fallbackShortVersion: String,
+  fallbackBuild: String
+)
+  -> (main: String, signed: String) {
+  let info = bundle.infoDictionary
+  let shortVersion = info?["CFBundleShortVersionString"] as? String ?? fallbackShortVersion
+  let build = info?[kCFBundleVersionKey as String] as? String ?? fallbackBuild
+  let signedTag: String = {
+    if let signed = bundle.getCodeSignedDate() {
+      return installerDateTag(signed)
+    }
+    if let executableURL = bundle.executableURL,
+       let modified = (try? executableURL.resourceValues(forKeys: [.contentModificationDateKey]))?
+       .contentModificationDate {
+      return installerDateTag(modified) + " Unsigned"
+    }
+    return "Unsigned"
+  }()
+  return ("v\(shortVersion) Build \(build)", signedTag)
+}
+
+/// 安裝器上所顯示之版本資訊來源：**內嵌 IME 優先**（安裝器本身與 IME 之版號可能不同步），
+/// 內嵌 bundle 缺席（例如測試宿主）時才退回安裝器自身。
+private var displayedVersionComponents: (main: String, signed: String) {
+  if let ime = embeddedIMEBundle {
+    return makeDynamicVersionComponents(
+      for: ime,
+      fallbackShortVersion: versionString,
+      fallbackBuild: installingVersion
+    )
+  }
+  return ("v\(versionString) Build \(installingVersion)", "Unsigned")
+}
+
+/// 標題旁之「主版本行」。
+var displayedMainVersionLine: String { displayedVersionComponents.main }
+
+/// 動態子版本行（簽署時戳）：顯示於視窗 color mesh 之左下角，不與標題擠在一起。
+var displayedSignedDateLine: String { displayedVersionComponents.signed }
+
 let installingVersion = Bundle.main
   .infoDictionary?[kCFBundleVersionKey as String] as? String ?? "BAD_INSTALLING_VER"
 let versionString = Bundle.main

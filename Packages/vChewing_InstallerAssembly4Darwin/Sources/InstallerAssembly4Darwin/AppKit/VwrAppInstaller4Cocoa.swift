@@ -57,6 +57,24 @@ public final class VwrAppInstaller4Cocoa: NSViewController, InstallerVMProtocol 
       )
     )
 
+    // 左下角：動態子版本號（簽署時戳）。字串較長，故不與標題同列。
+    let signedDateLabel = MeshSignedDateView()
+    signedDateLabel.text = displayedSignedDateLine
+    container.addSubview(signedDateLabel)
+    signedDateLabel.translatesAutoresizingMaskIntoConstraints = false
+    container.addConstraint(
+      NSLayoutConstraint(
+        item: signedDateLabel, attribute: .bottom, relatedBy: .equal,
+        toItem: container, attribute: .bottom, multiplier: 1, constant: -16
+      )
+    )
+    container.addConstraint(
+      NSLayoutConstraint(
+        item: signedDateLabel, attribute: .leading, relatedBy: .equal,
+        toItem: container, attribute: .leading, multiplier: 1, constant: 16
+      )
+    )
+
     // 置中的安裝程式內容（圓角卡片＋陰影，外觀對應 SwiftUI 版的 GroupBox）。
     let content = body ?? .init()
     (content as? NSStackView)?.alignment = .centerX
@@ -131,7 +149,7 @@ public final class VwrAppInstaller4Cocoa: NSViewController, InstallerVMProtocol 
       }(),
       range: .init(location: 0, length: strResult.length)
     )
-    let strVersion = NSMutableAttributedString(string: " v\(versionString) Build \(installingVersion)")
+    let strVersion = NSMutableAttributedString(string: " \(displayedMainVersionLine)")
     strVersion.addAttribute(
       .font,
       value: NSFont.systemFont(ofSize: 11),
@@ -584,6 +602,50 @@ final class InstallerCardView: NSView {
     rgb.getHue(&hue, saturation: &saturation, brightness: &brightness, alpha: &alpha)
     let adjustedBrightness = brightness > 0.5 ? 1.0 : 0.0
     return NSColor(hue: hue, saturation: saturation, brightness: adjustedBrightness, alpha: alpha)
+  }
+}
+
+// MARK: - MeshSignedDateView
+
+/// 左下角之動態子版本號（簽署時戳）：白字、預設字級、不斜體，黑影向下位移 2pt。
+///
+/// 之所以自行繪製、不用 `.shadow` 屬性：`NSTextField` 之 bounds 恰等於字身，向下之陰影會被
+/// 邊界裁掉（實機即見「看不到這個文字的陰影」），且 `NSShadow` 之位移方向隨視圖階層與系統而異。
+/// 本視圖 flipped，故 `+y` 即向下，與 SwiftUI 版之 `.shadow(y: 3)` 同向。
+final class MeshSignedDateView: NSView {
+  // MARK: Internal
+
+  override var isFlipped: Bool { true }
+
+  override var intrinsicContentSize: NSSize {
+    let size = (text as NSString).size(withAttributes: Self.textAttributes)
+    return NSSize(width: ceil(size.width) + 2, height: ceil(size.height) + 2)
+  }
+
+  var text: String = "" {
+    didSet {
+      invalidateIntrinsicContentSize()
+      needsDisplay = true
+    }
+  }
+
+  override func draw(_ dirtyRect: NSRect) {
+    guard !text.isEmpty else { return }
+    let string = text as NSString
+    var shadowAttributes = Self.textAttributes
+    shadowAttributes[.foregroundColor] = NSColor.black
+    // 先畫黑影（向下 2pt），再畫白字。
+    string.draw(at: NSPoint(x: 0, y: 2), withAttributes: shadowAttributes)
+    string.draw(at: .zero, withAttributes: Self.textAttributes)
+  }
+
+  // MARK: Private
+
+  private static var textAttributes: [NSAttributedString.Key: Any] {
+    [
+      .font: NSFont.systemFont(ofSize: NSFont.systemFontSize),
+      .foregroundColor: NSColor.white,
+    ]
   }
 }
 
