@@ -38,10 +38,35 @@ extension VanguardTrie {
       self.isTyping = header.isTyping
       self.defaultProbs = header.defaultProbs
 
-      let valuesLineOffsets = Self.scanValueLineOffsets(
+      // 索引一律住 `MappedArena`（檔案映射區域），不住匿名堆：映射頁是可回收的檔案頁，
+      // 不計入行程之 dirty footprint。容量於此一次算定：逐段取上界、配置只進不退。
+      let valueLineCapacity = Self.countValueLineOffsets(
         in: data,
         from: bounds.valuesContentStart,
         to: bounds.keyMapLineStart
+      )
+      let keyLineStats = Self.scanKeyLineStats(
+        in: data,
+        from: bounds.keyMapContentStart,
+        to: data.count,
+        separator: header.separator
+      )
+      let perKeyLineBytes = MemoryLayout<KeyEntry>.stride
+        + MemoryLayout<UInt32>.stride * 2
+        + MemoryLayout<UInt64>.stride
+        + MemoryLayout<InitialsBucket>.stride
+      let arena = VanguardTrie.MappedArena(
+        capacity: valueLineCapacity * MemoryLayout<UInt32>.stride
+          + keyLineStats.lineCapacity * perKeyLineBytes
+          + keyLineStats.initialsByteCapacity
+      )
+
+      let valuesLineOffsets = Self.fillValueLineOffsets(
+        in: data,
+        from: bounds.valuesContentStart,
+        to: bounds.keyMapLineStart,
+        capacity: valueLineCapacity,
+        arena: arena
       )
       if validateValues {
         self.presentEntryTypes = try Self.validateValueLines(
@@ -66,17 +91,14 @@ extension VanguardTrie {
         in: data,
         from: bounds.keyMapContentStart,
         to: data.count,
-        separator: header.separator
+        separator: header.separator,
+        stats: keyLineStats,
+        arena: arena
       )
       self.keyEntries = parsedEntries
       self.keyInitialsBuckets = initialsBuckets
-      var firstScalarIndex: [UInt32: [Int]] = [:]
-      for (index, bucket) in initialsBuckets.enumerated() {
-        if let scalarValue = Self.firstScalarValue(of: bucket.initialsUTF8) {
-          firstScalarIndex[scalarValue, default: []].append(index)
-        }
-      }
-      self.keyInitialsBucketsByFirstScalar = firstScalarIndex
+      self.keyInitialsBucketsByFirstScalar = Self.makeFirstScalarRanges(of: initialsBuckets)
+      self.arena = arena
       self.valueLineToKeyEntryIndex = []
       self.reverseLookupTable = .empty
       self.reverseLookupReady = false
@@ -124,6 +146,13 @@ extension VanguardTrie {
       reverseLookupTable = .empty
     }
 
+    // MARK: Internal
+
+    /// 索引是否真的住檔案映射區域（而非退回匿名記憶體）。
+    ///
+    /// 供量測與測試判別映射是否成立——退回匿名後備時行為不變、只是記憶體記在 dirty footprint 上。
+    var isIndexFileBacked: Bool { arena.isFileBacked }
+
     // MARK: Private
 
     private typealias Entry = VanguardTrie.Trie.Entry
@@ -151,9 +180,31 @@ extension VanguardTrie {
       let lineIndexValues: [UInt32]
     }
 
+    /// 初聲桶：本體住 `MappedArena`，故此處只存指向區域內之指標與長度。
     private struct InitialsBucket {
-      let initialsUTF8: ContiguousArray<UInt8>
-      let nodeIDs: [UInt32]
+      let initialsPointer: UnsafePointer<UInt8>
+      let initialsCount: Int
+      let nodeIDsPointer: UnsafePointer<UInt32>
+      let nodeIDsCount: Int
+
+      /// 各段首字元之位元組串（排序鍵）。
+      var initialsUTF8: UnsafeBufferPointer<UInt8> {
+        UnsafeBufferPointer(start: initialsPointer, count: initialsCount)
+      }
+
+      /// 本桶之節點 ID（＝排序後之 `keyEntries` 下標），恆遞增。
+      var nodeIDs: UnsafeBufferPointer<UInt32> {
+        UnsafeBufferPointer(start: nodeIDsPointer, count: nodeIDsCount)
+      }
+    }
+
+    /// KEY_LINE_MAP 區段之容量上界：行數與初聲位元組總量。
+    ///
+    /// 上界以「假設該行都會被接受」計，故必然不小於 `parseKeyLineMapContent` 實際寫入之量；
+    /// 差額只是映射區域內未被觸及之尾端（檔案孔洞，不佔實體頁）。
+    private struct KeyLineStats {
+      let lineCapacity: Int
+      let initialsByteCapacity: Int
     }
 
     private struct PragmaBounds {
@@ -188,13 +239,17 @@ extension VanguardTrie {
     private let rawData: Data
     private let isTyping: Bool
     private let defaultProbs: [Int32: Double]
-    private let valuesLineOffsets: [UInt32]
+    /// 承載 `valuesLineOffsets`、`keyEntries`、`keyInitialsBuckets` 與其載荷之映射區域。
+    /// 各視圖只存指向區域內之指標、不擁有其記憶體，故區域之壽命由本屬性獨佔。
+    private let arena: VanguardTrie.MappedArena
+    private let valuesLineOffsets: VanguardTrie.ArenaArray<UInt32>
     private let valuesEndOffset: Int
-    private let keyEntries: [KeyEntry]
-    private let keyInitialsBuckets: [InitialsBucket]
-    /// 首 scalar → 桶索引（`candidateNodeIDsForChoppedColumns` 只查首 scalar 命中的桶、
-    /// 取代全量掃描——狂拼大讀音桶查詢的主要開銷）。
-    private let keyInitialsBucketsByFirstScalar: [UInt32: [Int]]
+    private let keyEntries: VanguardTrie.ArenaArray<KeyEntry>
+    private let keyInitialsBuckets: VanguardTrie.ArenaArray<InitialsBucket>
+    /// 首 scalar → 桶索引之區間（`candidateNodeIDsForChoppedColumns` 只查首 scalar 命中的桶、
+    /// 取代全量掃描——狂拼大讀音桶查詢的主要開銷）。桶按初聲位元組排序，
+    /// 首 scalar 相同者恆連續，故區間足以表達整份索引。
+    private let keyInitialsBucketsByFirstScalar: [UInt32: Range<Int>]
     private var valueLineToKeyEntryIndex: [Int32] = []
     private var reverseLookupTable: ReverseLookupIndex = .empty
     private var reverseLookupReady: Bool = false
@@ -322,7 +377,7 @@ extension VanguardTrie.TextMapTrie {
   /// 嚴格格式之子集，故語義與嚴格解析相同——驗不過者一律回退，不會放行。
   private static func validateValueLines(
     in data: Data,
-    offsets: [UInt32],
+    offsets: VanguardTrie.ArenaArray<UInt32>,
     valuesEndOffset: Int,
     isTyping: Bool,
     defaultProbs: [Int32: Double]
@@ -628,7 +683,7 @@ extension VanguardTrie.TextMapTrie {
   /// 舊式 bare grouped line（`機率\tchs\tcht`）視同型別 B。
   private static func scanPresentEntryTypes(
     in data: Data,
-    offsets: [UInt32],
+    offsets: VanguardTrie.ArenaArray<UInt32>,
     valuesEndOffset: Int,
     isTyping: Bool
   )
@@ -768,14 +823,40 @@ extension VanguardTrie.TextMapTrie {
     return .init(separator: separator, isTyping: isTyping, defaultProbs: defaultProbs)
   }
 
-  private static func scanValueLineOffsets(
+  /// 計算 VALUES 區段之行數上界（行首數）：供 `MappedArena` 一次算定容量。
+  private static func countValueLineOffsets(
     in data: Data,
     from start: Int,
     to end: Int
   )
-    -> [UInt32] {
-    guard end > start else { return [] }
-    var offsets: [UInt32] = [UInt32(start)]
+    -> Int {
+    guard end > start else { return 0 }
+    var count = 0
+    data.withUnsafeBytes { rawBuffer in
+      let buffer = rawBuffer.bindMemory(to: UInt8.self)
+      for index in start ..< end where buffer[index] == 0x0A {
+        if index + 1 < end { count += 1 }
+      }
+    }
+    return count + 1
+  }
+
+  /// 把 VALUES 區段之行首位移寫進映射區域。
+  private static func fillValueLineOffsets(
+    in data: Data,
+    from start: Int,
+    to end: Int,
+    capacity: Int,
+    arena: VanguardTrie.MappedArena
+  )
+    -> VanguardTrie.ArenaArray<UInt32> {
+    let reserved = Swift.max(capacity, 1)
+    var offsets = VanguardTrie.ArenaArray<UInt32>(
+      base: arena.allocate(UInt32.self, count: reserved),
+      capacity: reserved
+    )
+    guard end > start else { return offsets }
+    offsets.append(UInt32(start))
     data.withUnsafeBytes { rawBuffer in
       let buffer = rawBuffer.bindMemory(to: UInt8.self)
       for index in start ..< end where buffer[index] == 0x0A {
@@ -786,6 +867,183 @@ extension VanguardTrie.TextMapTrie {
       }
     }
     return offsets
+  }
+
+  /// 掃出 KEY_LINE_MAP 之容量上界：行數與「各段首字元」位元組總量。
+  private static func scanKeyLineStats(
+    in data: Data,
+    from start: Int,
+    to end: Int,
+    separator: Character
+  )
+    -> KeyLineStats {
+    guard end > start else { return KeyLineStats(lineCapacity: 0, initialsByteCapacity: 0) }
+    let separatorByte = separator.asciiValue ?? UInt8(ascii: "-")
+    var lineCapacity = 0
+    var initialsByteCapacity = 0
+    data.withUnsafeBytes { rawBuffer in
+      let buffer = rawBuffer.bindMemory(to: UInt8.self)
+      var lineStart = start
+      var cursor = start
+
+      func processLine(_ lowerBound: Int, _ rawUpperBound: Int) {
+        lineCapacity += 1
+        var upperBound = rawUpperBound
+        while upperBound > lowerBound, buffer[upperBound - 1] == 0x0D {
+          upperBound -= 1
+        }
+        guard upperBound > lowerBound else { return }
+        let keyEnd = firstTabPosition(in: buffer, from: lowerBound, to: upperBound) ?? upperBound
+        guard keyEnd > lowerBound else { return }
+        var segmentStart = lowerBound
+        while true {
+          let length = Swift.min(utf8SequenceLength(buffer[segmentStart]), keyEnd - segmentStart)
+          if length > 0 { initialsByteCapacity += length }
+          guard let next = nextSegmentStart(
+            in: buffer,
+            from: segmentStart,
+            to: keyEnd,
+            separator: separatorByte
+          )
+          else { break }
+          segmentStart = next
+        }
+      }
+
+      while cursor <= end {
+        if cursor == end || buffer[cursor] == 0x0A {
+          processLine(lineStart, cursor)
+          lineStart = cursor + 1
+        }
+        cursor += 1
+      }
+    }
+    return KeyLineStats(lineCapacity: lineCapacity, initialsByteCapacity: initialsByteCapacity)
+  }
+
+  /// 該行載荷區（至第一個 tab 為止）之中止位置。
+  private static func firstTabPosition(
+    in buffer: UnsafeBufferPointer<UInt8>,
+    from lowerBound: Int,
+    to upperBound: Int
+  )
+    -> Int? {
+    var index = lowerBound
+    while index < upperBound {
+      if buffer[index] == 0x09 { return index }
+      index += 1
+    }
+    return nil
+  }
+
+  /// 下一個「非空」段之首位置；已無者回 `nil`。
+  ///
+  /// 尾隨分隔符（`ㄅ-`）之後沒有段，故與 `parseKeyLineMapContent` 之取逕一致。
+  private static func nextSegmentStart(
+    in buffer: UnsafeBufferPointer<UInt8>,
+    from segmentStart: Int,
+    to keyEnd: Int,
+    separator: UInt8
+  )
+    -> Int? {
+    guard segmentStart < keyEnd else { return nil }
+    var index = segmentStart
+    while index < keyEnd {
+      if buffer[index] == separator {
+        let next = index + 1
+        return next < keyEnd ? next : nil
+      }
+      index += 1
+    }
+    return nil
+  }
+
+  /// 比較兩把讀音鍵之初聲序列（各段首字元、逐位元組）。
+  ///
+  /// 與 `appendInitialsBytes` 取同一批位元組，故「以本函式排序」與
+  /// 「以串接後之位元組排序」等價。
+  private static func compareInitials(
+    _ lhs: KeyEntry,
+    _ rhs: KeyEntry,
+    in buffer: UnsafeBufferPointer<UInt8>,
+    separator: UInt8
+  )
+    -> Int {
+    let lhsEnd = Int(lhs.keyEnd)
+    let rhsEnd = Int(rhs.keyEnd)
+    var lhsSegment: Int? = Int(lhs.keyStart) < lhsEnd ? Int(lhs.keyStart) : nil
+    var rhsSegment: Int? = Int(rhs.keyStart) < rhsEnd ? Int(rhs.keyStart) : nil
+    while let lhsPosition = lhsSegment, let rhsPosition = rhsSegment {
+      let lhsLength = Swift.min(utf8SequenceLength(buffer[lhsPosition]), lhsEnd - lhsPosition)
+      let rhsLength = Swift.min(utf8SequenceLength(buffer[rhsPosition]), rhsEnd - rhsPosition)
+      let common = Swift.min(lhsLength, rhsLength)
+      var index = 0
+      while index < common {
+        let lhsByte = buffer[lhsPosition + index]
+        let rhsByte = buffer[rhsPosition + index]
+        if lhsByte != rhsByte { return lhsByte < rhsByte ? -1 : 1 }
+        index += 1
+      }
+      if lhsLength != rhsLength { return lhsLength < rhsLength ? -1 : 1 }
+      lhsSegment = nextSegmentStart(in: buffer, from: lhsPosition, to: lhsEnd, separator: separator)
+      rhsSegment = nextSegmentStart(in: buffer, from: rhsPosition, to: rhsEnd, separator: separator)
+    }
+    if lhsSegment == nil, rhsSegment == nil { return 0 }
+    return lhsSegment == nil ? -1 : 1
+  }
+
+  /// 把某讀音鍵之「各段首字元」位元組串寫到目的地，回傳寫入長度。
+  private static func appendInitialsBytes(
+    of entry: KeyEntry,
+    in buffer: UnsafeBufferPointer<UInt8>,
+    separator: UInt8,
+    to destination: UnsafeMutablePointer<UInt8>
+  )
+    -> Int {
+    let keyEnd = Int(entry.keyEnd)
+    guard Int(entry.keyStart) < keyEnd else { return 0 }
+    var segmentStart = Int(entry.keyStart)
+    var written = 0
+    while true {
+      let length = Swift.min(utf8SequenceLength(buffer[segmentStart]), keyEnd - segmentStart)
+      for offset in 0 ..< length {
+        destination[written] = buffer[segmentStart + offset]
+        written += 1
+      }
+      guard let next = nextSegmentStart(
+        in: buffer,
+        from: segmentStart,
+        to: keyEnd,
+        separator: separator
+      )
+      else { return written }
+      segmentStart = next
+    }
+  }
+
+  /// 由（已按初聲位元組排序之）桶表建出「首 scalar → 桶索引區間」。
+  private static func makeFirstScalarRanges(
+    of buckets: VanguardTrie.ArenaArray<InitialsBucket>
+  )
+    -> [UInt32: Range<Int>] {
+    var result: [UInt32: Range<Int>] = [:]
+    var runStart = 0
+    var runScalar: UInt32?
+    for index in 0 ..< buckets.count {
+      let scalar = firstScalarValue(of: buckets[index].initialsUTF8)
+      guard index > 0 else {
+        runScalar = scalar
+        continue
+      }
+      guard scalar != runScalar else { continue }
+      if let runScalar { result[runScalar] = runStart ..< index }
+      runStart = index
+      runScalar = scalar
+    }
+    if let runScalar, buckets.count > runStart {
+      result[runScalar] = runStart ..< buckets.count
+    }
+    return result
   }
 
   /// 解析非負十進位 `UInt32`；不接受正負號、空白或非 ASCII 數字。
@@ -813,13 +1071,25 @@ extension VanguardTrie.TextMapTrie {
     in data: Data,
     from start: Int,
     to end: Int,
-    separator: Character
+    separator: Character,
+    stats: KeyLineStats,
+    arena: VanguardTrie.MappedArena
   )
-    -> ([KeyEntry], [InitialsBucket]) {
-    guard end >= start else { return ([], []) }
+    -> (VanguardTrie.ArenaArray<KeyEntry>, VanguardTrie.ArenaArray<InitialsBucket>) {
+    let entryCapacity = Swift.max(stats.lineCapacity, 1)
+    var entries = VanguardTrie.ArenaArray<KeyEntry>(
+      base: arena.allocate(KeyEntry.self, count: entryCapacity),
+      capacity: entryCapacity
+    )
+    guard end >= start, stats.lineCapacity > 0 else {
+      let emptyBuckets = VanguardTrie.ArenaArray<InitialsBucket>(
+        base: arena.allocate(InitialsBucket.self, count: 1),
+        capacity: 0
+      )
+      return (entries, emptyBuckets)
+    }
 
-    var entries: [KeyEntry] = []
-    let tab: UInt8 = 0x09
+    let separatorByte = separator.asciiValue ?? UInt8(ascii: "-")
     let newline: UInt8 = 0x0A
 
     data.withUnsafeBytes { rawBuffer in
@@ -833,37 +1103,25 @@ extension VanguardTrie.TextMapTrie {
           upperBound -= 1
         }
         guard upperBound > lowerBound else { return }
-
-        var firstTab: Int?
-        var secondTab: Int?
-        var current = lowerBound
-        while current < upperBound {
-          if buffer[current] == tab {
-            if firstTab == nil {
-              firstTab = current
-            } else {
-              secondTab = current
-              break
-            }
-          }
-          current += 1
-        }
-
-        guard let firstTab, let secondTab, firstTab > lowerBound else { return }
-        // 以 byte 直接解析行號與筆數，免去每行兩次 `String` 配置。
+        guard let firstTab = firstTabPosition(in: buffer, from: lowerBound, to: upperBound),
+              let secondTab = firstTabPosition(in: buffer, from: firstTab + 1, to: upperBound)
+        else { return }
+        guard firstTab > lowerBound else { return }
         guard let startLine = parseDecimalUInt32(buffer, from: firstTab + 1, to: secondTab),
               let count = parseDecimalUInt32(buffer, from: secondTab + 1, to: upperBound)
         else { return }
 
-        entries.append(
-          .init(
-            keyStart: UInt32(lowerBound),
-            keyEnd: UInt32(firstTab),
-            startLine: startLine,
-            count: count,
-            segmentCount: 0 // filled below
-          )
-        )
+        var segmentCount: UInt8 = 1
+        for position in lowerBound ..< firstTab where buffer[position] == separatorByte {
+          if segmentCount < UInt8.max { segmentCount += 1 }
+        }
+        entries.append(KeyEntry(
+          keyStart: UInt32(lowerBound),
+          keyEnd: UInt32(firstTab),
+          startLine: startLine,
+          count: count,
+          segmentCount: segmentCount
+        ))
       }
 
       while cursor <= end {
@@ -875,72 +1133,146 @@ extension VanguardTrie.TextMapTrie {
       }
     }
 
-    // Pointer-based comparisons via direct buffer access instead of Data subscript.
+    // 排序鍵為完整讀音鍵之位元組（與 `binarySearchIndex` 之比較同法）。
     data.withUnsafeBytes { rawBuffer in
-      let sortBuf = rawBuffer.bindMemory(to: UInt8.self)
+      let sortBuffer = rawBuffer.bindMemory(to: UInt8.self)
       entries.sort { lhs, rhs in
         let lhsStart = Int(lhs.keyStart)
         let rhsStart = Int(rhs.keyStart)
-        let lhsLen = Int(lhs.keyEnd - lhs.keyStart)
-        let rhsLen = Int(rhs.keyEnd - rhs.keyStart)
-        let minLen = lhsLen < rhsLen ? lhsLen : rhsLen
-        for i in 0 ..< minLen {
-          let lb = sortBuf[lhsStart + i]
-          let rb = sortBuf[rhsStart + i]
-          if lb < rb { return true }
-          if lb > rb { return false }
+        let lhsLength = Int(lhs.keyEnd - lhs.keyStart)
+        let rhsLength = Int(rhs.keyEnd - rhs.keyStart)
+        let minLength = Swift.min(lhsLength, rhsLength)
+        var index = 0
+        while index < minLength {
+          let lhsByte = sortBuffer[lhsStart + index]
+          let rhsByte = sortBuffer[rhsStart + index]
+          if lhsByte < rhsByte { return true }
+          if lhsByte > rhsByte { return false }
+          index += 1
         }
-        return lhsLen < rhsLen
+        return lhsLength < rhsLength
       }
     }
 
-    // Byte-level key initials extraction avoids String/split allocations.
-    // 以 `[UInt8]` 直接作鍵：免去 `String(decoding:)` 的 UTF-8 驗證與物件配置。
-    var tempGroups: [[UInt8]: [UInt32]] = [:]
-    let sepByte = separator.asciiValue!
+    // 分桶：以「按初聲序列排序之下標置換」取代逐桶的 `[UInt8]: [UInt32]` 字典。
+    // 排序後初聲相同者恆連續，故一趟掃描即可切出各桶，且桶之次序即初聲之位元組序。
+    let entryCount = entries.count
+    var initialsSortKeys = VanguardTrie.ArenaArray<UInt64>(
+      base: arena.allocate(UInt64.self, count: entryCapacity),
+      capacity: entryCapacity
+    )
+    let permutationCapacity = Swift.max(entryCount, 1)
+    var permutation = VanguardTrie.ArenaArray<UInt32>(
+      base: arena.allocate(UInt32.self, count: permutationCapacity),
+      capacity: permutationCapacity
+    )
+    // 初聲序列之前 8 bytes（右對齊大端、零填充）：供分桶排序先行比較。
+    // 前 N bytes 相同者恆得相同之值，且「較短之初聲」其值亦較小——與逐位元組之字典序一致。
+    // 此趟必須在 `entries` 排序之後：排序鍵隨下標而異。
     data.withUnsafeBytes { rawBuffer in
-      let initBuf = rawBuffer.bindMemory(to: UInt8.self)
-      for (nodeID, idx) in entries.indices.enumerated() {
-        let ks = Int(entries[idx].keyStart)
-        let ke = Int(entries[idx].keyEnd)
-        var segCount: UInt8 = 1
-        var initialsBytes = [UInt8]()
-        // Collect full first character (not first byte) of the initial segment.
-        if ks < ke {
-          let firstLen = utf8SequenceLength(initBuf[ks])
-          let copyLen = Swift.min(firstLen, ke - ks)
-          if copyLen > 0 { initialsBytes.append(contentsOf: initBuf[ks ..< ks + copyLen]) }
-        }
-        for pos in ks ..< ke {
-          if initBuf[pos] == sepByte {
-            segCount += 1
-            let nextPos = pos + 1
-            if nextPos < ke {
-              let firstLen = utf8SequenceLength(initBuf[nextPos])
-              let copyLen = Swift.min(firstLen, ke - nextPos)
-              if copyLen >
-                0 { initialsBytes.append(contentsOf: initBuf[nextPos ..< nextPos + copyLen]) }
-            }
+      let keyBuffer = rawBuffer.bindMemory(to: UInt8.self)
+      for entry in entries {
+        var sortKey: UInt64 = 0
+        var keyByteCount = 0
+        let keyEnd = Int(entry.keyEnd)
+        var segmentStart = Int(entry.keyStart)
+        while segmentStart < keyEnd {
+          let length = Swift.min(utf8SequenceLength(keyBuffer[segmentStart]), keyEnd - segmentStart)
+          var offset = 0
+          while offset < length, keyByteCount < 8 {
+            sortKey = (sortKey << 8) | UInt64(keyBuffer[segmentStart + offset])
+            keyByteCount += 1
+            offset += 1
           }
+          guard let next = nextSegmentStart(
+            in: keyBuffer,
+            from: segmentStart,
+            to: keyEnd,
+            separator: separatorByte
+          )
+          else { break }
+          segmentStart = next
         }
-        tempGroups[initialsBytes, default: []].append(UInt32(nodeID))
-        entries[idx] = .init(
-          keyStart: UInt32(ks),
-          keyEnd: UInt32(ke),
-          startLine: entries[idx].startLine,
-          count: entries[idx].count,
-          segmentCount: segCount
+        // 左對齊：首 byte 恆落於最高位，故「較短之初聲」其值亦較小，
+        // 與逐位元組之字典序一致（右對齊之大端數則會令長度凌駕於內容之上）。
+        sortKey <<= 8 * (8 - keyByteCount)
+        initialsSortKeys.append(sortKey)
+      }
+    }
+    for index in 0 ..< entryCount {
+      permutation.append(UInt32(index))
+    }
+    data.withUnsafeBytes { rawBuffer in
+      let sortBuffer = rawBuffer.bindMemory(to: UInt8.self)
+      permutation.sort { lhs, rhs in
+        let lhsKey = initialsSortKeys[Int(lhs)]
+        let rhsKey = initialsSortKeys[Int(rhs)]
+        if lhsKey != rhsKey { return lhsKey < rhsKey }
+        let comparison = compareInitials(
+          entries[Int(lhs)],
+          entries[Int(rhs)],
+          in: sortBuffer,
+          separator: separatorByte
         )
+        if comparison != 0 { return comparison < 0 }
+        return lhs < rhs
       }
     }
 
-    let buckets = tempGroups.map { initialsBytes, nodeIDs in
-      InitialsBucket(initialsUTF8: ContiguousArray(initialsBytes), nodeIDs: nodeIDs)
-    }.sorted { lhs, rhs in
-      lhs.initialsUTF8.withUnsafeBufferPointer { lhsBuffer in
-        rhs.initialsUTF8.withUnsafeBufferPointer { rhsBuffer in
-          compareUTF8Buffers(lhsBuffer, rhsBuffer) < 0
+    let bucketCapacity = Swift.max(entryCount, 1)
+    var buckets = VanguardTrie.ArenaArray<InitialsBucket>(
+      base: arena.allocate(InitialsBucket.self, count: bucketCapacity),
+      capacity: bucketCapacity
+    )
+    let initialsCapacity = Swift.max(stats.initialsByteCapacity, 1)
+    let initialsBase = arena.allocate(UInt8.self, count: initialsCapacity)
+    let nodeIDCapacity = Swift.max(entryCount, 1)
+    let nodeIDBase = arena.allocate(UInt32.self, count: nodeIDCapacity)
+    var initialsUsed = 0
+    var nodeIDsUsed = 0
+
+    data.withUnsafeBytes { rawBuffer in
+      let scanBuffer = rawBuffer.bindMemory(to: UInt8.self)
+      var runStart = 0
+      while runStart < entryCount {
+        let headIndex = Int(permutation[runStart])
+        var runEnd = runStart + 1
+        while runEnd < entryCount {
+          let candidateIndex = Int(permutation[runEnd])
+          let comparison = compareInitials(
+            entries[headIndex],
+            entries[candidateIndex],
+            in: scanBuffer,
+            separator: separatorByte
+          )
+          if comparison != 0 { break }
+          runEnd += 1
         }
+
+        let initialsPointer = initialsBase + initialsUsed
+        let initialsLength = appendInitialsBytes(
+          of: entries[headIndex],
+          in: scanBuffer,
+          separator: separatorByte,
+          to: initialsPointer
+        )
+        initialsUsed += initialsLength
+
+        let nodeIDsPointer = nodeIDBase + nodeIDsUsed
+        var writeIndex = 0
+        for offset in runStart ..< runEnd {
+          nodeIDsPointer[writeIndex] = permutation[offset]
+          writeIndex += 1
+        }
+        nodeIDsUsed += writeIndex
+
+        buckets.append(InitialsBucket(
+          initialsPointer: UnsafePointer(initialsPointer),
+          initialsCount: initialsLength,
+          nodeIDsPointer: UnsafePointer(nodeIDsPointer),
+          nodeIDsCount: writeIndex
+        ))
+        runStart = runEnd
       }
     }
 
@@ -948,7 +1280,7 @@ extension VanguardTrie.TextMapTrie {
   }
 
   private static func buildLineOwnerIndex(
-    keyEntries: [KeyEntry],
+    keyEntries: VanguardTrie.ArenaArray<KeyEntry>,
     valueLineCount: Int
   )
     -> [Int32] {
@@ -973,8 +1305,8 @@ extension VanguardTrie.TextMapTrie {
   /// `parseValueLine` or per-line `String` allocation for the line body).
   private static func buildReverseLookupTable(
     in data: Data,
-    keyEntries: [KeyEntry],
-    valueLineOffsets: [UInt32],
+    keyEntries: VanguardTrie.ArenaArray<KeyEntry>,
+    valueLineOffsets: VanguardTrie.ArenaArray<UInt32>,
     valuesEndOffset: Int,
     valueLineToKeyEntryIndex: [Int32],
     isTyping: Bool,
@@ -1764,33 +2096,27 @@ extension VanguardTrie.TextMapTrie {
   }
 
   private static func compareInitialsUTF8(
-    _ lhs: ContiguousArray<UInt8>,
+    _ lhs: UnsafeBufferPointer<UInt8>,
     _ rhs: [UInt8]
   )
     -> Int {
-    lhs.withUnsafeBufferPointer { lhsBuffer in
-      compareUTF8(lhsBuffer, rhs)
-    }
+    compareUTF8(lhs, rhs)
   }
 
-  private func hasBucketUTF8Prefix(_ source: ContiguousArray<UInt8>, _ prefix: [UInt8]) -> Bool {
-    source.withUnsafeBufferPointer { buffer in
-      guard buffer.count >= prefix.count else { return false }
-      for index in 0 ..< prefix.count where buffer[index] != prefix[index] {
-        return false
-      }
-      return true
+  private func hasBucketUTF8Prefix(_ source: UnsafeBufferPointer<UInt8>, _ prefix: [UInt8]) -> Bool {
+    guard source.count >= prefix.count else { return false }
+    for index in 0 ..< prefix.count where source[index] != prefix[index] {
+      return false
     }
+    return true
   }
 
   /// 取出 `initialsUTF8` 的第一個 Unicode Scalar 值（供首 scalar 索引使用）。
-  private static func firstScalarValue(of initialsUTF8: ContiguousArray<UInt8>) -> UInt32? {
-    initialsUTF8.withUnsafeBufferPointer { buffer in
-      guard let firstByte = buffer.first else { return nil }
-      let len = Self.utf8SequenceLength(firstByte)
-      guard len > 0, len <= buffer.count else { return nil }
-      return Self.decodeUTF8ScalarValue(from: buffer, at: 0, length: len)
-    }
+  private static func firstScalarValue(of initialsUTF8: UnsafeBufferPointer<UInt8>) -> UInt32? {
+    guard let firstByte = initialsUTF8.first else { return nil }
+    let len = Self.utf8SequenceLength(firstByte)
+    guard len > 0, len <= initialsUTF8.count else { return nil }
+    return Self.decodeUTF8ScalarValue(from: initialsUTF8, at: 0, length: len)
   }
 
   /// 排序陣列二元搜尋——取代 `Set<Unicode.Scalar>` 的 SipHash 成員測試
@@ -1817,24 +2143,23 @@ extension VanguardTrie.TextMapTrie {
     scalarArrays: [[Unicode.Scalar]]
   )
     -> Bool {
-    bucket.initialsUTF8.withUnsafeBufferPointer { buffer in
-      var byteIndex = 0
-      var setIndex = 0
-      while byteIndex < buffer.count {
-        guard setIndex < scalarArrays.count else { return false }
-        let len = Self.utf8SequenceLength(buffer[byteIndex])
-        guard len > 0, byteIndex + len <= buffer.count else { return false }
-        let scalarValue = Self.decodeUTF8ScalarValue(from: buffer, at: byteIndex, length: len)
-        guard let scalar = Unicode.Scalar(scalarValue),
-              Self.sortedScalarArrayContains(scalarArrays[setIndex], scalar)
-        else {
-          return false
-        }
-        byteIndex += len
-        setIndex += 1
+    let buffer = bucket.initialsUTF8
+    var byteIndex = 0
+    var setIndex = 0
+    while byteIndex < buffer.count {
+      guard setIndex < scalarArrays.count else { return false }
+      let len = Self.utf8SequenceLength(buffer[byteIndex])
+      guard len > 0, byteIndex + len <= buffer.count else { return false }
+      let scalarValue = Self.decodeUTF8ScalarValue(from: buffer, at: byteIndex, length: len)
+      guard let scalar = Unicode.Scalar(scalarValue),
+            Self.sortedScalarArrayContains(scalarArrays[setIndex], scalar)
+      else {
+        return false
       }
-      return setIndex == scalarArrays.count
+      byteIndex += len
+      setIndex += 1
     }
+    return setIndex == scalarArrays.count
   }
 }
 
