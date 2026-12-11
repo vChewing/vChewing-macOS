@@ -576,13 +576,17 @@ extension BundleAppsPlugin {
 // MARK: - Helper Methods
 
 extension BundleAppsPlugin {
-  /// Reads marketing version and build version from `Update-Info.plist`.
+  /// Reads marketing version and build version from `Release-Version.plist`, the single source
+  /// of truth for a release's identity. `Update-Info.plist` is deliberately not consulted: it is
+  /// the update-checker feed served from `main`, and `[SUPPRESSOR]` reverts it to the shipped
+  /// version right after `[VersionUp]` — so reading it here once stamped main-branch builds with
+  /// the previous release's number.
   private func readVersionInfo(from url: URL) throws -> (marketing: String, build: String) {
     let data = try Data(contentsOf: url)
     guard let plist = try PropertyListSerialization.propertyList(
       from: data, format: nil
     ) as? [String: Any] else {
-      throw PluginError("Cannot parse Update-Info.plist.")
+      throw PluginError("Cannot parse Release-Version.plist.")
     }
     let marketing = plist["CFBundleShortVersionString"] as? String ?? "0.0.0"
     let build = plist["CFBundleVersion"] as? String ?? "0"
