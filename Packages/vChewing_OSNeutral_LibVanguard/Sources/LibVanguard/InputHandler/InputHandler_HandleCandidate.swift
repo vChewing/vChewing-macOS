@@ -28,7 +28,7 @@ extension InputHandlerProtocol {
     // MARK: 選字窗服務選單（Shift+?）。
 
     var candidateTextServiceMenuRunning: Bool {
-      state.node.containsCandidateServices && state.type == .ofSymbolTable
+      session.isServiceMenuState
     }
 
     serviceMenu: if prefs.useShiftQuestionToCallServiceMenu, input.commonKeyModifierFlags == .shift,

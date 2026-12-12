@@ -100,10 +100,8 @@ public final class MockSession: @MainActor SessionCoreProtocol {
   /// 預設為 nil（候選窗不存在）；測試需要模擬候選窗已顯示時才指派。
   public var mockCandidateController: MockCandidateController?
   public var isVerticalTyping: Bool = false
-  public var showCodePointForCurrentCandidate: Bool = false
   public var shouldAutoExpandCandidates: Bool = false
   public var isCandidateContextMenuEnabled: Bool = false
-  public var showReverseLookupResult: Bool = false
   public var ui: SessionUIProtocol?
   public var selectionKeys: String = "123456789"
   public var recentCommissions = [String]()
@@ -117,8 +115,6 @@ public final class MockSession: @MainActor SessionCoreProtocol {
       mockCandidateController?.syncCandidateList(state.candidates)
     }
   }
-
-  public var isCandidateState: Bool { state.type == .ofCandidates }
 
   public var isCandidateWindowSingleLine: Bool { true }
 

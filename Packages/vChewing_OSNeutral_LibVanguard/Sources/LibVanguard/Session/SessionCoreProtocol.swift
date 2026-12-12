@@ -30,6 +30,12 @@ public protocol SessionCoreProtocol: AnyObject & CtlCandidateDelegate {
   var state: IMEState { get set }
   /// 當前簡繁輸入模式：由會話自持（P316），不再經 `IMEApp.currentInputMode` 之行程級查詢。
   var inputMode: Shared.InputMode { get }
+  /// 當前輸入環境是否為縱排。
+  ///
+  /// 住本基底協議而非 `SessionProtocol`：`InputHandlerProtocol.Session` 之約束只到本協議，
+  /// 而打字機與調度層皆需讀它（如碼位輸入之方向）。`SessionProtocol` 於其上收窄為
+  /// `{ get set }`（與 `inputMode` 同制）；窗體所見之 `CtlCandidateDelegate` 則不再有此成員。
+  var isVerticalTyping: Bool { get }
   var isASCIIMode: Bool { get }
   var clientMitigationLevel: Int { get }
   var ui: SessionUIProtocol? { get }
@@ -193,12 +199,19 @@ extension SessionCoreProtocol {
 // MARK: - Convenience Overloads
 
 extension SessionCoreProtocol {
+  /// 本會話當前所對應之選字窗角色。窗體（`CtlCandidateDelegate`）只讀此一項。
+  ///
+  /// 角色之正本住狀態（`IMEStateData.candidatePanelRole`），會話**不另持**。故「這一拍屬於
+  /// 哪種窗」與 `state` 同生死：`switchState` 一換即換，而繞過 `switchState` 之預覽刷新
+  /// （只改顯示欄位、沿用舊 `data`）不動角色。
+  public var candidatePanelRole: CandidatePanelRole { state.candidatePanelRole }
+
   public var isCurrentSession: Bool {
     id == ui?.currentSessionID
   }
 
   public var isServiceMenuState: Bool {
-    state.type == .ofSymbolTable && state.node.containsCandidateServices
+    candidatePanelRole == .ofServiceMenu
   }
 
   public func toggleCandidateUIVisibility(_ newValue: Bool, refresh: Bool = true) {
@@ -221,10 +234,13 @@ extension SessionCoreProtocol {
 // MARK: - 狂拼模式共用判定（Furious Typing Common Gates）
 
 extension SessionCoreProtocol {
-  /// 狂拼 copilot 候選窗是否可見：Inputting 狀態、附帶候選清單、且注拼槽尚有未完成
-  /// 拼裝的拼音字母流（`inputHandler.hasFuriousFrontPending`）。
+  /// 狂拼 copilot 候選窗是否可見：即「本會話之選字窗角色為 copilot」。
+  ///
+  /// 角色已含三項條件（`.ofInputting` ＋ 候選容器 ＋ 注拼槽尚有未固化之讀音素材）：
+  /// 產生端於 `generateStateOfInputting()` 依 `hasFuriousFrontPending` 寫入，而
+  /// ``CandidatePanelRole`` 之 getter 再以 `isCandidateContainer` 收斂。此前本判定在此
+  /// 就地寫一遍、另有若干處各自重寫同一條合取式——本 phase 起一律以角色為單一真源。
   public var isFuriousCopilotCandidateWindowVisible: Bool {
-    state.type == .ofInputting && state.isCandidateContainer
-      && (inputHandler?.hasFuriousFrontPending ?? false)
+    candidatePanelRole == .ofFuriousCopilot
   }
 }

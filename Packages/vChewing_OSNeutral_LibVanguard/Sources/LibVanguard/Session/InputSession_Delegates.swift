@@ -97,22 +97,20 @@ extension SessionProtocol {
 // MARK: - Session + CtlCandidateDelegate
 
 extension SessionProtocol {
-  public var isCandidateState: Bool { state.isCandidateContainer }
-  public var showCodePointForCurrentCandidate: Bool { prefs.showCodePointInCandidateUI }
-
   /// 當前選字窗是否為縱向。（縱排輸入時，只會啟用縱排選字窗。）
+  ///
+  /// 角色只貢獻「不問偏好亦須縱排」之部分（服務選單）；其餘仍由偏好與縱排輸入決定。
   public var isVerticalCandidateWindow: Bool {
     isVerticalTyping
       || !prefs.useHorizontalCandidateList
-      || isServiceMenuState
+      || candidatePanelRole.prefersVertical
   }
 
   public var isCandidateWindowSingleLine: Bool {
     isVerticalTyping
       || prefs.candidateWindowShowOnlyOneLine
       || (prefs.enforceSingleLineCandidateWindowLayout4SCPC && prefs.useSCPCTypingMode)
-      || state.type == .ofInputting && state.isCandidateContainer
-      || isServiceMenuState
+      || candidatePanelRole.prefersSingleLine
   }
 
   public var localeForFontFallbacks: String {
@@ -139,29 +137,26 @@ extension SessionProtocol {
 
   public var shouldAutoExpandCandidates: Bool {
     guard !prefs.alwaysExpandCandidateWindow else { return true }
-    switch state.type {
+    switch candidatePanelRole {
     case .ofAssociates: return true
     case .ofCandidates:
       guard let candidateUI = ui?.candidateUI else { return false }
       return candidateUI.visible && candidateUI.expanded
-    case .ofSymbolTable: return state.node.previous != nil
-    default: return false
+    case .ofServiceMenu, .ofSymbolMenu: return state.node.previous != nil
+    case .ofCassetteQuickSet, .ofFuriousCopilot, .ofNone: return false
     }
   }
 
   public var isCandidateContextMenuEnabled: Bool {
+    // 兩軸各驗：角色是否允許右鍵（窗之頁面契約） × 客體是否不在黑名單（客體政策）。
+    // 黑名單不屬角色——它與「這扇窗為什麼存在」無關。
+    guard candidatePanelRole.allowsContextMenu else { return false }
     let blacklistedClients: Set<String> = [
       "com.apple.Spotlight",
       "com.raycast.macos",
     ]
-    let conditions: [Bool] = [
-      state.type == .ofCandidates,
-      blacklistedClients.allSatisfy { !clientBundleIdentifier.contains($0) },
-    ]
-    return conditions.reduce(true) { $0 && $1 }
+    return blacklistedClients.allSatisfy { !clientBundleIdentifier.contains($0) }
   }
-
-  public var showReverseLookupResult: Bool { prefs.showReverseLookupInCandidateUI }
 
   public func getCandidate(at index: Int) -> CandidateInState? {
     guard state.candidates.indices.contains(index) else { return nil }
@@ -180,23 +175,24 @@ extension SessionProtocol {
   }
 
   public func candidateToolTip(shortened: Bool) -> String {
-    if state.type == .ofAssociates {
+    switch candidatePanelRole.tooltipStyle(cassetteEnabled: prefs.cassetteEnabled) {
+    case .none: return ""
+    case .associates:
       return shortened ? "⇧" : "i18n:StateOfInputting.Tooltip.HoldShiftChooseAssociates".i18n
-    } else if isFuriousCopilotCandidateWindowVisible {
+    case .furiousCopilot:
       // 狂拼 copilot 候選窗：就地選字需 Shift＋選字鍵（IH117C 語義不變）。
       // 該窗常駐於 Inputting 狀態、與 tooltip 窗重疊，故以專屬 Shift 提示取代
       // 「⚡️ 快速候選」（後者原為非磁帶下 quick-candidates 分支的顯示內容）。
       return "i18n:CandidateWindow.Tooltip.HoldShiftToSelect".i18n
-    } else if state.type == .ofInputting, state.isCandidateContainer {
+    case .quickCandidates:
       let useShift = currentLexicon.areCassetteCandidateKeysShiftHeld
       let theEmoji = useShift ? "⬆️" : "⚡️"
       return shortened ? theEmoji : "\(theEmoji) " + "i18n:StateOfInputting.Tooltip.QuickCandidates".i18n
-    } else if prefs.cassetteEnabled {
+    case .cassette:
       return shortened ? "📼" : "📼 " + "i18n:UserDef.kUsingHotKeyCassette.shortTitle".i18n
-    } else if state.type == .ofSymbolTable, state.node.containsCandidateServices {
+    case .serviceMenu:
       return shortened ? "🌎" : "🌎 " + "i18n:Menu.ServiceMenu".i18n
     }
-    return ""
   }
 
   /// 狂打 copilot 候選窗的「未完成讀音」顯示資料（選字窗頂部 pane 用；nullable）。
@@ -212,7 +208,8 @@ extension SessionProtocol {
   ///   `isFuriousCopilotCandidateWindowVisible` 於該拍即成立，窗頂 pane 之資料源
   ///   （「原始碼 → 全等碼義」）與其顯示字串之組裝一併由 `InputHandlerProtocol` 處置。
   public var unfinishedReading: String? {
-    guard isFuriousCopilotCandidateWindowVisible else { return nil }
+    // 頂部 pane 是否在場，是角色之頁面契約（`showsTopCaptionPane`）；素材則由 handler 分流。
+    guard candidatePanelRole.showsTopCaptionPane else { return nil }
     return inputHandler?.furiousFrontUnfinishedReadingForDisplay
   }
 

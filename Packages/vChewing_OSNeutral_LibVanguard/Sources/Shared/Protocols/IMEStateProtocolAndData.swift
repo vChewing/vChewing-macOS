@@ -56,6 +56,7 @@ extension IMEStateProtocol {
   public static func ofAssociates(candidates: [CandidateInState]) -> Self {
     var result = Self(type: .ofAssociates)
     result.candidates = candidates
+    result.data.candidatePanelRole = .ofAssociates
     return result
   }
 
@@ -101,6 +102,7 @@ extension IMEStateProtocol {
     result.data.cursor = cursor
     result.data.marker = cursor
     result.data.candidates = candidates
+    result.data.candidatePanelRole = .ofCandidates
     return result
   }
 
@@ -181,6 +183,24 @@ extension IMEStateProtocol {
     }
   }
 
+  /// 本狀態所對應之選字窗角色（含符號選單／服務選單之細分）。
+  ///
+  /// 選字窗只問此一項，其餘頁面契約由 ``CandidatePanelRole`` 之導出表查得。角色之**正本**
+  /// 住 `data`（由候選之產生端寫入），本屬性只做兩件不能住 `data` 的事：
+  ///
+  /// 1. **與 `isCandidateContainer` 收斂**（不變式 I1）：非候選容器者一律 `.ofNone`。
+  ///    窗之可見性本就取 `isCandidateContainer`，故「窗開著卻沒有角色」在此不可能出現。
+  /// 2. **細分服務選單**：服務選單是符號選單之一種，其分別住在 `node`（節點自身資訊）、
+  ///    不在 `data`。故 `data` 只存「可由候選與 `StateType` 決定」的部分，`node` 於此補判。
+  public var candidatePanelRole: CandidatePanelRole {
+    let stored = data.candidatePanelRole
+    guard stored != .ofNone, isCandidateContainer else { return .ofNone }
+    guard stored == .ofSymbolMenu, type == .ofSymbolTable, node.containsCandidateServices else {
+      return stored
+    }
+    return .ofServiceMenu
+  }
+
   public var highlightedCandidateIndex: Int? {
     get { data.highlightedCandidateIndex }
     set { data.highlightedCandidateIndex = newValue }
@@ -234,6 +254,7 @@ public struct IMEState: IMEStateProtocol {
     self.type = type
     self.node = node
     self.data.candidates = node.members.map { ([""], $0.name) }
+    if type == .ofSymbolTable { self.data.candidatePanelRole = .ofSymbolMenu }
     if node.members.isEmpty {
       let newDisplayTextSegments = [node.name]
       // hardenVerticalPunctuationsIfNeeded 已移至 IMEStateParsed
@@ -282,6 +303,18 @@ public struct IMEStateData {
   public var tooltipDuration: Double = 1.0
   public var tooltipBackupForInputting: String = ""
   public var tooltipColorState: TooltipColorState = .normal
+
+  /// 本狀態所對應之選字窗角色（見 ``CandidatePanelRole``）：由候選之**產生端**寫入。
+  ///
+  /// 角色是狀態之資料、不是 UI 之資料：它決定「這扇窗現在該長什麼樣」，正如 `candidates`
+  /// 決定「該顯示什麼」。存進狀態即可快照、可斷言——測試以一個 `IMEState` 值即足以斷言
+  /// 「這一拍究竟屬於哪種窗」，無須在當下的 inputHandler 副作用中求值。
+  ///
+  /// - Important: 本值只是**基底**角色。符號選單與服務選單之分別住在 `node`，故讀取一律
+  ///   經 ``IMEStateProtocol/candidatePanelRole``，不得直呼本欄位。
+  /// - Important: 本值不得自成第二套真相。繞過 `switchState` 之直接賦值僅改顯示欄位、
+  ///   沿用舊 `data`，故角色不變——這正是「角色貼在狀態上」而非「貼在會話上」之好處。
+  public var candidatePanelRole: CandidatePanelRole = .ofNone
 
   /// 本狀態是否為「暫定」者：即輸入法已決定其內容、但尚未知會客體者。
   ///

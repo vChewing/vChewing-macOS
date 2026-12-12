@@ -197,9 +197,12 @@ public struct CassetteTypewriter<Handler: InputHandlerProtocol>: TypewriterProto
          for: handler.calligrapher,
          strategy: .configuredLookup
        )?.split(separator: "\t") {
-      result.candidates = fetched.enumerated().map {
+      let quickSets: [CandidateInState] = fetched.enumerated().map {
         (keyArray: ["_"], value: $0.element.description)
       }
+      result.candidates = quickSets
+      // 角色由注入者寫入：這批候選「為什麼在這裡」只有注入者知道。
+      if !quickSets.isEmpty { result.data.candidatePanelRole = .ofCassetteQuickSet }
     }
     session.switchState(result)
     return true

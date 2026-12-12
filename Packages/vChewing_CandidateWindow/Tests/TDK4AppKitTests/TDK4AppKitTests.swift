@@ -1249,6 +1249,99 @@ struct TDK4AppKitTests {
     )
   }
 
+  // MARK: - 選字窗角色（CandidatePanelRole）之下推
+
+  /// 驗證：只有 copilot 角色之資料池會截斷第一頁，且頁碼樣式隨行數改易。
+  ///
+  /// 此前 `isFuriousFrontWindow`／`isCandidateListTruncated` 零覆蓋；本 phase 把它們換成
+  /// 「角色 → 契約」之後，此三項即為該契約之裁判。
+  @Test
+  func testPoolTruncatesFirstPageOnlyForCopilotRole() throws {
+    // 單行截斷之頁碼樣式只在「資料池內確為單行」時出現，故此處用窄候選（一字一格）：
+    // 橫排之換行仍取決於候選寬度（與每頁行數無關）。
+    let narrowCandidates: [CandidateInState] = ["我", "好", "的", "是", "不", "有", "人"]
+      .map { (keyArray: [String](repeating: "ㄅ", count: 1), value: $0) }
+    let singleLineCopilot = TDK4AppKit.CandidatePool4AppKit(
+      candidates: narrowCandidates, lines: 1, isExpanded: true,
+      selectionKeys: "123456", layout: .horizontal, role: .ofFuriousCopilot
+    )
+    #expect(singleLineCopilot.isCandidateListTruncated)
+    #expect(singleLineCopilot.candidateDataAll.count == 6)
+    #expect(singleLineCopilot.candidateLines.count == 1)
+    // 單行截斷改以省略號示意，不用 `>= n`（免擠壓單行版面）。
+    #expect(singleLineCopilot.currentPositionLabelText == "…")
+
+    let multiLineCopilot = TDK4AppKit.CandidatePool4AppKit(
+      candidates: variableCandidatesINMU, lines: 4, isExpanded: true,
+      selectionKeys: "123456", layout: .vertical, role: .ofFuriousCopilot
+    )
+    #expect(multiLineCopilot.isCandidateListTruncated)
+    #expect(multiLineCopilot.candidateDataAll.count == 24)
+    #expect(multiLineCopilot.candidateLines.count == 4)
+    #expect(multiLineCopilot.currentPositionLabelText == ">=24")
+
+    // 其他角色一律不截斷：候選全數入池、頁碼為精確值。
+    let ordinary = TDK4AppKit.CandidatePool4AppKit(
+      candidates: variableCandidatesINMU, lines: 4, isExpanded: true,
+      selectionKeys: "123456", layout: .vertical, role: .ofCandidates
+    )
+    #expect(!ordinary.isCandidateListTruncated)
+    #expect(ordinary.candidateDataAll.count == variableCandidatesINMU.count)
+    #expect(ordinary.currentPositionLabelText == "1/\(variableCandidatesINMU.count)")
+  }
+
+  /// 驗證：讀音 disambiguation 之「顯示與否」由角色之頁面契約把關。
+  ///
+  /// 符號選單之 `keyArray` 恆為 `[""]`，既有之「`keyArray` 以 `_` 開頭即不顯示」護欄擋不住它；
+  /// 本 phase 起由角色擋（裁定：符號選單不顯示讀音）。
+  @Test
+  func testReadingDisambiguationIsGatedByRole() throws {
+    let ambiguous: [CandidateInState] = [
+      (keyArray: ["ㄅ"], value: "測"),
+      (keyArray: ["ㄆ"], value: "測"),
+    ]
+    let ordinary = TDK4AppKit.CandidatePool4AppKit(
+      candidates: ambiguous, lines: 4, isExpanded: true,
+      selectionKeys: "12", layout: .horizontal, role: .ofCandidates
+    )
+    ordinary.updateReadingDisambiguation()
+    #expect(ordinary.readingDisambiguationResult == "ㄅ")
+
+    let symbolMenu = TDK4AppKit.CandidatePool4AppKit(
+      candidates: ambiguous, lines: 4, isExpanded: true,
+      selectionKeys: "12", layout: .horizontal, role: .ofSymbolMenu
+    )
+    symbolMenu.updateReadingDisambiguation()
+    #expect(symbolMenu.readingDisambiguationResult == nil)
+
+    // 磁帶快選：角色本身允許，但 `_` 前綴之護欄仍擋（維持既有行為）。
+    let cassette: [CandidateInState] = [
+      (keyArray: ["_"], value: "測"),
+      (keyArray: ["_"], value: "測"),
+    ]
+    let quickSet = TDK4AppKit.CandidatePool4AppKit(
+      candidates: cassette, lines: 4, isExpanded: true,
+      selectionKeys: "12", layout: .horizontal, role: .ofCassetteQuickSet
+    )
+    quickSet.updateReadingDisambiguation()
+    #expect(quickSet.readingDisambiguationResult == nil)
+  }
+
+  /// 驗證：角色已併入 `reloadData` 之去重鍵。
+  ///
+  /// 反證：一般選字窗與磁帶快選之六項外觀參數可以全同，角色卻是兩者唯一之差
+  /// ⇒ 不含角色之組態會令窗沿用舊角色之頁面契約。
+  @Test
+  func testDisplayConfigTreatsRoleAsPartOfTheDedupeKey() throws {
+    let base = TDK4AppKit.CandidateDisplayConfig(
+      maxLinesPerPage: 1, isExpanded: true, selectionKeys: "123456",
+      layout: .horizontal, locale: "zh-Hant", textSize: 16, role: .ofCandidates
+    )
+    var withOtherRole = base
+    withOtherRole.role = .ofCassetteQuickSet
+    #expect(base != withOtherRole)
+  }
+
   // MARK: Private
 
   /// 背景涵蓋範圍之共用斷言：先驗靜態，再驗「動畫途中」（frame 大於 metrics）。

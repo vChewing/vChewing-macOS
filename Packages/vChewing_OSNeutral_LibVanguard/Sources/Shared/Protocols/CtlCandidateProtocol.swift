@@ -24,15 +24,17 @@ public protocol CtlCandidateDelegate: AnyObject {
   @discardableResult
   func reverseLookup(for value: String) -> [String]
   var selectionKeys: String { get }
-  var isVerticalTyping: Bool { get }
-  var isCandidateState: Bool { get }
+  /// 選字窗此刻所扮演的角色（見 ``CandidatePanelRole``）。
+  ///
+  /// 窗體只問此一項；頁面契約（是否只灌一頁、頁碼樣式、是否顯示讀音、是否恆單行……）
+  /// 一律由角色查表導得。實作者之預設值為 `state.candidatePanelRole`（角色之正本住
+  /// `IMEStateData`，由該 getter 細分符號選單／服務選單），見 `SessionCoreProtocol` 之擴充。
+  var candidatePanelRole: CandidatePanelRole { get }
   var isVerticalCandidateWindow: Bool { get }
   var localeForFontFallbacks: String { get }
   var isCandidateWindowSingleLine: Bool { get }
-  var showCodePointForCurrentCandidate: Bool { get }
   var shouldAutoExpandCandidates: Bool { get }
   var isCandidateContextMenuEnabled: Bool { get }
-  var showReverseLookupResult: Bool { get }
   /// 選字窗頂部 pane 的未完成讀音顯示資料（nullable）。
   /// 由 data provider 這一側決定何時提供；nil 表示選字窗無需顯示該 pane。
   var unfinishedReading: String? { get }

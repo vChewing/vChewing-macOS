@@ -57,6 +57,7 @@ extension IMEState {
   public static func ofAssociates(candidates: [CandidateInState]) -> IMEState {
     var result = IMEState(type: .ofAssociates)
     result.candidates = candidates
+    result.data.candidatePanelRole = .ofAssociates
     return result
   }
 
@@ -106,6 +107,7 @@ extension IMEState {
     var result = IMEState(displayTextSegments: newDisplayTextSegments, cursor: cursor)
     result.type = .ofCandidates
     result.data.candidates = candidates
+    result.data.candidatePanelRole = .ofCandidates
     return result
   }
 

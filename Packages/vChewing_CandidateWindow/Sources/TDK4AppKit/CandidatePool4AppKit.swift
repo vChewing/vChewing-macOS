@@ -13,6 +13,8 @@ extension TDK4AppKit {
   /// 否則會沿用前次建池時的版面、選字鍵、展頁狀態或字型區域設定。
   /// `textSize` 亦為其中一項：cell 之 `textDimension` 與 `keyAndPhraseWidth`（面積下限）
   /// 皆於建池時以當下字級定影，字級變更而不重建即令兩者停在舊值。
+  /// `role` 亦為其中一項：角色的真源跟著狀態走，窗體只需比較值——少了它，兩個外觀參數
+  /// 恰好相同的角色（如一般選字窗與磁帶快選）會令去重守衛沿用舊角色的頁面契約。
   struct CandidateDisplayConfig: Equatable {
     var maxLinesPerPage: Int
     var isExpanded: Bool
@@ -20,6 +22,7 @@ extension TDK4AppKit {
     var layout: UILayoutOrientation
     var locale: String
     var textSize: Double
+    var role: CandidatePanelRole
   }
 
   // MARK: - CandidatePool
@@ -36,10 +39,13 @@ extension TDK4AppKit {
     ///   - selectionKeys: 選字鍵。
     ///   - direction: 橫向排列還是縱向排列（預設情況下是縱向）。
     ///   - locale: 區域編碼。例：「zh-Hans」或「zh-Hant」。
+    ///   - role: 本池所服務之選字窗角色。角色一律由呼叫端以**參數**傳入、不得事後補寫：
+    ///     截斷量（只灌第一頁）於建池時即定，故「先寫旗標、再 `reinit`」之兩段式會靜默失效。
     init(
       candidates: [CandidateInState], lines: Int = 4,
       isExpanded expanded: Bool = true, selectionKeys: String = "123456789",
-      layout: UILayoutOrientation = .vertical, locale: String = ""
+      layout: UILayoutOrientation = .vertical, locale: String = "",
+      role: CandidatePanelRole = .ofCandidates
     ) {
       self._maxLinesPerPage = max(1, lines)
       self.isExpanded = expanded
@@ -52,7 +58,8 @@ extension TDK4AppKit {
         isExpanded: expanded,
         selectionKeys: selectionKeys,
         layout: layout,
-        locale: locale
+        locale: locale,
+        role: role
       )
       // 外觀設定寄存於池內；此處同步模組層之現行值並起監視系統外觀變更。
       TDK4AppKit.CandidateAppearance.current = candidateAppearance
@@ -144,10 +151,13 @@ extension TDK4AppKit {
       return 2
     }()
 
-    /// 是否為狂打 copilot 窗（有未完成讀音者）：只灌滿第一頁，其餘候選留給標準選字窗。
-    var isFuriousFrontWindow: Bool = false
+    /// 本池所服務之選字窗角色（唯讀快照）。角色之**正本**住狀態，本池不自持。
+    ///
+    /// 角色一律於建池時以參數傳入：截斷量（只灌第一頁）即據此於 `construct` 內算定，
+    /// 「先寫旗標、再 `reinit`」之兩段式會令截斷與頁碼標示靜默失效。
+    private(set) var role: CandidatePanelRole = .ofNone
 
-    /// 候選清單是否因狂打 copilot 窗只灌一頁而被截斷（僅影響頁碼顯示）。
+    /// 候選清單是否因「只灌滿第一頁」而被截斷（僅影響頁碼顯示）。
     var isCandidateListTruncated: Bool = false
 
     /// 候選字 cell 的文字高度（跟隨偏好中的候選字字級即時浮動）。
@@ -238,14 +248,19 @@ extension TDK4AppKit {
     var maxRowWidth: Double { ceil(Double(maxLineCapacity) * Self.blankCell.cellLength()) }
 
     /// 當前高亮的候選字詞的順序標籤（同時顯示資料池內已有的全部的候選字詞的數量）。
-    /// 狂打 copilot 窗之候選清單若被截斷，則以「>= 現有筆數」表示仍有未載入者。
+    /// 樣式由角色查表（`CandidatePanelRole.pageLabelStyle`）：被截斷者以「…」或「>= 現有筆數」
+    /// 表示仍有未載入者。
     var currentPositionLabelText: String {
-      if isCandidateListTruncated {
-        // 只有一行時改以省略號示意仍有更多候選，避免 `>= n` 擠壓單行版面。
-        if candidateLines.count <= 1 { return "…" }
+      switch role.pageLabelStyle(
+        isTruncated: isCandidateListTruncated, lineCount: candidateLines.count
+      ) {
+      case .exact:
+        return (highlightedIndex + 1).description + "/" + candidateDataAll.count.description
+      case .ellipsis:
+        return "…"
+      case .atLeast:
         return ">=" + candidateDataAll.count.description
       }
-      return (highlightedIndex + 1).description + "/" + candidateDataAll.count.description
     }
 
     /// 當前高亮的候選字詞。
@@ -376,10 +391,12 @@ extension TDK4AppKit {
     ///   - selectionKeys: 選字鍵。
     ///   - direction: 橫向排列還是縱向排列（預設情況下是縱向）。
     ///   - locale: 區域編碼。例：「zh-Hans」或「zh-Hant」。
+    ///   - role: 本池所服務之選字窗角色（見 `init` 之說明）。
     func reinit(
       candidates: [CandidateInState], lines: Int = 3,
       isExpanded expanded: Bool = true, selectionKeys: String = "123456789",
-      layout: UILayoutOrientation = .vertical, locale: String = ""
+      layout: UILayoutOrientation = .vertical, locale: String = "",
+      role: CandidatePanelRole = .ofCandidates
     ) {
       _maxLinesPerPage = max(1, lines)
       isExpanded = expanded
@@ -392,7 +409,8 @@ extension TDK4AppKit {
         isExpanded: expanded,
         selectionKeys: selectionKeys,
         layout: layout,
-        locale: locale
+        locale: locale,
+        role: role
       )
     }
 
@@ -489,10 +507,12 @@ extension TDK4AppKit {
     ///   - selectionKeys: 選字鍵。
     ///   - direction: 橫向排列還是縱向排列（預設情況下是縱向）。
     ///   - locale: 區域編碼。例：「zh-Hans」或「zh-Hant」。
+    ///   - role: 本池所服務之選字窗角色。
     private func construct(
       candidates: [CandidateInState], isExpanded expanded: Bool = true,
       selectionKeys: String = "123456789",
-      layout: UILayoutOrientation = .vertical, locale: String = ""
+      layout: UILayoutOrientation = .vertical, locale: String = "",
+      role: CandidatePanelRole = .ofCandidates
     ) {
       self.layout = layout
       let cellLocale = CandidateLocale(languageTag: locale)
@@ -500,10 +520,14 @@ extension TDK4AppKit {
       footprintMargin = Self.footprintMargin(padding: padding, locale: cellLocale)
       self.selectionKeys = selectionKeys.isEmpty ? "123456789" : selectionKeys
       cleanDataOnMain()
+      self.role = role
       isExpanded = expanded
-      // 狂打 copilot 窗只灌滿第一頁：鍵盤可及範圍本就只有第一頁，其餘候選由標準選字窗負責。
+      // 只灌滿第一頁之角色（狂打 copilot 窗）：鍵盤可及範圍本就只有第一頁，
+      // 其餘候選由標準選字窗負責。角色於此即已落定，故截斷量隨之算定。
       let firstPageCapacity = maxLineCapacity * _maxLinesPerPage
-      isCandidateListTruncated = isFuriousFrontWindow && candidates.count > firstPageCapacity
+      isCandidateListTruncated = role.truncatesList(
+        candidateCount: candidates.count, firstPageCapacity: firstPageCapacity
+      )
       let visibleCandidates = isCandidateListTruncated
         ? Array(candidates.prefix(firstPageCapacity))
         : candidates
@@ -1611,11 +1635,15 @@ extension TDK4AppKit.CandidatePool4AppKit {
 
   /// 計算當前高亮候選字詞的讀音 disambiguation 顯示。
   /// 規則：
+  /// - 若角色之契約為不顯示（符號選單／服務選單）：不顯示。
   /// - 若任一讀音 cell 以 `_` 開頭：不顯示（標點／特殊鍵）。
   /// - 若 segLength == 1：始終顯示（拼音免聲調模式下單字皆有潛在歧義）。
   /// - 若 segLength > 1：僅在候選池內存在同字不同音／不同幅節長度的其他 cell 時顯示。
   func updateReadingDisambiguation() {
     readingDisambiguationResult = nil
+    // 角色之頁面契約優先於逐格推導：符號選單之 `keyArray` 恆為 `[""]`，
+    // 逐格推導擋不住它（「`_` 開頭」那條護欄只擋得住磁帶快選）。
+    guard role.showsReadingDisambiguation else { return }
     guard let currentCandidate = currentCandidate else { return }
     let currentKeyArray = currentCandidate.keyArray
     // 讀音 cell 以 "_" 開頭者不處理（標點、特殊鍵等）

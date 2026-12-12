@@ -92,7 +92,8 @@ extension GSI4AppKit {
     public weak var delegate: CtlCandidateDelegate? {
       didSet {
         guard let delegate = delegate else { return }
-        if delegate.isCandidateState { reloadData() }
+        // 角色非 `.ofNone` 即候選容器（不變式 I1）——窗體不再另問 `isCandidateState`。
+        if delegate.candidatePanelRole != .ofNone { reloadData() }
       }
     }
 
@@ -166,32 +167,31 @@ extension GSI4AppKit {
 
       // 內容去重：候選字詞與顯示組態皆未變時跳過資料池重建（僅刷新顯示），
       // 以節省游標移動、重開選字窗等場合下不必要的重建開銷。
-      // 狂打 copilot 窗（有未完成讀音者）只灌滿第一頁；其餘選字窗不受限。
+      // 角色已併入顯示組態：角色一變而外觀參數全同（如一般選字窗 ↔ 磁帶快選）時亦必重建。
       let allCandidates = delegate.candidatePairs(conv: true)
-      let isFuriousFrontWindow = !(delegate.unfinishedReading ?? "").isEmpty
+      let role = delegate.candidatePanelRole
       let displayConfig = TDK4AppKit.CandidateDisplayConfig(
         maxLinesPerPage: maxLinesPerPage,
         isExpanded: delegate.shouldAutoExpandCandidates,
         selectionKeys: delegate.selectionKeys,
         layout: currentLayout,
         locale: delegate.localeForFontFallbacks,
-        textSize: TDK4AppKit.CandidateCellData4AppKit.unifiedSize
+        textSize: TDK4AppKit.CandidateCellData4AppKit.unifiedSize,
+        role: role
       )
       if allCandidates.isEmpty || !candidatesEqual(allCandidates, lastCandidates)
-        || displayConfig != lastDisplayConfig
-        || isFuriousFrontWindow != lastIsFuriousFrontWindow {
-        Self.thePool.isFuriousFrontWindow = isFuriousFrontWindow
+        || displayConfig != lastDisplayConfig {
         Self.thePool.reinit(
           candidates: allCandidates,
           lines: maxLinesPerPage,
           isExpanded: delegate.shouldAutoExpandCandidates,
           selectionKeys: delegate.selectionKeys,
           layout: currentLayout,
-          locale: delegate.localeForFontFallbacks
+          locale: delegate.localeForFontFallbacks,
+          role: role
         )
         lastCandidates = allCandidates
         lastDisplayConfig = displayConfig
-        lastIsFuriousFrontWindow = isFuriousFrontWindow
       }
       Self.thePool.tooltip = tooltip
       Self.thePool.reverseLookupResult = reverseLookupResult
@@ -328,7 +328,7 @@ extension GSI4AppKit {
       if let currentCandidate = Self.thePool.currentCandidate {
         let displayedText = currentCandidate.displayedText
         var lookupResult: [String?] = delegate?.reverseLookup(for: displayedText) ?? []
-        if displayedText.count == 1, delegate?.showCodePointForCurrentCandidate ?? false {
+        if displayedText.count == 1, prefs.showCodePointInCandidateUI {
           if lookupResult.isEmpty {
             lookupResult
               .append(currentCandidate.charDescriptions(shortened: !Self.thePool.isMatrix).first)
@@ -348,8 +348,11 @@ extension GSI4AppKit {
       }
       Self.thePool.updateReadingDisambiguation()
       Self.thePool.reverseLookupResult = reverseLookupResult
-      // 頂部 pane：unfinished reading（nullable；由 data provider 決定是否提供）。
-      Self.thePool.unfinishedReadingResult = delegate?.unfinishedReading
+      // 頂部 pane：角色契約（`showsTopCaptionPane`）說要有，素材才向 data provider 要。
+      let role = delegate?.candidatePanelRole ?? .ofNone
+      Self.thePool.unfinishedReadingResult = role.showsTopCaptionPane
+        ? delegate?.unfinishedReading
+        : nil
       Self.thePool.tooltip = delegate?.candidateToolTip(shortened: !Self.thePool.isMatrix) ?? ""
       delegate?.candidatePairHighlightChanged(at: highlightedIndex)
     }
@@ -366,7 +369,6 @@ extension GSI4AppKit {
 
     /// 上次 reloadData 時取得的候選字詞內容，用於跳過內容未變的重建。
     private var lastCandidates: [CandidateInState] = []
-    private var lastIsFuriousFrontWindow: Bool = false
 
     /// 上次建池時的顯示組態快照；與現行組態不符時必須重建資料池。
     private var lastDisplayConfig: TDK4AppKit.CandidateDisplayConfig?

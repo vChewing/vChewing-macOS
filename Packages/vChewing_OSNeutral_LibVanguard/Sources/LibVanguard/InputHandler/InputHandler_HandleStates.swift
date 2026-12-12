@@ -712,6 +712,10 @@ extension InputHandlerProtocol {
     )
     result.marker = cursorSansReading
     result.data.rawDisplayTextSegments = rawSegments
+    /// 選字窗角色：狂打之讀音素材確實存在時，本狀態即是 copilot 窗之狀態。
+    /// 角色隨狀態而走——窗體自此只問角色，不再自行以「`unfinishedReading` 是否為 nil」反推。
+    /// 一般 `.ofInputting` 狀態無候選窗可言，故角色留白（`.ofNone`）。
+    if hasFuriousFrontPending { result.data.candidatePanelRole = .ofFuriousCopilot }
     /// 特殊情形，否則方向鍵事件無法正常攔截。
     if guarded, result.displayTextSegments.joined().isEmpty {
       result.data.displayTextSegments = [" "]
@@ -1399,9 +1403,13 @@ extension InputHandlerProtocol {
            for: calligrapher,
            strategy: .configuredLookup
          )?.split(separator: "\t") {
-        result.candidates = fetched.enumerated().map {
+        let quickSets: [CandidateInState] = fetched.enumerated().map {
           (keyArray: ["_"], value: $0.element.description)
         }
+        result.candidates = quickSets
+        // 角色由注入者寫入：這批候選「為什麼在這裡」只有注入者知道。
+        // 注入空清單時不寫——空清單不成候選容器，角色自會被 I1 收斂為 `.ofNone`。
+        if !quickSets.isEmpty { result.data.candidatePanelRole = .ofCassetteQuickSet }
       }
       session.switchState(result)
     case true: session.switchState(State.ofAbortion())

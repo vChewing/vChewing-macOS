@@ -247,7 +247,7 @@ extension IMEStateParsed {
     case .ofCandidates where state.cursor != state.marker: return state.data.attributedStringMarking
     case .ofCandidates where state.cursor == state.marker: break
     case .ofAssociates: return state.data.attributedStringPlaceholder
-    case .ofSymbolTable where state.displayedText.isEmpty || state.node.containsCandidateServices:
+    case .ofSymbolTable where state.displayedText.isEmpty || state.candidatePanelRole == .ofServiceMenu:
       return state.data.attributedStringPlaceholder
     case .ofSymbolTable where !state.displayedText.isEmpty: break
     default: break
