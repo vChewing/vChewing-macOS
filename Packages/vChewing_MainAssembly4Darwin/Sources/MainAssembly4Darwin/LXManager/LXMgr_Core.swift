@@ -121,10 +121,14 @@ public final class LXMgr {
     }
     // 內建（同捆）者受簽章保護 ⇒ 免逐行 VALUES 驗證；外部匯入者仍維持逐行嚴格驗證。
     let isExplicitExternalPath = dbPath != nil && bundledPath != primaryPath
+    // 載入方式（MMAP 與否）取偏好之現值：此為「重新載入核心辭典」之唯一入口，
+    // 故偏好異動亦經此生效（見 `kCoreLexiconMMAPEnabled` 之鉤子）。
+    let coreLexiconConfig = LXAssembly.LXFacade.makeCoreLexiconConfig(from: PrefMgr.shared)
     notifyCoreLexiconLoading("i18n:LXMgr.notification.BundledCoreLexiconLoadingStarted")
     LXAssembly.LXFacade.connectBundledCoreLexicon(
       textMapPath: primaryPath,
-      validateValues: isExplicitExternalPath
+      validateValues: isExplicitExternalPath,
+      config: coreLexiconConfig
     ) { resultBool in
       precondition(resultBool, "vChewing bundled core lexicon loading failed.")
       notifyCoreLexiconLoading("i18n:LXMgr.notification.BundledCoreLexiconLoadingComplete")
@@ -148,7 +152,8 @@ public final class LXMgr {
     notifyCoreLexiconLoading("i18n:LXMgr.notification.AftermarketCoreLexiconLoadingStarted")
     LXAssembly.LXFacade.connectAftermarketCoreLexicon(
       textMapPath: path,
-      validateValues: true
+      validateValues: true,
+      config: LXAssembly.LXFacade.makeCoreLexiconConfig(from: PrefMgr.shared)
     ) { resultBool in
       precondition(resultBool, "vChewing aftermarket core lexicon loading failed.")
       notifyCoreLexiconLoading("i18n:LXMgr.notification.AftermarketCoreLexiconLoadingComplete")

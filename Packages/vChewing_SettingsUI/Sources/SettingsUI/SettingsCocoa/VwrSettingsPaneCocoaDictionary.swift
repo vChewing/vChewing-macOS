@@ -128,6 +128,17 @@ extension SettingsPanesCocoa {
             prefUITab: .tabDictionary
           )
         }?.boxed()
+        // 載入方式與記憶體策略：與「辭典資料來源」各段分離，故自成一節。
+        NSStackView.buildSection(width: contentWidth) {
+          UserDef.kCoreLexiconMMAPEnabled
+            .renderCocoa(
+              fixWidth: contentWidth,
+              prefUITab: .tabDictionary
+            ) { renderable in
+              renderable.currentControl?.target = self
+              renderable.currentControl?.action = #selector(self.lxmgrConnectCoreDB(_:))
+            }
+        }?.boxed()
         NSStackView.buildSection(width: contentWidth) {
           NSStackView.build(.vertical) {
             NSStackView.build(.horizontal) {

@@ -475,6 +475,8 @@
 "i18n:UserDef.kCNS11643Enabled.shortTitle" = "CNS+GBEXモード支援を有効にする (2026-11-16)";
 "i18n:UserDef.kConsolidateContextOnCandidateSelection.description" = "例えば、入力緩衝列には「章太炎」という節点があり、その範囲は [0,3) である。もし、「太」を「泰」にしたいのなら、今回の作業範囲は [1,2) で、「章太炎」の範囲と重ねてしまう。この場合、もし、事前強固措置がなければ、今回の作業でこの単語は「張泰言」のような望ましくない変換結果になってしまう。事前強固措置があるからこそ、「章泰炎」のような正確な作業結果の保証である。";
 "i18n:UserDef.kConsolidateContextOnCandidateSelection.shortTitle" = "候補陳列ウィンドウで候補を選ぶ時に文脈を強固する";
+"i18n:UserDef.kCoreLexiconMMAPEnabled.description" = "有効にすると、入力メソッドは核心辞書（内蔵・外部供給の両方）を MMAP（メモリマップ）で読み込み、解析した索引を一時ファイルを実体とするマップ領域に置く。索引は入力メソッドのメモリ使用量に数えられず、読み込み後も通常のメモリを消費しない。代償として、読み込み時に索引を一時ファイルのマップページへ書き出すため、読み書きの遅い記憶装置では読み込みに時間がかかり、ディスク負荷も増える。\n無効にすると、核心辞書とその索引はすべて通常のメモリに置かれる。読み込み時にディスクへ与える負荷は小さいが、常駐メモリの使用量が数十 MB 増える。\nお使いの Mac が機械式ハードディスクを搭載している場合は、無効にすることを推奨する。この設定を変更すると、ただちに核心辞書を読み込み直す。";
+"i18n:UserDef.kCoreLexiconMMAPEnabled.shortTitle" = "核心辞書を MMAP で読み込む";
 "i18n:UserDef.kCurrencyNumeralsEnabled.shortTitle" = "貨幣数字の出力を起用する";
 "i18n:UserDef.kCursorPlacementAfterSelectingCandidate.description" = "候補陳列ウィンドウで候補を確定した後のカーソル位置を指定します。なお、「候補陳列ウィンドウ呼び出し前のカーソル位置」とは、候補陳列ウィンドウが表示される直前に記録されたカーソル位置を意味します。前方へ一歩進める設定を選んだ場合、その歩幅はお好みのカーソル候補呼出操作スタイルによって変わる場合がございます。";
 "i18n:UserDef.kCursorPlacementAfterSelectingCandidate.option.0" = "調整しない";

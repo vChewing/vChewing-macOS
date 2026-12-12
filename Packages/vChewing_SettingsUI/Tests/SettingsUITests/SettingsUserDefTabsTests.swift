@@ -34,7 +34,7 @@ struct SettingsUserDefTabsTests {
     ) { source, match in
       (source, match.range(at: 1), match.range(at: 3))
     }
-    #expect(scanned.count == 114, "掃得 \(scanned.count) 筆，應為 114 筆")
+    #expect(scanned.count == 115, "掃得 \(scanned.count) 筆，應為 115 筆")
     let table = SettingsUserDefTabs.appKit
     let missing = Set(scanned.keys).subtracting(table.keys)
     let extra = Set(table.keys).subtracting(scanned.keys)

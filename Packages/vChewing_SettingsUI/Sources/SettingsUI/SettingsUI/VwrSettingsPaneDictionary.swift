@@ -155,6 +155,14 @@
           UserDef.kReducePOMLifetimeToNoMoreThan12Hours.renderUI()
         }
 
+        // 載入方式與記憶體策略：與「辭典資料來源」各段分離，故自成一節。
+        Section {
+          UserDef.kCoreLexiconMMAPEnabled.renderUI {
+            // 索引已按舊值建好，故改值後須重新載入（內建主實例與副廠實例一併）。
+            SettingsUIHost.shared.connectCoreDB()
+          }
+        }
+
         Section {
           VStack(alignment: .leading) {
             LabeledContent("i18n:settings.importFromKimoTxt.label") {

@@ -475,6 +475,8 @@
 "i18n:UserDef.kCNS11643Enabled.shortTitle" = "启用 CNS+GBEX 模式支援 (2026-11-16)";
 "i18n:UserDef.kConsolidateContextOnCandidateSelection.description" = "打比方说，你敲了「章太炎」，你想将「太」改成「泰」。这个操作的作业索引范围是开闭区间 [1,2)，会切到「章太炎」这个节点的所在索引范围 [0,3)。如果没有事前巩固处理的话，这个词会在你选字之后变成诸如「张泰言」这种你不想要的自动选字结果。当且仅当你启用了这个巩固功能的前提下，你选字之后的结果才会是「章泰炎」这种你想要的结果。";
 "i18n:UserDef.kConsolidateContextOnCandidateSelection.shortTitle" = "在使用选字窗选字时，自动巩固上下文";
+"i18n:UserDef.kCoreLexiconMMAPEnabled.description" = "启用时，输入法以 MMAP（记忆体映射）读取核心辞典（内建与副厂皆同），并把解析出来的索引放进以暂存档为底之映射区域：该索引不计入输入法之记忆体足迹，载入后亦不占用一般记忆体。代价是载入时须把索引写入暂存档之映射页——于读写较慢之储存装置上会拖长载入时间、加重磁碟负担。\n停用后，核心辞典与其索引一概改住一般记忆体：载入时对磁碟之打扰较少，但常驻记忆体之占用量会增加数十 MB。\n若您的 Mac 仍在使用机械硬碟，建议停用此项。此设定变更后会立即重新载入核心辞典。";
+"i18n:UserDef.kCoreLexiconMMAPEnabled.shortTitle" = "以 MMAP 读取核心辞典";
 "i18n:UserDef.kCurrencyNumeralsEnabled.shortTitle" = "启用货币数字输出";
 "i18n:UserDef.kCursorPlacementAfterSelectingCandidate.description" = "此设定用来指定候选字在选字窗内被确认后，游标应该位于何处。请注意，「呼出选字窗之前的游标位置」指的是选字窗出现前所记录的游标位置。如果选择向前推进一格，实际推进的距离会因您偏好的选字游标操作样式而有所不同。";
 "i18n:UserDef.kCursorPlacementAfterSelectingCandidate.option.0" = "不调整";

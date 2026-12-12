@@ -37,6 +37,7 @@ public enum SettingsUserDefTabs {
     .kCheckUpdateAutomatically: [.tabGeneral],
     .kClassicHaninKeyboardSymbolModeShortcutEnabled: [.tabBehavior],
     .kConsolidateContextOnCandidateSelection: [.tabCandidates],
+    .kCoreLexiconMMAPEnabled: [.tabDictionary],
     .kCursorPlacementAfterSelectingCandidate: [.tabCandidates],
     .kDisableIMKSwiftClientWrapperTermination: [.tabDevZone],
     .kDisableIMKSwiftControllerDelayedDeallocation: [.tabDevZone],

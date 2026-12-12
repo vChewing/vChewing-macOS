@@ -1,5 +1,5 @@
 {
-  "count" : 130,
+  "count" : 131,
   "entries" : [
     {
       "default" : false,
@@ -588,6 +588,38 @@
       "optionsKind" : null,
       "range" : null,
       "rawValue" : "UseAftermarketCoreLexicon",
+      "type" : "bool"
+    },
+    {
+      "default" : true,
+      "defaultsType" : "bool",
+      "exchangeBlacklisted" : false,
+      "key" : "kCoreLexiconMMAPEnabled",
+      "labels" : {
+        "en" : {
+          "description" : "When enabled, the input method reads the bundled and the aftermarket core lexicon alike with MMAP (memory-mapped I\/O), and keeps the parsed index in a mapping backed by a scratch file. That index does not count toward the input method's memory footprint, and it no longer occupies ordinary memory after loading. The trade-off is that loading writes the index into the scratch file's mapped pages, which lengthens the load time and adds disk work on slow storage.\nWhen disabled, both the core lexicon and its index live in ordinary memory: loading disturbs the disk less, but the resident memory footprint grows by several tens of MB.\nIf your Mac still uses a mechanical hard disk, disable this option. Changing this setting reloads the core lexicon immediately.",
+          "shortTitle" : "Read the core lexicon with MMAP"
+        },
+        "ja" : {
+          "description" : "有効にすると、入力メソッドは核心辞書（内蔵・外部供給の両方）を MMAP（メモリマップ）で読み込み、解析した索引を一時ファイルを実体とするマップ領域に置く。索引は入力メソッドのメモリ使用量に数えられず、読み込み後も通常のメモリを消費しない。代償として、読み込み時に索引を一時ファイルのマップページへ書き出すため、読み書きの遅い記憶装置では読み込みに時間がかかり、ディスク負荷も増える。\n無効にすると、核心辞書とその索引はすべて通常のメモリに置かれる。読み込み時にディスクへ与える負荷は小さいが、常駐メモリの使用量が数十 MB 増える。\nお使いの Mac が機械式ハードディスクを搭載している場合は、無効にすることを推奨する。この設定を変更すると、ただちに核心辞書を読み込み直す。",
+          "shortTitle" : "核心辞書を MMAP で読み込む"
+        },
+        "zh-Hans" : {
+          "description" : "启用时，输入法以 MMAP（记忆体映射）读取核心辞典（内建与副厂皆同），并把解析出来的索引放进以暂存档为底之映射区域：该索引不计入输入法之记忆体足迹，载入后亦不占用一般记忆体。代价是载入时须把索引写入暂存档之映射页——于读写较慢之储存装置上会拖长载入时间、加重磁碟负担。\n停用后，核心辞典与其索引一概改住一般记忆体：载入时对磁碟之打扰较少，但常驻记忆体之占用量会增加数十 MB。\n若您的 Mac 仍在使用机械硬碟，建议停用此项。此设定变更后会立即重新载入核心辞典。",
+          "shortTitle" : "以 MMAP 读取核心辞典"
+        },
+        "zh-Hant" : {
+          "description" : "啟用時，輸入法以 MMAP（記憶體映射）讀取核心辭典（內建與副廠皆同），並把解析出來的索引放進以暫存檔為底之映射區域：該索引不計入輸入法之記憶體足跡，載入後亦不佔用一般記憶體。代價是載入時須把索引寫入暫存檔之映射頁——於讀寫較慢之儲存裝置上會拖長載入時間、加重磁碟負擔。\n停用後，核心辭典與其索引一概改住一般記憶體：載入時對磁碟之打擾較少，但常駐記憶體之佔用量會增加數十 MB。\n若您的 Mac 仍在使用機械硬碟，建議停用此項。此設定變更後會立即重新載入核心辭典。",
+          "shortTitle" : "以 MMAP 讀取核心辭典"
+        }
+      },
+      "metadataPending" : false,
+      "metadataPendingReason" : "none",
+      "minimumOS" : 10.9,
+      "options" : null,
+      "optionsKind" : null,
+      "range" : null,
+      "rawValue" : "CoreLexiconMMAPEnabled",
       "type" : "bool"
     },
     {
