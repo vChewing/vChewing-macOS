@@ -5,6 +5,7 @@
 import Foundation
 import Homa
 import LXAssemblyMaterials4Tests
+import Shared
 import Testing
 
 @testable import LexiconAssembly
@@ -997,6 +998,39 @@ struct LXFacadeTextMapTests {
     #expect(grams.map(\.probability) == [-4.0, -6.0, -9.0], "實得：\(grams.map(\.probability))")
     // 去重仍生效：同值者僅一筆，且其權重為使用者側之降頻值。
     #expect(grams.filter { $0.current == "科技" }.count == 1, "實得：\(grams.map(\.current))")
+  }
+
+  /// 核心辭典之 MMAP 開關：`syncPrefs()` 須把偏好鏡像進 `Config`，而載入用之
+  /// `makeCoreLexiconConfig(from:)` 取同一值。預設為 `true`（沿 P393 之行為）。
+  ///
+  /// 兩處**都要驗**：前者驗「偏好 → 實例之 config」，後者驗「偏好 → 載入路徑所見之 config」。
+  /// 只驗其一，接線漏一處時另一處照樣通過。
+  @Test
+  func testCoreLexiconMMAPPreferenceReachesConfig() throws {
+    let savedStore = OSUtils.defaultsStore
+    let savedIsRunningUnitTests = OSUtils.isRunningUnitTests
+    OSUtils.defaultsStore = InMemoryDefaultsStore()
+    OSUtils.isRunningUnitTests = true
+    UserDef.resetAll()
+    defer {
+      UserDef.resetAll()
+      OSUtils.defaultsStore = savedStore
+      OSUtils.isRunningUnitTests = savedIsRunningUnitTests
+    }
+
+    let prefs = PrefMgr.sharedSansDidSetOps
+    let instance = LXAssembly.LXFacade(isCHS: false)
+
+    // 出廠預設即開啟：載入路徑不得因漏同步而靜默退回匿名配置。
+    #expect(prefs.coreLexiconMMAPEnabled)
+    instance.syncPrefs()
+    #expect(instance.config.coreLexiconMMAPEnabled)
+    #expect(LXAssembly.LXFacade.makeCoreLexiconConfig(from: prefs).coreLexiconMMAPEnabled)
+
+    prefs.coreLexiconMMAPEnabled = false
+    instance.syncPrefs()
+    #expect(!instance.config.coreLexiconMMAPEnabled)
+    #expect(!LXAssembly.LXFacade.makeCoreLexiconConfig(from: prefs).coreLexiconMMAPEnabled)
   }
 
   // MARK: Private

@@ -6,6 +6,7 @@ import Dispatch
 import Foundation
 import Homa
 import LexiconAssembly
+import Shared
 import TrieKit
 
 // MARK: - Usage
@@ -245,10 +246,12 @@ if let reading = options.queryProbe, !options.loadOnly {
 }
 
 if options.loadOnly {
+  // `mmap` 一欄記錄本次載入之方式：兩者之載入耗時與記憶體特性不同，不記則無從分辨。
   print(String(
-    format: "[load] textmap=\"%@\" validate=%@ elapsed=%.1fms",
+    format: "[load] textmap=\"%@\" validate=%@ mmap=%@ elapsed=%.1fms",
     options.textMapPath,
     options.validateValues ? "strict" : "trusted",
+    PrefMgr.sharedSansDidSetOps.coreLexiconMMAPEnabled ? "on" : "off",
     loadElapsedMs
   ))
   exit(0)

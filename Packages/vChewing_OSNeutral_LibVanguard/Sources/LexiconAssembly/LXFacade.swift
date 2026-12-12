@@ -118,6 +118,17 @@ extension LXAssembly {
       /// 與 `typingMode` 之定義一致。唯一寫入端為 `syncPrefs()`；該判斷可續留本模組之
       /// 理由見該函式內之註。
       public var shouldSuppressFactoryZhuyinwenData = false
+
+      /// 是否以 MMAP（檔案映射）讀取原廠核心辭典。
+      ///
+      /// 交由各子語言模組集中讀取之 config variable（鏡像偏好 `kCoreLexiconMMAPEnabled`，
+      /// 預設 `true`）。語義涵蓋兩處：讀入 `.txtMap` 時之 `Data` 映射、以及解析出來之索引
+      /// 所住之 `MappedArena`。載入係行程級動作（寫入 `FactoryDictionary.shared`），
+      /// 故兩支核心辭典連線 API 以 `makeCoreLexiconConfig(from:)` 取得同一份值。
+      ///
+      /// - Note: 本項語義只影響「怎麼載入」，不影響任何查詢結果；惟既有之實例要改用它，
+      ///   必須重新載入核心辭典（`LXMgr.connectCoreDB()`），因為索引已按舊值建好。
+      public var coreLexiconMMAPEnabled = true
     }
 
     public enum SupplementalLookupStrategy {
@@ -419,6 +430,10 @@ extension LXAssembly {
       config.fetchSuggestionsFromPerceptionOverrideModel = prefs.fetchSuggestionsFromPerceptionOverrideModel
       config.bypassUserPhrasesData = prefs.userPhrasesDatabaseBypassed
       config.suppressFactoryUnigramsOfKanaSyllables = prefs.suppressFactoryUnigramsOfKanaSyllables
+      // 核心辭典之 MMAP 讀取：本開關不影響查詢、只影響載入方式。載入係行程級動作，
+      // 故兩支連線 API 由呼叫端傳入一份 `Config`（`makeCoreLexiconConfig(from:)` 即其取值處）；
+      // 此處之鏡像供持有本實例 `config` 之側讀到同一值。
+      config.coreLexiconMMAPEnabled = prefs.coreLexiconMMAPEnabled
       // 注音文抑制：語意為「**狂打確實生效中**」。四個維度：
       // ① 模式——磁帶與逐字選字（SCPC）下狂打**不生效**（`typingMode` 之定義即如此：
       //    磁帶優先於一切、SCPC 使狂打退回 keyblock 模式）⇒ 該二模式下不得抑制。

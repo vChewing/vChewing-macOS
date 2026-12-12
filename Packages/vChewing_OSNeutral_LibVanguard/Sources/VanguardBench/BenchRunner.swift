@@ -84,20 +84,26 @@ enum BenchRunner {
     }
     // 同步載入：bench 要的是「載入完成之後」的穩定量測。
     LXAssembly.LXFacade.asyncLoadingUserData = false
+    // 載入方式一併取偏好：`--defaults CoreLexiconMMAPEnabled=false` 即能量「關掉 MMAP」之載入，
+    // 否則該偏好在此工具內恆被忽略、量到的永遠是映射版。
+    let coreLexiconConfig = LXAssembly.LXFacade.makeCoreLexiconConfig()
     if let fallbackTextMapPath {
       // 內建（基底）先載入，受測者再作為副廠核心辭典疊加其上。
       LXAssembly.LXFacade.connectBundledCoreLexicon(
         textMapPath: fallbackTextMapPath,
-        validateValues: false
+        validateValues: false,
+        config: coreLexiconConfig
       )
       LXAssembly.LXFacade.connectAftermarketCoreLexicon(
         textMapPath: textMapPath,
-        validateValues: validateValues
+        validateValues: validateValues,
+        config: coreLexiconConfig
       )
     } else {
       LXAssembly.LXFacade.connectBundledCoreLexicon(
         textMapPath: textMapPath,
-        validateValues: validateValues
+        validateValues: validateValues,
+        config: coreLexiconConfig
       )
     }
     guard FactoryDictionary.shared.trie != nil else {

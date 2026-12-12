@@ -4,6 +4,7 @@
 
 import Foundation
 import Homa
+import Shared
 import SwiftExtension
 import TrieKit
 
@@ -35,15 +36,19 @@ extension LXAssembly.LXFacade {
   /// 連接內建（同捆）原廠核心辭典（主實例）。
   ///
   /// 主實例在行程內只需載入一次：偏好異動時**不得**走這條路重載它。切換「副廠核心辭典」
-  /// 一律改走 ``connectAftermarketCoreLexicon(textMapPath:validateValues:completionHandler:)``
+  /// 一律改走 ``connectAftermarketCoreLexicon(textMapPath:validateValues:config:completionHandler:)``
   /// 或 ``disconnectAftermarketCoreLexicon()``。
   /// - Parameters:
   ///   - textMapPath: 內建原廠核心辭典之路徑。
   ///   - validateValues: 是否逐行驗證 VALUES。受簽章保護之同捆資產可傳 `false`。
+  ///   - config: 載入方式之設定；目前只讀 `coreLexiconMMAPEnabled`，`nil` 即採預設（MMAP 開啟）。
+  ///     `coreLexiconMMAPEnabled` 為 `false` 者，`.txtMap` 不以檔案映射讀入、
+  ///     索引亦改住匿名記憶體（見 `VanguardTrie.MappedArena`）。
   ///   - completionHandler: 完成回呼。非同步路徑之回呼亦在主佇列上執行。
   public static func connectBundledCoreLexicon(
     textMapPath: String,
     validateValues: Bool = true,
+    config: Config? = nil,
     completionHandler: (@Sendable (Bool) -> ())? = nil
   ) {
     guard let resolvedPath = resolveTextMapPath(from: textMapPath) else {
@@ -51,11 +56,20 @@ extension LXAssembly.LXFacade {
       completionHandler?(false)
       return
     }
+    let useFileBackedMapping = (config ?? Config()).coreLexiconMMAPEnabled
+    if !useFileBackedMapping { vCLMLog("Core lexicon MMAP disabled: \(resolvedPath)") }
 
     if !asyncLoadingUserData {
       do {
-        let textMapData = try Data(contentsOf: URL(fileURLWithPath: resolvedPath), options: [.mappedIfSafe])
-        let newTrie = try VanguardTrie.TextMapTrie(data: textMapData, validateValues: validateValues)
+        let textMapData = try readCoreLexiconData(
+          at: resolvedPath,
+          useFileBackedMapping: useFileBackedMapping
+        )
+        let newTrie = try VanguardTrie.TextMapTrie(
+          data: textMapData,
+          validateValues: validateValues,
+          useFileBackedMapping: useFileBackedMapping
+        )
         factoryTrie = newTrie
         vCLMLog("Bundled core lexicon loading complete: \(resolvedPath)")
         completionHandler?(true)
@@ -70,8 +84,15 @@ extension LXAssembly.LXFacade {
       LXAssembly.fileHandleQueue.async {
         mainSync {
           do {
-            let textMapData = try Data(contentsOf: URL(fileURLWithPath: resolvedPath), options: [.mappedIfSafe])
-            let newTrie = try VanguardTrie.TextMapTrie(data: textMapData, validateValues: validateValues)
+            let textMapData = try Self.readCoreLexiconData(
+              at: resolvedPath,
+              useFileBackedMapping: useFileBackedMapping
+            )
+            let newTrie = try VanguardTrie.TextMapTrie(
+              data: textMapData,
+              validateValues: validateValues,
+              useFileBackedMapping: useFileBackedMapping
+            )
             factoryTrie = newTrie
             vCLMLog("Bundled core lexicon async loading complete: \(resolvedPath)")
             completionHandler?(true)
@@ -93,10 +114,12 @@ extension LXAssembly.LXFacade {
   /// - Parameters:
   ///   - textMapPath: 副廠核心辭典之路徑。
   ///   - validateValues: 是否逐行驗證 VALUES。外部檔案維持嚴格驗證。
+  ///   - config: 載入方式之設定；語義同 ``connectBundledCoreLexicon(textMapPath:validateValues:config:completionHandler:)``。
   ///   - completionHandler: 完成回呼。非同步路徑之回呼亦在主佇列上執行。
   public static func connectAftermarketCoreLexicon(
     textMapPath: String,
     validateValues: Bool = true,
+    config: Config? = nil,
     completionHandler: (@Sendable (Bool) -> ())? = nil
   ) {
     guard let resolvedPath = resolveTextMapPath(from: textMapPath) else {
@@ -104,11 +127,20 @@ extension LXAssembly.LXFacade {
       completionHandler?(false)
       return
     }
+    let useFileBackedMapping = (config ?? Config()).coreLexiconMMAPEnabled
+    if !useFileBackedMapping { vCLMLog("Aftermarket core lexicon MMAP disabled: \(resolvedPath)") }
 
     if !asyncLoadingUserData {
       do {
-        let textMapData = try Data(contentsOf: URL(fileURLWithPath: resolvedPath), options: [.mappedIfSafe])
-        let newTrie = try VanguardTrie.TextMapTrie(data: textMapData, validateValues: validateValues)
+        let textMapData = try readCoreLexiconData(
+          at: resolvedPath,
+          useFileBackedMapping: useFileBackedMapping
+        )
+        let newTrie = try VanguardTrie.TextMapTrie(
+          data: textMapData,
+          validateValues: validateValues,
+          useFileBackedMapping: useFileBackedMapping
+        )
         FactoryDictionary.shared.aftermarketTrie = newTrie
         vCLMLog("Aftermarket core lexicon loading complete: \(resolvedPath)")
         completionHandler?(true)
@@ -123,8 +155,15 @@ extension LXAssembly.LXFacade {
       LXAssembly.fileHandleQueue.async {
         mainSync {
           do {
-            let textMapData = try Data(contentsOf: URL(fileURLWithPath: resolvedPath), options: [.mappedIfSafe])
-            let newTrie = try VanguardTrie.TextMapTrie(data: textMapData, validateValues: validateValues)
+            let textMapData = try Self.readCoreLexiconData(
+              at: resolvedPath,
+              useFileBackedMapping: useFileBackedMapping
+            )
+            let newTrie = try VanguardTrie.TextMapTrie(
+              data: textMapData,
+              validateValues: validateValues,
+              useFileBackedMapping: useFileBackedMapping
+            )
             FactoryDictionary.shared.aftermarketTrie = newTrie
             vCLMLog("Aftermarket core lexicon async loading complete: \(resolvedPath)")
             completionHandler?(true)
@@ -137,6 +176,20 @@ extension LXAssembly.LXFacade {
       }
       return
     }
+  }
+
+  /// 依當前偏好求出核心辭典載入所需之設定。
+  ///
+  /// 載入係行程級之動作（寫入 `FactoryDictionary.shared`），任一 `LXFacade` 實例之 `config`
+  /// 皆可能是另一份、亦可能尚未 `syncPrefs()`；故兩支連線 API 之呼叫端一律經此取用
+  /// 「偏好 → `Config`」之單一出處，而不自行拼裝。
+  public static func makeCoreLexiconConfig(
+    from prefs: any PrefMgrProtocol = PrefMgr.sharedSansDidSetOps
+  )
+    -> Config {
+    var config = Config()
+    config.coreLexiconMMAPEnabled = prefs.coreLexiconMMAPEnabled
+    return config
   }
 
   /// 斷開**本實例**所持之原廠核心辭典（兩份實例一併釋放）。
@@ -757,6 +810,20 @@ extension LXAssembly.LXFacade {
 
     grams.append(contentsOf: extraHalfWidthGrams)
     return grams
+  }
+
+  /// 讀入核心辭典 `.txtMap` 之內容。
+  ///
+  /// `useFileBackedMapping` 為假者以普通讀取取回（整份落於堆）；為真者以 `.mappedIfSafe`
+  /// 讓系統按需映射——後者不計 footprint，卻會令載入走檔案頁。
+  private static func readCoreLexiconData(
+    at path: String,
+    useFileBackedMapping: Bool
+  )
+    throws -> Data {
+    let url = URL(fileURLWithPath: path)
+    guard useFileBackedMapping else { return try Data(contentsOf: url) }
+    return try Data(contentsOf: url, options: [.mappedIfSafe])
   }
 
   private static func resolveTextMapPath(from incomingPath: String) -> String? {

@@ -22,16 +22,21 @@ extension VanguardTrie {
   /// 而同量之匿名配置則全額計入）。
   ///
   /// 無法建立映射時（唯讀沙盒、非 POSIX 平台、磁碟已滿、暫存目錄不可寫）自動退回
-  /// 匿名記憶體：行為與純堆積版本相同，只是不吃這項好處。
+  /// 匿名記憶體：行為與純堆積版本相同，只是不吃這項好處。呼叫端亦得**主動**要求退回
+  /// 匿名（`useFileBackedMapping: false`），供偏好設定關閉 MMAP 時使用。
   final class MappedArena {
     // MARK: Lifecycle
 
-    /// - Parameter capacity: 需求位元組數之上界。各段配置按 16 bytes 對齊，
-    ///   故實際映射長度另加對齊餘裕；呼叫端不必自行計入。
-    init(capacity: Int) {
+    /// - Parameters:
+    ///   - capacity: 需求位元組數之上界。各段配置按 16 bytes 對齊，
+    ///     故實際映射長度另加對齊餘裕；呼叫端不必自行計入。
+    ///   - useFileBackedMapping: 是否把索引放進檔案映射區域。傳 `false` 者逕用匿名記憶體、
+    ///     完全不碰暫存檔——供「停用 MMAP」時使用：慢速儲存裝置上，映射頁之寫回會拖長
+    ///     載入時間；代價是索引改計入行程之 dirty footprint。
+    init(capacity: Int, useFileBackedMapping: Bool = true) {
       let rounded = Swift.max(capacity, 0) + Self.alignmentSlack
       self.capacity = rounded
-      if let mapping = Self.makeFileBackedMapping(capacity: rounded) {
+      if useFileBackedMapping, let mapping = Self.makeFileBackedMapping(capacity: rounded) {
         self.base = mapping
         self.isFileBacked = true
       } else {

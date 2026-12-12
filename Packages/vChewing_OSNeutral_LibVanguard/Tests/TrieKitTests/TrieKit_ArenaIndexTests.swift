@@ -107,6 +107,45 @@ struct TrieKitArenaIndexTests {
     #endif
   }
 
+  /// 關掉檔案映射後，索引須改住匿名記憶體，而查詢語義一字不變。
+  ///
+  /// 此即偏好 `kCoreLexiconMMAPEnabled` 關閉時所走之路徑：慢速儲存裝置上，
+  /// 映射頁之寫回會拖長載入時間，故須能整段繞開暫存檔。
+  @Test("[TrieKit] Disabling the file-backed mapping keeps queries identical")
+  func testDisabledFileBackedMappingKeepsQueriesIdentical() throws {
+    let textMap = Self.sharedInitialsTextMap
+    let mapped = try VanguardTrie.TextMapTrie(data: Data(textMap.utf8))
+    let anonymous = try VanguardTrie.TextMapTrie(
+      data: Data(textMap.utf8),
+      useFileBackedMapping: false
+    )
+    // 該平臺本即退回匿名，故只驗「確實不是映射」；其餘平臺另驗映射確實成立。
+    #expect(anonymous.isIndexFileBacked == false)
+    #if !os(Windows)
+      #expect(mapped.isIndexFileBacked)
+    #endif
+
+    let queries: [[String]] = [["ㄅ"], ["ㄅ", "ㄚ"], ["ㄅ", "ㄚ", "ㄇ"], ["ㄅ", "ㄛ"], ["ㄆ", "ㄚ"]]
+    for reading in queries {
+      for partiallyMatch in [false, true] {
+        let expected = mapped.getNodes(
+          keyArray: reading,
+          filterType: .init(rawValue: 5),
+          partiallyMatch: partiallyMatch,
+          longerSegment: false
+        ).map(\.readingKey).sorted()
+        let actual = anonymous.getNodes(
+          keyArray: reading,
+          filterType: .init(rawValue: 5),
+          partiallyMatch: partiallyMatch,
+          longerSegment: false
+        ).map(\.readingKey).sorted()
+        #expect(actual == expected, "\(reading) partial=\(partiallyMatch)")
+        #expect(!actual.isEmpty, "\(reading) partial=\(partiallyMatch)")
+      }
+    }
+  }
+
   // MARK: Private
 
   /// 五把讀音鍵共用同一個首初聲、且分段數不一：足以把「初聲桶分組」之差異曝露出來。

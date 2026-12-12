@@ -19,10 +19,15 @@ extension VanguardTrie {
   public final class TextMapTrie {
     // MARK: Lifecycle
 
-    /// - Parameter validateValues: 是否逐行驗證 VALUES 區段。預設 `true`。
-    ///   受信任、且已由 app 簽章保護的 bundled TextMap 可傳 `false` 以省下整段
-    ///   驗證成本；外部匯入的 TextMap 仍應維持 `true`。
-    public init(data: Data, validateValues: Bool = true) throws {
+    /// - Parameters:
+    ///   - data: TextMap 之內容。其本身是否以檔案映射讀入，由呼叫端決定。
+    ///   - validateValues: 是否逐行驗證 VALUES 區段。預設 `true`。
+    ///     受信任、且已由 app 簽章保護的 bundled TextMap 可傳 `false` 以省下整段
+    ///     驗證成本；外部匯入的 TextMap 仍應維持 `true`。
+    ///   - useFileBackedMapping: 索引是否住檔案映射區域（`MappedArena`）。預設 `true`；
+    ///     傳 `false` 者索引改住匿名記憶體，完全不碰暫存檔——供偏好
+    ///     `kCoreLexiconMMAPEnabled` 關閉時使用（見 `MappedArena` 之說明）。查詢語義不受影響。
+    public init(data: Data, validateValues: Bool = true, useFileBackedMapping: Bool = true) throws {
       self.rawData = data
 
       let bounds = try Self.locatePragmaBounds(in: data)
@@ -38,8 +43,9 @@ extension VanguardTrie {
       self.isTyping = header.isTyping
       self.defaultProbs = header.defaultProbs
 
-      // 索引一律住 `MappedArena`（檔案映射區域），不住匿名堆：映射頁是可回收的檔案頁，
-      // 不計入行程之 dirty footprint。容量於此一次算定：逐段取上界、配置只進不退。
+      // 索引預設住 `MappedArena`（檔案映射區域），不住匿名堆：映射頁是可回收的檔案頁，
+      // 不計入行程之 dirty footprint。呼叫端得要求改住匿名記憶體（見 `useFileBackedMapping`）。
+      // 容量於此一次算定：逐段取上界、配置只進不退。
       let valueLineCapacity = Self.countValueLineOffsets(
         in: data,
         from: bounds.valuesContentStart,
@@ -58,7 +64,8 @@ extension VanguardTrie {
       let arena = VanguardTrie.MappedArena(
         capacity: valueLineCapacity * MemoryLayout<UInt32>.stride
           + keyLineStats.lineCapacity * perKeyLineBytes
-          + keyLineStats.initialsByteCapacity
+          + keyLineStats.initialsByteCapacity,
+        useFileBackedMapping: useFileBackedMapping
       )
 
       let valuesLineOffsets = Self.fillValueLineOffsets(
