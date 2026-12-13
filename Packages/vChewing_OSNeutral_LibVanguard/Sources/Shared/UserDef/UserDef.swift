@@ -47,6 +47,8 @@ public enum UserDef: String, CaseIterable, Identifiable, Sendable {
   ///
   /// 只影響「怎麼載入」、不影響查詢結果；變更後須重新載入核心辭典方生效。
   case kCoreLexiconMMAPEnabled = "CoreLexiconMMAPEnabled"
+  /// 是否啟用外部候選字重排模型。預設 `false`；只重排選字窗內既有的單字候選。
+  case kUseExternalReranker = "UseExternalReranker"
   case kKanjiConversionPreferences = "KanjiConversionPreferences"
   case kKeyboardParser4Pinyin = "KeyboardParser4Pinyin"
   case kKeyboardParser4Zhuyin = "KeyboardParser4Zhuyin"
@@ -726,6 +728,7 @@ extension UserDef {
     case .kCheckUpdateAutomatically: return .bool(false)
     case .kUseAftermarketCoreLexicon: return .bool(false)
     case .kCoreLexiconMMAPEnabled: return .bool(true)
+    case .kUseExternalReranker: return .bool(false)
     case .kKanjiConversionPreferences: return .integer(0)
     case .kKeyboardParser4Pinyin: return .integer(100)
     case .kKeyboardParser4Dualpin: return .integer(201) // 微軟雙拼（`ofDualpinMSPY`）。
@@ -914,6 +917,10 @@ extension UserDef {
     case .kCoreLexiconMMAPEnabled: return .init(
         userDef: self, shortTitle: "i18n:UserDef.kCoreLexiconMMAPEnabled.shortTitle",
         description: "i18n:UserDef.kCoreLexiconMMAPEnabled.description"
+      )
+    case .kUseExternalReranker: return .init(
+        userDef: self, shortTitle: "i18n:UserDef.kUseExternalReranker.shortTitle",
+        description: "i18n:UserDef.kUseExternalReranker.description"
       )
     case .kKanjiConversionPreferences: return .init(
         userDef: self, shortTitle: "i18n:UserDef.kKanjiConversionPreferences.shortTitle",

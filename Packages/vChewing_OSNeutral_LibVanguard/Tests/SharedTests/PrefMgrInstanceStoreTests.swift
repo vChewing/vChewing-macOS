@@ -34,6 +34,17 @@ struct PrefMgrInstanceStoreTests {
     #expect(OSUtils.defaultsStore === globalStore)
   }
 
+  @Test("UseExternalReranker 預設關，且綁定注入容器")
+  func externalRerankerDefaultsOff() {
+    let store = InMemoryDefaultsStore()
+    let prefs = PrefMgr(store: store)
+    #expect((UserDef.kUseExternalReranker.dataType.defaultValue as? Bool) == false)
+    #expect(!prefs.useExternalReranker)
+    prefs.useExternalReranker = true
+    #expect(prefs.useExternalReranker)
+    #expect(store.object(forKey: UserDef.kUseExternalReranker.rawValue) as? Bool == true)
+  }
+
   @Test("注入容器之實例：didSet 回呼照常觸發")
   func didSetStillFiresOnInjectedStore() {
     let store = InMemoryDefaultsStore()

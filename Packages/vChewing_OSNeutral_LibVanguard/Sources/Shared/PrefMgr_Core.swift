@@ -46,6 +46,7 @@ public final class PrefMgr: PrefMgrProtocol, Sendable {
     _checkUpdateAutomatically.store = store
     _useAftermarketCoreLexicon.store = store
     _coreLexiconMMAPEnabled.store = store
+    _useExternalReranker.store = store
     _replaceSymbolMenuNodeWithUserSuppliedData.store = store
     _cassettePath.store = store
     _userDataFolderSpecified.store = store
@@ -244,6 +245,9 @@ public final class PrefMgr: PrefMgrProtocol, Sendable {
 
   @AppProperty(userDef: .kCoreLexiconMMAPEnabled)
   public var coreLexiconMMAPEnabled: Bool
+
+  @AppProperty(userDef: .kUseExternalReranker)
+  public var useExternalReranker: Bool
 
   @AppProperty(userDef: .kReplaceSymbolMenuNodeWithUserSuppliedData)
   public var replaceSymbolMenuNodeWithUserSuppliedData: Bool

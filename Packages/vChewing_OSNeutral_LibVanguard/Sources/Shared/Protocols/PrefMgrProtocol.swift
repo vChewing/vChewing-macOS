@@ -27,6 +27,7 @@ public protocol PrefMgrProtocol {
   var mostRecentInputMode: String { get set }
   var useAftermarketCoreLexicon: Bool { get set }
   var coreLexiconMMAPEnabled: Bool { get set }
+  var useExternalReranker: Bool { get set }
   var checkUpdateAutomatically: Bool { get set }
   var cassettePath: String { get set }
   var userDataFolderSpecified: String { get set }
