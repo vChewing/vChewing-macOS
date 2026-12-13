@@ -35,6 +35,39 @@ extension Homa.Assembler {
       limit: limit
     )
   }
+
+  /// 只保留「整條路徑皆為窗內 unigram」的候選；baseline 不合格時回 `nil`。
+  ///
+  /// 這是 P402 的 eligibility filter：不擴窗、不注入、不補候選。`nil` 代表整次跳過
+  /// rerank，呼叫端應保留 `assemble()` 的統計首選。
+  /// - Parameter limit: 先向 `nBest` 取幾條；預設 8。
+  /// - Returns: 第一條必為 baseline；若 baseline 不全 eligible 則回 `nil`。
+  public func eligibleRerankCandidates(limit: Int = 8) -> [Homa.CandidatePath]? {
+    let paths = nBest(limit: limit)
+    guard let baseline = paths.first, isEligibleForRerank(baseline) else { return nil }
+    let eligible = paths.filter(isEligibleForRerank)
+    return eligible.isEmpty ? nil : eligible
+  }
+
+  /// 逐格核對：座標可尋址、元圖確為該節點之 unigram、文字與路徑一致。
+  /// internal 供測試直接檢查單一路徑；對外只經 `eligibleRerankCandidates`。
+  func isEligibleForRerank(_ path: Homa.CandidatePath) -> Bool {
+    guard path.steps.count == path.grams.count else { return false }
+    for (step, gram) in zip(path.steps, path.grams) {
+      guard step.position >= 0, step.segLength > 0,
+            step.position + step.segLength <= config.keys.count,
+            let node = config.segments[step.position][step.segLength],
+            node.grams.indices.contains(Int(step.gramOrder))
+      else { return false }
+      let addressed = node.grams[Int(step.gramOrder)]
+      guard addressed.isUnigram, addressed.current == gram.value else { return false }
+      let unigramValues = Set(
+        node.grams.lazy.filter { $0.previous == nil && $0.anterior == nil }.map(\.current)
+      )
+      guard unigramValues.contains(gram.value) else { return false }
+    }
+    return true
+  }
 }
 
 // MARK: - Homa.PathFinder

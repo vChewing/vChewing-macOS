@@ -45,6 +45,6 @@ extension Homa {
     public let score: Double
 
     public var text: String { grams.map(\.value).joined() }
-    public var readingKeys: [String] { grams.flatMap(\.keyArray) }
+    public var readingKeys: [[String]] { grams.map(\.keyArray) }
   }
 }
