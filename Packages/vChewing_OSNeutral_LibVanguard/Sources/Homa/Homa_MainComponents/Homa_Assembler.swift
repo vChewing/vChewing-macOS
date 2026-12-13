@@ -43,6 +43,10 @@ extension Homa {
       self.gramQueryCacheOrder = target.gramQueryCacheOrder
       self.pathFinderPlanCache = target.pathFinderPlanCache
       self.mostRecentPathScore = target.mostRecentPathScore
+      self.rerankOverlay = target.rerankOverlay
+      self.overlayGeneration = target.overlayGeneration
+      self.overlayCursor = target.overlayCursor
+      self.editGeneration = target.editGeneration
       self.contextWordTokens = target.contextWordTokens
       self.contextFilterActive = target.contextFilterActive
       self.contextFilterNeedsRefresh = target.contextFilterNeedsRefresh
@@ -89,6 +93,14 @@ extension Homa {
     ///   對模組外部維持唯讀。
     public internal(set) var mostRecentPathScore: Double = .init(Int32.min)
 
+    /// P404：目前套用的 rerank 路徑。`nil` 表示走原 DP。
+    public internal(set) var rerankOverlay: Homa.CandidatePath?
+    /// 套用 overlay 時的 generation；與 `editGeneration` 相同才有效。
+    public internal(set) var overlayGeneration: Int = 0
+
+    /// 目前編輯世代。任何結構性編輯、游標移動、覆寫、清空都會遞增。
+    public var rerankGeneration: Int { editGeneration }
+
     /// 最近一次組句結果。
     public var assembledSentence: [GramInPath] {
       get { config.assembledSentence }
@@ -119,13 +131,21 @@ extension Homa {
     /// 該組字器的敲字游標位置。
     public var cursor: Int {
       get { config.cursor }
-      set { config.cursor = newValue }
+      set {
+        guard newValue != config.cursor else { return }
+        config.cursor = newValue
+        invalidateRerankOverlay()
+      }
     }
 
     /// 該組字器的標記器（副游標）位置。
     public var marker: Int {
       get { config.marker }
-      set { config.marker = newValue }
+      set {
+        guard newValue != config.marker else { return }
+        config.marker = newValue
+        invalidateRerankOverlay()
+      }
     }
 
     /// 該軌格內可以允許的最大幅節長度。
@@ -175,6 +195,7 @@ extension Homa {
     /// 將已經被插入的索引鍵陣列與幅節單元陣列（包括其內的節點）全部清空。
     /// 最近一次的組句結果陣列也會被清空。游標跳轉換算表也會被清空。
     public func clear() {
+      invalidateRerankOverlay()
       config.clear()
       gramQueryCache.removeAll(keepingCapacity: true)
       gramQueryCacheOrder.removeAll(keepingCapacity: true)
@@ -203,6 +224,7 @@ extension Homa {
       guard !givenKeys.isEmpty, givenKeys.allSatisfy(\.isValid) else {
         throw Homa.Exception.givenKeyIsEmpty
       }
+      invalidateRerankOverlay()
       let gridBackup = segments
       if cursor != keys.count {
         // 中途插入會令既有前綴變更：下次重建須走無過濾之全量路徑。
@@ -265,6 +287,7 @@ extension Homa {
       guard !isCursorAtAssemblerEdge(direction: direction) else {
         throw Homa.Exception.deleteKeyAgainstBorder
       }
+      invalidateRerankOverlay()
       let isBackSpace: Bool = direction == .rear ? true : false
       let removedIndex = cursor - (isBackSpace ? 1 : 0)
       // 刪鍵**不必**令前文過濾失效：候選詞集合只增不減（超集），而刪鍵只會令
@@ -391,6 +414,7 @@ extension Homa {
     /// 根據當前狀況更新整個組字器的節點文脈。
     /// - Parameter updateBehavior: 節點資料更新模式，預設僅為空缺幅節建立新節點。
     public func assignNodes(updateBehavior: NodeUpdateBehavior = .fillVacancies) throws {
+      invalidateRerankOverlay()
       var effectiveBehavior = updateBehavior
       if contextFilterNeedsRefresh {
         effectiveBehavior = .refreshExisting
@@ -503,6 +527,11 @@ extension Homa {
 
     // MARK: Internal
 
+    /// 內部編輯世代；`rerankGeneration` 對外唯讀。
+    private(set) var editGeneration: Int = 0
+    /// overlay 套用時的游標；游標一動即失效。
+    var overlayCursor: Int = 0
+
     /// 依節點元圖陣列之首筆識別碼快取的組句候選索引。
     ///
     /// 識別碼於節點每次重新收治時都會更新，故舊條目自然失效、不會誤用；組字器副本
@@ -519,6 +548,14 @@ extension Homa {
     internal var contextFilterActive = true
     /// 是否需要在下次 assignNodes 先做一次無過濾之全量重建。
     internal var contextFilterNeedsRefresh = false
+
+    /// 作廢目前的 rerank overlay；不改句、不改分數，只讓下一次 `assemble()` 走 DP。
+    func invalidateRerankOverlay() {
+      editGeneration &+= 1
+      rerankOverlay = nil
+      overlayGeneration = 0
+      overlayCursor = 0
+    }
 
     // MARK: Private
 

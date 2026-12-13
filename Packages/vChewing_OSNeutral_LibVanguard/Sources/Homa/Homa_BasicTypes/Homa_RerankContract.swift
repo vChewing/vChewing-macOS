@@ -69,3 +69,17 @@ extension Homa.RerankRequest {
     return order
   }
 }
+
+// MARK: - Homa.RerankApplyError
+
+extension Homa {
+  /// P404：apply 交易失敗的原因。任何一項失敗都不得留下半套組字。
+  public enum RerankApplyError: Error, Equatable, Sendable {
+    /// 傳入的 generation 已過期（使用者已編輯、換游標或清空）。
+    case staleGeneration(expected: Int, actual: Int)
+    /// 路徑不是 eligible 的窗內 unigram 路徑。
+    case ineligiblePath
+    /// 某一步的候選不在該節點的候選窗內。
+    case candidateNotInWindow(position: Int)
+  }
+}

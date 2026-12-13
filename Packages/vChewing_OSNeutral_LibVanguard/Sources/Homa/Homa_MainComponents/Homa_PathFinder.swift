@@ -11,6 +11,17 @@ extension Homa.Assembler {
   /// - Returns: 組句結果（已選字詞陣列）。
   @discardableResult
   public func assemble() -> [Homa.GramInPath] {
+    if let overlay = rerankOverlay,
+       overlayGeneration == editGeneration,
+       overlayCursor == cursor,
+       overlay.steps.count == overlay.grams.count {
+      assembledSentence = overlay.grams
+      mostRecentPathScore = overlay.score
+      return assembledSentence
+    }
+    rerankOverlay = nil
+    overlayGeneration = 0
+    overlayCursor = 0
     var finalScore = Double(Int32.min)
     let result = Homa.PathFinder.run(
       config: &config,
@@ -20,6 +31,84 @@ extension Homa.Assembler {
     mostRecentPathScore = finalScore
     assembledSentence = result
     return assembledSentence
+  }
+
+  /// P404：把一條 eligible 路徑套成目前的組字結果，並保留可回滾的交易邊界。
+  ///
+  /// 只接受窗口內的 unigram 路徑；任何一步不合格即整次拒絕，不留下半套狀態。
+  /// - Parameters:
+  ///   - path: `eligibleRerankCandidates` 回傳的候選路徑之一。
+  ///   - generation: 呼叫端在建立 request 時取得的 `rerankGeneration`。
+  /// - Returns: 套用後的組句結果。
+  @discardableResult
+  public func apply(path: Homa.CandidatePath, generation: Int) throws -> [Homa.GramInPath] {
+    guard generation == editGeneration else {
+      throw Homa.RerankApplyError.staleGeneration(
+        expected: editGeneration,
+        actual: generation
+      )
+    }
+    guard isEligibleForRerank(path), path.steps.count == path.grams.count else {
+      throw Homa.RerankApplyError.ineligiblePath
+    }
+    var expectedStart = 0
+    for (step, gram) in zip(path.steps, path.grams) {
+      guard step.position == expectedStart,
+            step.segLength > 0,
+            let node = segments[step.position][step.segLength],
+            node.grams.indices.contains(Int(step.gramOrder))
+      else { throw Homa.RerankApplyError.ineligiblePath }
+      let addressed = node.grams[Int(step.gramOrder)]
+      guard addressed.isUnigram,
+            addressed.keyArray == gram.keyArray,
+            addressed.current == gram.value
+      else { throw Homa.RerankApplyError.ineligiblePath }
+      guard node.grams.contains(where: {
+        $0.isUnigram && $0.keyArray == gram.keyArray && $0.current == gram.value
+      }) else { throw Homa.RerankApplyError.candidateNotInWindow(position: step.position) }
+      expectedStart += step.segLength
+    }
+    guard expectedStart == keys.count else { throw Homa.RerankApplyError.ineligiblePath }
+
+    let oldSentence = assembledSentence
+    let oldScore = mostRecentPathScore
+    let oldOverlay = rerankOverlay
+    let oldOverlayGeneration = overlayGeneration
+    let oldOverlayCursor = overlayCursor
+    var oldSelections: [(position: Int, segLength: Int, gramIndex: Int)] = []
+    for (position, segment) in segments.enumerated() {
+      for (segLength, node) in segment {
+        oldSelections.append((position, segLength, node.currentGramIndex))
+      }
+    }
+
+    do {
+      for step in path.steps {
+        guard var node = segments[step.position][step.segLength] else {
+          throw Homa.RerankApplyError.ineligiblePath
+        }
+        node.adopt(gramIndex: Int(step.gramOrder))
+        segments[step.position][step.segLength] = node
+      }
+      rerankOverlay = path
+      overlayGeneration = generation
+      overlayCursor = cursor
+      assembledSentence = path.grams
+      mostRecentPathScore = path.score
+      return assembledSentence
+    } catch {
+      for item in oldSelections {
+        guard var node = segments[item.position][item.segLength] else { continue }
+        node.adopt(gramIndex: item.gramIndex)
+        segments[item.position][item.segLength] = node
+      }
+      assembledSentence = oldSentence
+      mostRecentPathScore = oldScore
+      rerankOverlay = oldOverlay
+      overlayGeneration = oldOverlayGeneration
+      overlayCursor = oldOverlayCursor
+      throw error
+    }
   }
 
   /// 求出至多 `limit` 條互異的完整組句候選，不寫回任何節點狀態。
