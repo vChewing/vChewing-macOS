@@ -43,6 +43,10 @@ public protocol SessionProtocol: AnyObject, CtlCandidateDelegate,
   var previouslyHandledEvents: [KBEvent] { get set }
   /// 用來標記當前副本是否已處於活動狀態。
   var isActivated: Bool { get set }
+  /// P403：本會話已送出、可供 rerank 使用之前文（上限 256 graphemes）。
+  var rerankContext: String { get }
+  func clearRerankContext()
+  func appendRerankContext(_ text: String)
   /// 最近一個被 set 的 marked text。
   var recentMarkedText: (text: NSAttributedString?, selectionRange: NSRange?) { get set }
   /// 當前選字窗是否為縱向。（縱排輸入時，只會啟用縱排選字窗。）
@@ -196,6 +200,7 @@ extension SessionProtocol {
   }
 
   public func performServerDeactivation() {
+    clearRerankContext()
     guard Self.current?.id != id else { return }
     isActivated = false
     // `resetInputHandler()` 會自動搞定 Empty 狀態。
@@ -215,6 +220,7 @@ extension SessionProtocol {
   }
 
   public func performServerActivation() {
+    clearRerankContext()
     // 延遲 0.05s 執行打字模式提示，以避免 flickering、避免被緊跟著 Server Activation 執行
     // 的 setValue 連續技打斷（所有操作都在 MainActor 上，不會有時序錯亂）。
     // 快速路徑與完整路徑皆由此 defer 收尾，僅需撰寫一次；單元測試環境同步執行（bypass）。

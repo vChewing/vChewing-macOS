@@ -314,6 +314,76 @@ extension LibVanguardTestsRoot.InputHandlerTests {
       #expect(testSession.state.displayedText == dispTextPriorToAction)
     }
 
+    // MARK: - P403 前文與邊界
+
+    @Test("P403 rerank context accumulates committed text only")
+    func rerankContextAccumulatesCommit() {
+      testSession.commit(text: "甲乙")
+      #expect(testSession.rerankContext == "甲乙")
+      testSession.clearRerankContext()
+      #expect(testSession.rerankContext.isEmpty)
+    }
+
+    @Test("P403 rerank context keeps the last 256 graphemes")
+    func rerankContextCapsAt256() {
+      let text = String(repeating: "0123456789", count: 30)
+      testSession.commit(text: text)
+      #expect(testSession.rerankContext.count == 256)
+      #expect(testSession.rerankContext == String(text.suffix(256)))
+    }
+
+    @Test("P403 activation and deactivation clear rerank context")
+    func rerankContextClearedOnLifecycle() {
+      testSession.commit(text: "甲")
+      #expect(!testSession.rerankContext.isEmpty)
+      testSession.performServerActivation()
+      #expect(testSession.rerankContext.isEmpty)
+      testSession.commit(text: "乙")
+      #expect(!testSession.rerankContext.isEmpty)
+      testSession.performServerDeactivation()
+      #expect(testSession.rerankContext.isEmpty)
+    }
+
+    @Test("P403 secure input gate drops and clears context")
+    func rerankContextSecureInputGate() {
+      testSession.isSecureEventInputEnabledProvider = { true }
+      testSession.appendRerankContext("秘密")
+      #expect(testSession.rerankContext.isEmpty)
+      testSession.isSecureEventInputEnabledProvider = { false }
+      #expect(testSession.rerankContext.isEmpty)
+      testSession.appendRerankContext("甲")
+      #expect(testSession.rerankContext == "甲")
+    }
+
+    @Test("P403 segment boundary includes cursor and explicit node edges")
+    func segmentBoundaryFromSession() throws {
+      try testHandler.assembler.insertKey("ㄗㄚˊ")
+      try testHandler.assembler.insertKey("ㄉㄜ˙")
+      guard var boundary = testSession.currentSegmentBoundary else {
+        Issue.record("Missing segment boundary.")
+        return
+      }
+      #expect(boundary.keyCount == 2)
+      #expect(boundary.cursor == 2)
+      #expect(boundary.boundaries.contains(0))
+      #expect(boundary.boundaries.contains(2))
+
+      guard let node = testHandler.assembler.config.segments[0][1],
+            let gram = node.grams.first else {
+        Issue.record("Missing node for explicit override.")
+        return
+      }
+      try testHandler.assembler.overrideCandidate(
+        Homa.CandidatePair(keyArray: gram.keyArray, value: gram.current),
+        at: 0,
+        type: .withSpecified,
+        isExplicitlyOverridden: true
+      )
+      boundary = testSession.currentSegmentBoundary ?? boundary
+      #expect(boundary.boundaries.contains(0))
+      #expect(boundary.boundaries.contains(1))
+    }
+
     // MARK: - 卡匣資料輔助
 
     func withSynchronousLXUserData(_ body: () -> ()) {

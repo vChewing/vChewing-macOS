@@ -5,6 +5,10 @@
 import Foundation
 import SwiftExtension
 
+#if canImport(Carbon)
+  import Carbon
+#endif
+
 // MARK: - InputSession
 
 public final class InputSession: SessionProtocol, Sendable {
@@ -118,6 +122,15 @@ public final class InputSession: SessionProtocol, Sendable {
     .init(location: NSNotFound, length: NSNotFound)
   }
 
+  /// 供 rerank 取用的前文；Secure Input 為真時當場清空並回空字串。
+  public var rerankContext: String {
+    guard !isSecureEventInputEnabledProvider() else {
+      rerankContextBuffer.removeAll(keepingCapacity: true)
+      return ""
+    }
+    return rerankContextBuffer
+  }
+
   /// 用以透過 ObjC proxy 安全存取 IMKTextInput（避免 Swift ARC 干擾 IMKTextInput Client 物件）。
   /// 生產環境：從 `inputControllerAssignedAddr` 解析 IMKInputSessionController；
   /// 測試環境：從 `manuallyAssignedClientProxy` 解析 FakeClient。
@@ -182,6 +195,22 @@ public final class InputSession: SessionProtocol, Sendable {
         synchronizer4LMPrefs?()
       }
     }
+  }
+
+  public func clearRerankContext() {
+    rerankContextBuffer.removeAll(keepingCapacity: true)
+  }
+
+  public func appendRerankContext(_ text: String) {
+    guard !text.isEmpty else { return }
+    guard !isSecureEventInputEnabledProvider() else {
+      clearRerankContext()
+      return
+    }
+    rerankContextBuffer.append(text)
+    let overflow = rerankContextBuffer.count - 256
+    guard overflow > 0 else { return }
+    rerankContextBuffer.removeFirst(overflow)
   }
 
   public func initInputHandler() {
@@ -301,9 +330,23 @@ public final class InputSession: SessionProtocol, Sendable {
     clearInlineDisplay()
   }
 
+  // MARK: Internal
+
+  /// 測試注入點；生產環境直接問 Carbon。Secure Input 為真時不累積、不送出。
+  var isSecureEventInputEnabledProvider: () -> Bool = {
+    #if canImport(Carbon)
+      IsSecureEventInputEnabled()
+    #else
+      false
+    #endif
+  }
+
   // MARK: Private
 
   private static var _current: InputSession?
+
+  /// P403：本會話已送出之前文。只收本輸入法實際 commit 的文字，上限 256 graphemes。
+  private var rerankContextBuffer = ""
 
   /// 依 `host` 改綁所有動作依賴（含偏好設定與辭典副本）。
   private func adoptHostDefaults() {

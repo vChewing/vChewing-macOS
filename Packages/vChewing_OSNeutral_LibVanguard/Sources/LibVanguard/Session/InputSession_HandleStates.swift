@@ -125,6 +125,7 @@ extension SessionProtocol {
       }
     }
 
+    appendRerankContext(buffer)
     asyncOnMain(bypassAsync: !isServingIMEItself || OSUtils.isRunningUnitTests) {
       doCommit(buffer)
     }
