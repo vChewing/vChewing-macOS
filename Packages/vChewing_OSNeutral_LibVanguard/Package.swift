@@ -216,6 +216,7 @@ let package = Package(
         "Shared"
         "TrieKit"
       },
+      resources: [.copy("Resources")],
       swiftSettings: buildSwiftSettings {
         .defaultIsolation(MainActor.self) // set Default Actor Isolation
       }

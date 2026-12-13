@@ -54,6 +54,8 @@ enum BenchRunner {
     ")": (29, [.shift]),
   ]
 
+  static var session: InputSession?
+
   /// 診斷用：取得會話所用之辭典 facade（與 `InputHandler` 同一個實例）。
   static var currentLMForProbe: LXAssembly.LXFacade? {
     session?.inputHandler?.currentLM
@@ -200,5 +202,4 @@ enum BenchRunner {
 
   private static let clientProxy = BenchClientProxy()
   private static let benchUI = BenchSessionUI()
-  private static var session: InputSession?
 }

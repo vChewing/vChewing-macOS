@@ -139,8 +139,8 @@ extension Homa.Assembler {
   }
 
   /// 逐格核對：座標可尋址、元圖確為該節點之 unigram、文字與路徑一致。
-  /// internal 供測試直接檢查單一路徑；對外只經 `eligibleRerankCandidates`。
-  func isEligibleForRerank(_ path: Homa.CandidatePath) -> Bool {
+  /// 對外供量測與測試直接檢查單一路徑；正常接線仍經 `eligibleRerankCandidates`。
+  public func isEligibleForRerank(_ path: Homa.CandidatePath) -> Bool {
     guard path.steps.count == path.grams.count else { return false }
     for (step, gram) in zip(path.steps, path.grams) {
       guard step.position >= 0, step.segLength > 0,

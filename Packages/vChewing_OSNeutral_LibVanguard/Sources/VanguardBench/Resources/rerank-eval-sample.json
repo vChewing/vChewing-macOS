@@ -1,0 +1,54 @@
+{
+  "cases": [
+    {
+      "id": "c01",
+      "keys": "rupwu0wu0fu4cp3cl3",
+      "expected": "今天天氣很好"
+    },
+    {
+      "id": "c02",
+      "keys": "ji3ap7u4fu3fm4d042u04u/3",
+      "expected": "我們一起去看電影"
+    },
+    {
+      "id": "c03",
+      "keys": "5k4ek7jp4wu6cp3s06",
+      "expected": "這個問題很難"
+    },
+    {
+      "id": "c04",
+      "keys": "ji3vu;3fm4vm,6vul4",
+      "expected": "我想去學校"
+    },
+    {
+      "id": "c05",
+      "keys": "au/6wu0yl3g;4182u03",
+      "expected": "明天早上八點"
+    },
+    {
+      "id": "c06",
+      "keys": "fu/3jp4vu3g.3ru0y94s83xu3",
+      "expected": "請問洗手間在哪裡"
+    },
+    {
+      "id": "c07",
+      "keys": "ao6ej0vu4",
+      "expected": "沒關係"
+    },
+    {
+      "id": "c08",
+      "keys": "2jo41j4fu3",
+      "expected": "對不起"
+    },
+    {
+      "id": "c09",
+      "keys": "vu,4vu,4su3",
+      "expected": "謝謝你"
+    },
+    {
+      "id": "c10",
+      "keys": "rupwu0ru3m,4ru3cl4",
+      "expected": "今天幾月幾號"
+    }
+  ]
+}

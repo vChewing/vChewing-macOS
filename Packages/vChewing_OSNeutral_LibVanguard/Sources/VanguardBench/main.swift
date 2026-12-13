@@ -26,6 +26,10 @@ vanguard-bench —— 以外部辭典驅動真 InputSession，量測每次按鍵
   --warmup <int>     暖機輪數（預設 10；不計入統計）。
   --reset            每輪開始前清空組字狀態（否則第二輪起會量到「狀態飽和後」的低成本）。
   --load-only        只載入辭典並印出載入耗時，不驅動按鍵。
+  --eval-corpus <path>  逐案量 N-best 覆蓋率（JSON 語料；`sample` 用內附樣本；不連網）。
+  --eval-limit <int>    N-best 之上限（預設 8）。
+  --eval-tau <double>   以「首選與次選分差 ≥ tau」標記 wouldSkip。
+  --eval-out <path>     把量測報告寫成 JSON（僅本機檔案）。
   --trusted          略過 VALUES 逐行驗證（量載入成本用；受測辭典預設嚴格）。
   --fallback <path>  基底（內建）核心辭典；`--textmap` 作為副廠核心辭典疊加其上
                      （模擬 app 之內建＋副廠雙辭典）。
@@ -66,6 +70,10 @@ struct Options {
   var queryAltProbe: [String] = []
   var delay: Double = 0
   var defaults: [(key: String, value: String)] = []
+  var evalCorpusPath: String?
+  var evalLimit: Int = 8
+  var evalTau: Double?
+  var evalOutPath: String?
   var json: Bool = false
 }
 
@@ -122,6 +130,18 @@ func parse(_ arguments: [String]) -> Options? {
       let setting = String(raw[raw.index(after: separator)...])
       guard !key.isEmpty else { return nil }
       options.defaults.append((key: key, value: setting))
+    case "--eval-corpus":
+      guard let raw = value() else { return nil }
+      options.evalCorpusPath = raw
+    case "--eval-limit":
+      guard let raw = value(), let number = Int(raw), number > 0 else { return nil }
+      options.evalLimit = number
+    case "--eval-tau":
+      guard let raw = value(), let number = Double(raw) else { return nil }
+      options.evalTau = number
+    case "--eval-out":
+      guard let raw = value() else { return nil }
+      options.evalOutPath = raw
     case "--json":
       options.json = true
     default:
@@ -254,6 +274,110 @@ if options.loadOnly {
     PrefMgr.sharedSansDidSetOps.coreLexiconMMAPEnabled ? "on" : "off",
     loadElapsedMs
   ))
+  exit(0)
+}
+
+if var corpusPath = options.evalCorpusPath {
+  if corpusPath == "sample" || corpusPath == "challenge" {
+    guard let sampleURL = Bundle.module.url(
+      forResource: "rerank-eval-\(corpusPath)",
+      withExtension: "json",
+      subdirectory: "Resources"
+    ) else {
+      FileHandle.standardError.write(Data("找不到內附語料：\(corpusPath)\n".utf8))
+      exit(2)
+    }
+    corpusPath = sampleURL.path
+  }
+  guard let data = FileManager.default.contents(atPath: corpusPath) else {
+    FileHandle.standardError.write(Data("找不到語料檔：\(corpusPath)\n".utf8))
+    exit(2)
+  }
+  let corpus: RerankEvalCorpus
+  do {
+    corpus = try JSONDecoder().decode(RerankEvalCorpus.self, from: data)
+  } catch {
+    FileHandle.standardError.write(Data("語料解析失敗：\(error)\n".utf8))
+    exit(2)
+  }
+  guard let results = BenchRunner.runRerankEval(
+    corpus: corpus,
+    limit: options.evalLimit,
+    tau: options.evalTau
+  ) else {
+    FileHandle.standardError.write(Data("會話未就緒。\n".utf8))
+    exit(3)
+  }
+  let report = RerankEvalReport(
+    corpus: corpusPath,
+    limit: options.evalLimit,
+    tau: options.evalTau,
+    summary: Homa.RerankEvalSummary(results: results),
+    results: results
+  )
+  let encoder = JSONEncoder()
+  encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+  guard let reportData = try? encoder.encode(report) else {
+    FileHandle.standardError.write(Data("報告編碼失敗。\n".utf8))
+    exit(3)
+  }
+  if let outPath = options.evalOutPath {
+    do {
+      try reportData.write(to: URL(fileURLWithPath: outPath))
+    } catch {
+      FileHandle.standardError.write(Data("報告寫入失敗：\(error)\n".utf8))
+      exit(2)
+    }
+  }
+  if options.json {
+    print(String(decoding: reportData, as: UTF8.self))
+  } else {
+    print(
+      String(
+        format: "[eval] corpus=\"%@\" cases=%d limit=%d",
+        corpusPath,
+        results.count,
+        options.evalLimit
+      )
+    )
+    for result in results {
+      let rank = result.expectedRank.map(String.init) ?? "-"
+      let gap = result.scoreGapToSecond.map { String(format: "%.4f", $0) } ?? "-"
+      print(
+        String(
+          format: "  %@ n=%d distinct=%d expectedRank=%@ gap=%@ ms=%.3f baseline=\"%@\"",
+          result.caseID,
+          result.candidateCount,
+          result.distinctCandidateCount,
+          rank,
+          gap,
+          result.nBestMilliseconds,
+          result.baselineText
+        )
+      )
+    }
+    let recall = report.summary.recallAtK
+      .sorted { (Int($0.key) ?? 0) < (Int($1.key) ?? 0) }
+      .map { "@\($0.key)=\(String(format: "%.2f", $0.value))" }
+      .joined(separator: " ")
+    print(
+      String(
+        format: "[eval] coverage=%.2f covered=%d/%d ranking=%@ eligible=%.2f nHist=%@ meanDistinct=%.2f p50=%.3fms p95=%.3fms",
+        report.summary.coverageRate,
+        report.summary.expectedPresentCount,
+        report.summary.expectedCaseCount,
+        recall,
+        report.summary.eligibleRate,
+        report.summary.candidateCountHistogram
+          .sorted { (Int($0.key) ?? 0) < (Int($1.key) ?? 0) }
+          .map { "\($0.key):\($0.value)" }
+          .joined(separator: ","),
+        report.summary.meanDistinctCandidateCount,
+        report.summary.p50Milliseconds,
+        report.summary.p95Milliseconds
+      )
+    )
+  }
   exit(0)
 }
 
