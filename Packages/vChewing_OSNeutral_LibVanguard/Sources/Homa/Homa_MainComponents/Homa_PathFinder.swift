@@ -21,6 +21,20 @@ extension Homa.Assembler {
     assembledSentence = result
     return assembledSentence
   }
+
+  /// 求出至多 `limit` 條互異的完整組句候選，不寫回任何節點狀態。
+  ///
+  /// 第一條必與 `assemble()` 的結果逐字相同。`limit <= 1` 時只回第一條。
+  /// - Parameter limit: 候選上限；預設 8。
+  /// - Returns: 依分數由高至低排列的候選路徑。
+  public func nBest(limit: Int = 8) -> [Homa.CandidatePath] {
+    guard limit > 0 else { return [] }
+    return Homa.PathFinder.findPaths(
+      config: config,
+      cache: &pathFinderPlanCache,
+      limit: limit
+    )
+  }
 }
 
 // MARK: - Homa.PathFinder
@@ -166,15 +180,9 @@ extension Homa {
       let plan: NodePlan
     }
 
-    /// 組句工具，會以 DAG 動態規劃演算法更新當前組字器的 assembledSentence。
+    /// 求解 1-best，並把勝出路徑寫回節點。
     ///
-    /// 該演算法使用動態規劃在有向無環圖中尋找具有最高分數的路徑，即最可能的字詞組合。
-    /// - Parameters:
-    ///   - config: 組字器組態。此函式只會在回溯出勝出路徑之後，把路徑上各節點的
-    ///     當前元圖同步成該路徑的選擇；推導期間不動任何節點狀態。
-    ///   - cache: 節點候選索引之快取（以節點元圖陣列之首筆識別碼為鍵）。
-    ///   - finalScore: 寫出本次 DP 的整句最佳路徑總分（不可達時為 `Double(Int32.min)`）。
-    /// - Returns: 組句結果（已選字詞陣列）。
+    /// 這是 `assemble()` 的實作；N-best 請走 `findPaths`，它不寫回任何節點。
     @discardableResult
     static func run(
       config: inout Homa.Config,
@@ -182,13 +190,33 @@ extension Homa {
       finalScore: inout Double
     )
       -> [Homa.GramInPath] {
-      var newAssembledSentence = [Homa.GramInPath]()
-      guard !config.segments.isEmpty else {
+      let paths = findPaths(config: config, cache: &cache, limit: 1)
+      guard let best = paths.first else {
         finalScore = Double(Int32.min)
-        return newAssembledSentence
+        return []
       }
+      finalScore = best.score
+      for step in best.steps {
+        config.segments[step.position][step.segLength]?.adopt(gramIndex: Int(step.gramOrder))
+      }
+      return best.grams
+    }
 
+    /// 求解至多 `limit` 條互異的完整路徑，不寫回任何節點狀態。
+    ///
+    /// 與 `run` 共用同一套候選索引與展開規則；差別只在每個
+    /// `(nextStart, Ctxt(previous:anterior:))` 保留 K 條，而不是只留一條。
+    /// K=1 時與舊行為逐字相同：同分首見者勝，且既有狀態會被就地替換，
+    /// 不改變它在 `layers` 內的展開次序。
+    static func findPaths(
+      config: Homa.Config,
+      cache: inout [FIUUID: CachedPlan],
+      limit: Int
+    )
+      -> [Homa.CandidatePath] {
+      guard limit > 0, !config.segments.isEmpty, !config.keys.isEmpty else { return [] }
       let keyCount = config.keys.count
+      let width = max(1, limit)
 
       // 先替每個節點取得（或補編）候選索引，同時收集「會被當作前文引用」的詞值。
       // 只有這些詞值才可能影響之後的估值；其餘詞值即使被記進狀態，也永遠命不中任何
@@ -224,7 +252,9 @@ extension Homa {
           var bestIrrelevant: (order: Int32, current: String, score: Double)?
           for ref in plan.unigramRefs {
             if relevantTokens.contains(ContextToken(ref.current)) {
-              if let existing = bestRelevant[ref.current], existing.score >= ref.probability { continue }
+              if let existing = bestRelevant[ref.current], existing.score >= ref.probability {
+                continue
+              }
               bestRelevant[ref.current] = (ref.order, ref.current, ref.probability)
             } else if ref.probability > (bestIrrelevant?.score ?? -.infinity) {
               bestIrrelevant = (ref.order, ref.current, ref.probability)
@@ -242,7 +272,7 @@ extension Homa {
 
       var states = [State]()
       var layers = [[Int]](repeating: [], count: keyCount + 1)
-      var layerLookup = [[Ctxt: Int]](repeating: [:], count: keyCount + 1)
+      var buckets = [[Ctxt: [Int]]](repeating: [:], count: keyCount + 1)
 
       states.append(
         .init(
@@ -258,9 +288,17 @@ extension Homa {
         )
       )
       layers[0].append(0)
-      layerLookup[0][Ctxt(previous: nil, anterior: nil)] = 0
+      buckets[0][Ctxt(previous: nil, anterior: nil)] = [0]
 
-      /// 把一筆候選接到 `parentID` 之後；同一 (位置, 前文) 只留分數最高者、同分首見者勝。
+      /// 分數高者先；同分按狀態 ID（即插入序）先者先。
+      func ordered(_ lhs: Int, _ rhs: Int) -> Bool {
+        if states[lhs].score != states[rhs].score { return states[lhs].score > states[rhs].score }
+        return lhs < rhs
+      }
+
+      /// 把一筆候選接到 `parentID` 之後；同一 (位置, 前文) 保留至多 `width` 條。
+      /// 桶未滿時追加；桶已滿時只有嚴格更高分才就地替換最差的一條，
+      /// 同分首見者勝。就地替換保留原狀態 ID，故 K=1 的展開次序與舊制一致。
       func expand(
         order: Int32,
         score: Double,
@@ -278,36 +316,31 @@ extension Homa {
           previous: relevantTokens.contains(currentToken) ? currentToken : nil,
           anterior: parent.previous
         )
-        if let existingID = layerLookup[nextStart][ctxt] {
-          guard candidateScore > states[existingID].score else { return }
-          states[existingID] = State(
-            position: nextStart - segLength,
-            previous: ctxt.previous,
-            anterior: ctxt.anterior,
-            score: candidateScore,
-            parentID: parentID,
-            gram: gram,
-            gramOrder: order,
-            isExplicit: isExplicit,
-            segLength: segLength
-          )
-        } else {
-          layerLookup[nextStart][ctxt] = states.count
-          layers[nextStart].append(states.count)
-          states.append(
-            State(
-              position: nextStart - segLength,
-              previous: ctxt.previous,
-              anterior: ctxt.anterior,
-              score: candidateScore,
-              parentID: parentID,
-              gram: gram,
-              gramOrder: order,
-              isExplicit: isExplicit,
-              segLength: segLength
-            )
-          )
+        let candidate = State(
+          position: nextStart - segLength,
+          previous: ctxt.previous,
+          anterior: ctxt.anterior,
+          score: candidateScore,
+          parentID: parentID,
+          gram: gram,
+          gramOrder: order,
+          isExplicit: isExplicit,
+          segLength: segLength
+        )
+        var bucket = buckets[nextStart][ctxt] ?? []
+        if bucket.count < width {
+          let newID = states.count
+          states.append(candidate)
+          layers[nextStart].append(newID)
+          bucket.append(newID)
+          bucket.sort(by: ordered)
+          buckets[nextStart][ctxt] = bucket
+          return
         }
+        guard let worstID = bucket.last, candidateScore > states[worstID].score else { return }
+        states[worstID] = candidate
+        bucket.sort(by: ordered)
+        buckets[nextStart][ctxt] = bucket
       }
 
       for currentStart in 0 ..< keyCount {
@@ -327,8 +360,9 @@ extension Homa {
             let isExplicit = node.isExplicitlyOverridden
             // `currentGramIndex` 於正常路徑恆在界內；此處仍先驗一次，免得任何未來的
             // 狀態改動把它弄成越界索引（`grams[order]` 會直接崩潰）。
-            let currentOrder: Int32? = node.grams.indices.contains(node.currentGramIndex)
-              ? Int32(node.currentGramIndex) : nil
+            let currentOrder: Int32? =
+              node.grams.indices.contains(node.currentGramIndex)
+                ? Int32(node.currentGramIndex) : nil
             switch node.currentOverrideType {
             case .withSpecified:
               // 舊制：取不到 `currentGram` 即無候選。
@@ -404,33 +438,36 @@ extension Homa {
         }
       }
 
-      // 終點的狀態可能不只一個（尾端還有沒被用掉的前文），取分數最高者；同分首見者勝。
-      guard var bestID = layers[keyCount].first else {
-        finalScore = Double(Int32.min)
-        return newAssembledSentence
-      }
-      for stateID in layers[keyCount] where states[stateID].score > states[bestID].score {
-        bestID = stateID
-      }
-
-      var resultReversed = [Homa.GramInPath]()
-      var cursor = bestID
-      while cursor >= 0 {
-        let state = states[cursor]
-        if let gram = state.gram {
-          resultReversed.append(.init(gram: gram, isExplicit: state.isExplicit))
-          // 只在已經確定的勝出路徑上寫回節點狀態。推導期間不去動節點，
-          // 否則同一節點會被「最後一次估值」污染，多假設之間的比較就不再可信。
-          config.segments[state.position][state.segLength]?.adopt(gramIndex: Int(state.gramOrder))
+      // 終點可能有多條；按分數與插入序排序，再按 text 去重，取前 limit 條。
+      let terminalIDs = layers[keyCount].sorted(by: ordered)
+      var result = [Homa.CandidatePath]()
+      var seenTexts = Set<String>()
+      for stateID in terminalIDs {
+        var steps = [Homa.PathStep]()
+        var grams = [Homa.GramInPath]()
+        var cursor = stateID
+        while cursor >= 0 {
+          let state = states[cursor]
+          if let gram = state.gram {
+            steps.append(
+              .init(
+                position: state.position, segLength: state.segLength, gramOrder: state.gramOrder
+              )
+            )
+            grams.append(.init(gram: gram, isExplicit: state.isExplicit))
+          }
+          cursor = state.parentID
         }
-        cursor = state.parentID
+        let candidate = Homa.CandidatePath(
+          steps: Array(steps.reversed()),
+          grams: Array(grams.reversed()),
+          score: states[stateID].score
+        )
+        guard seenTexts.insert(candidate.text).inserted else { continue }
+        result.append(candidate)
+        if result.count == width { break }
       }
-
-      finalScore = states[bestID].score
-      if !resultReversed.isEmpty {
-        newAssembledSentence = resultReversed.reversed()
-      }
-      return newAssembledSentence
+      return result
     }
 
     /// 替節點編一份候選索引。只掃一遍元圖陣列。
@@ -495,7 +532,9 @@ extension Homa {
           case (let previousToken?, nil):
             bigrams[previousToken, default: []].append(entry)
           case let (previousToken?, anteriorToken?):
-            trigrams[Ctxt(previous: previousToken, anterior: anteriorToken), default: []].append(entry)
+            trigrams[Ctxt(previous: previousToken, anterior: anteriorToken), default: []].append(
+              entry
+            )
           }
           continue
         }
@@ -526,7 +565,9 @@ extension Homa {
     @inline(__always)
     static func contextualCandidates(of plan: NodePlan, ctxt: Ctxt) -> [ContextEntry] {
       var sources = [[ContextEntry]]()
-      if let previous = ctxt.previous, let entries = plan.bigrams[previous] { sources.append(entries) }
+      if let previous = ctxt.previous, let entries = plan.bigrams[previous] {
+        sources.append(entries)
+      }
       if let entries = plan.trigrams[ctxt] { sources.append(entries) }
       if !plan.wildcardAny.isEmpty { sources.append(plan.wildcardAny) }
       if let anterior = ctxt.anterior, let entries = plan.wildcardByAnterior[anterior] {
