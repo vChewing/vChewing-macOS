@@ -2,9 +2,78 @@
 // ====================
 // This code is released under the SPDX-License-Identifier: `LGPL-3.0-or-later`.
 
+import Foundation
 import Homa
 
 extension LXAssembly {
+  /// 宿主端融合策略：weight 以宿主 log10 分數為單位乘上模型分數；margin 為覆蓋統計首選
+  /// 所需之嚴格增益；tau 為統計首選分差達標時略過模型呼叫之門檻（`0` 表示不啟用）。
+  public nonisolated struct RerankPolicy: Equatable, Sendable {
+    // MARK: Lifecycle
+
+    nonisolated public init(
+      weight: Double,
+      margin: Double,
+      tau: Double,
+      scoreBase: String = "log10"
+    ) {
+      self.weight = weight
+      self.margin = margin
+      self.tau = tau
+      self.scoreBase = scoreBase
+    }
+
+    // MARK: Public
+
+    nonisolated public let weight: Double
+    nonisolated public let margin: Double
+    nonisolated public let tau: Double
+    nonisolated public let scoreBase: String
+
+    nonisolated public var lnBase: Double? {
+      Self.lnBase(for: scoreBase)
+    }
+
+    /// 套用在原始模型分數上的換算後權重：先換成宿主 log10 尺度（`× lnBase / ln10`），
+    /// 再乘上 manifest 宣告之 `weight`。
+    nonisolated public var effectiveWeight: Double? {
+      guard let lnBase else { return nil }
+      return weight * (lnBase / log(10.0))
+    }
+
+    nonisolated public static func lnBase(for scoreBase: String) -> Double? {
+      switch scoreBase.lowercased() {
+      case "log10": log(10.0)
+      case "e", "ln": 1.0
+      case "log2": log(2.0)
+      default: nil
+      }
+    }
+
+    /// 是否因統計首選分差已達 `tau` 而略過模型呼叫。
+    nonisolated public func shouldSkipByTau(hostScores: [Double]) -> Bool {
+      guard tau > 0, hostScores.count >= 2 else { return false }
+      return hostScores[0] - hostScores[1] >= tau
+    }
+
+    /// 融合後選定候選索引；資料不合法或 `scoreBase` 不支援時回 `nil`。
+    nonisolated public func selectedIndex(
+      hostScores: [Double],
+      modelScores: [Double]
+    )
+      -> Int? {
+      guard let effectiveWeight else { return nil }
+      guard hostScores.count == modelScores.count, !hostScores.isEmpty else { return nil }
+      let fused = zip(hostScores, modelScores).map { $0 + effectiveWeight * $1 }
+      var best = 0
+      for index in 1 ..< fused.count where fused[index] > fused[best] {
+        best = index
+      }
+      guard best != 0 else { return 0 }
+      return fused[best] - fused[0] > margin ? best : 0
+    }
+  }
+
   /// 一次 rerank 的唯讀快照；`run` 不得改動 `request` 或任何組字器狀態。
   public struct RerankJob: Sendable {
     // MARK: Lifecycle
@@ -20,29 +89,32 @@ extension LXAssembly {
     nonisolated public let generation: Int
   }
 
-  /// 模型回傳的原始排序；`apply` 才負責驗證與採納。
+  /// 模型回傳的候選分數陣列（與 candidates 原序對位）；`apply` 才負責驗證與採納。
   public struct RerankResult: Sendable {
     // MARK: Lifecycle
 
-    nonisolated public init(generation: Int, order: [Int]) {
+    nonisolated public init(generation: Int, scores: [Double]) {
       self.generation = generation
-      self.order = order
+      self.scores = scores
     }
 
     // MARK: Public
 
     nonisolated public let generation: Int
-    nonisolated public let order: [Int]
+    /// 與候選原序一一對位的模型分數；宿主據 manifest 換算、融合後自行決定首選。
+    nonisolated public let scores: [Double]
   }
 
   /// `prepare → take → run → apply → free`。
   ///
-  /// `run` 只讀 job、只回 result；`apply` 自行驗 generation 與排列，失敗即整次丟棄。
+  /// `run` 只讀 job、只回 result；`apply` 自行驗 generation 與分數，失敗即整次丟棄。
   public protocol RerankBackend: AnyObject, Sendable {
+    /// 融合與跳過策略；必須在 `prepare` 前即可讀取。
+    nonisolated var policy: RerankPolicy { get }
     nonisolated func prepare() throws
     nonisolated func take(_ request: Homa.RerankRequest, generation: Int) throws -> RerankJob
     nonisolated func run(_ job: RerankJob) throws -> RerankResult
-    nonisolated func apply(_ result: RerankResult, to job: RerankJob) throws -> [Int]
+    nonisolated func apply(_ result: RerankResult, to job: RerankJob) throws -> [Double]
     nonisolated func cancel()
     nonisolated func free()
   }
@@ -62,7 +134,7 @@ extension LXAssembly {
 
   /// P402 的無模型轉接殼：只證明「接了 rerank 但沒有模型」時，順序與 P401 完全相同。
   ///
-  /// P405 起同時滿足完整生命週期；真正的評分仍留給 Process／InProcess backend。
+  /// 回傳與候選等長的等值分數，最終選擇仍由宿主融合決定（維持統計首選）。
   public final class NullRerankBackend: Homa.Reranker, RerankBackend, @unchecked Sendable {
     // MARK: Lifecycle
 
@@ -70,9 +142,16 @@ extension LXAssembly {
 
     // MARK: Public
 
-    /// 回 identity permutation；不做任何評分。
-    nonisolated public func rank(_ request: Homa.RerankRequest) throws -> [Int] {
-      Array(request.candidates.indices)
+    nonisolated public let policy = RerankPolicy(
+      weight: 1,
+      margin: 0,
+      tau: 0,
+      scoreBase: "log10"
+    )
+
+    /// 回傳與候選等長的零分數；不代表任何偏好。
+    nonisolated public func score(_ request: Homa.RerankRequest) throws -> [Double] {
+      Array(repeating: 0, count: request.candidates.count)
     }
 
     nonisolated public func prepare() throws {}
@@ -86,21 +165,31 @@ extension LXAssembly {
     }
 
     nonisolated public func run(_ job: RerankJob) throws -> RerankResult {
-      RerankResult(generation: job.generation, order: Array(job.request.candidates.indices))
+      RerankResult(
+        generation: job.generation,
+        scores: Array(repeating: 0, count: job.request.candidates.count)
+      )
     }
 
-    nonisolated public func apply(_ result: RerankResult, to job: RerankJob) throws -> [Int] {
+    nonisolated public func apply(_ result: RerankResult, to job: RerankJob) throws -> [Double] {
       guard result.generation == job.generation else {
         throw RerankBackendError.generationMismatch(
           expected: job.generation,
           actual: result.generation
         )
       }
-      return try job.request.validatedOrder(result.order)
+      return try job.request.validatedScores(result.scores)
     }
 
     nonisolated public func cancel() {}
 
     nonisolated public func free() {}
+  }
+}
+
+extension LXAssembly.RerankManifest {
+  /// 宿主實際套用的評分融合策略。
+  nonisolated public var policy: LXAssembly.RerankPolicy {
+    LXAssembly.RerankPolicy(weight: weight, margin: margin, tau: tau, scoreBase: scoreBase)
   }
 }

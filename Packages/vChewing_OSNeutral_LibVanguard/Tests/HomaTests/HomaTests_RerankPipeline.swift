@@ -8,34 +8,34 @@ import Testing
 
 @testable import Homa
 
-// MARK: - FixedOrderReranker
+// MARK: - FixedScoreReranker
 
-/// 測試用擇優器：固定回傳一個排列，並記下最後收到的請求。
-private final class FixedOrderReranker: Homa.Reranker {
+/// 測試用評分器：固定回傳分數陣列，並記下最後收到的請求。
+private final class FixedScoreReranker: Homa.Reranker {
   // MARK: Lifecycle
 
-  init(_ order: [Int]) {
-    self.order = order
+  init(_ scores: [Double]) {
+    self.scores = scores
   }
 
   // MARK: Internal
 
   private(set) var lastRequest: Homa.RerankRequest?
 
-  func rank(_ request: Homa.RerankRequest) throws -> [Int] {
+  func score(_ request: Homa.RerankRequest) throws -> [Double] {
     lastRequest = request
-    return order
+    return scores
   }
 
   // MARK: Private
 
-  private let order: [Int]
+  private let scores: [Double]
 }
 
 // MARK: - HomaTestsRoot.HomaTests_RerankPipeline
 
 extension HomaTestsRoot {
-  /// P408 前置：以 mocked reranker 驅動 request → validatedOrder → apply 接縫。
+  /// P408 前置：以 mocked reranker 驅動 request → validatedScores → 宿主選取 → apply 接縫。
   struct HomaTests_RerankPipeline: HomaTestSuite {
     // MARK: Internal
 
@@ -56,20 +56,24 @@ extension HomaTestsRoot {
         readingChain: ["ㄐㄧㄚˇ", "ㄢ", "ㄕˋ", "ㄔㄥˊ"],
         candidates: candidates
       )
-      let reranker = FixedOrderReranker([expectedIndex, baselineIndex])
-      let order = try request.validatedOrder(reranker.rank(request))
-      #expect(order == [expectedIndex, baselineIndex])
+      var scores = Array(repeating: -1.0, count: candidates.count)
+      scores[expectedIndex] = 1.0
+      let reranker = FixedScoreReranker(scores)
+      let validated = try request.validatedScores(reranker.score(request))
+      #expect(validated == scores)
       #expect(reranker.lastRequest?.candidates.map(\.text) == candidates.map(\.text))
+      let selected = try #require(validated.indices.max(by: { validated[$0] < validated[$1] }))
+      #expect(selected == expectedIndex)
 
-      let applied = try assembler.apply(path: candidates[order[0]], generation: generation)
+      let applied = try assembler.apply(path: candidates[selected], generation: generation)
       #expect(applied.values.joined() == "甲安是城")
       #expect(assembler.assembledSentence.values.joined() == "甲安是城")
       #expect(assembler.mostRecentPathScore == candidates[expectedIndex].score)
       #expect(assembler.assemble().values.joined() == "甲安是城")
     }
 
-    @Test("Malformed mock order is rejected without mutating state")
-    func testMalformedMockOrderIsRejected() throws {
+    @Test("Malformed mock scores are rejected without mutating state")
+    func testMalformedMockScoresAreRejected() throws {
       let assembler = try makeCityAssembler()
       assembler.assemble()
       let candidates = try #require(assembler.eligibleRerankCandidates(limit: 8))
@@ -78,10 +82,13 @@ extension HomaTestsRoot {
         readingChain: ["ㄐㄧㄚˇ", "ㄢ", "ㄕˋ", "ㄔㄥˊ"],
         candidates: candidates
       )
-      let reranker = FixedOrderReranker([0, 0])
+      let reranker = FixedScoreReranker([1.0])
 
-      #expect(throws: Homa.RerankValidationError.duplicateIndex(0)) {
-        _ = try request.validatedOrder(reranker.rank(request))
+      #expect(throws: Homa.RerankValidationError.scoreCountMismatch(
+        expected: candidates.count,
+        actual: 1
+      )) {
+        _ = try request.validatedScores(reranker.score(request))
       }
       #expect(assembler.assembledSentence.values.joined() == "甲安市城")
       #expect(assembler.rerankOverlay == nil)

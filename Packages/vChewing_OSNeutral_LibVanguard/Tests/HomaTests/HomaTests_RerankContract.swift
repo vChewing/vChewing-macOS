@@ -11,7 +11,7 @@ import Testing
 // MARK: - HomaTestsRoot.HomaTests_RerankContract
 
 extension HomaTestsRoot {
-  /// P402：窗內 unigram 的 eligibility 與 `[Int]` 四驗。
+  /// P402：窗內 unigram 的 eligibility 與模型分數驗證。
   struct HomaTests_RerankContract: HomaTestSuite {
     // MARK: Internal
 
@@ -87,30 +87,22 @@ extension HomaTestsRoot {
       #expect(selectedOrders(of: assembler) == selected)
     }
 
-    @Test("validated order accepts a permutation and rejects the four failures")
-    func testValidatedOrder() throws {
+    @Test("validated scores accept equal-length finite scores and reject malformed arrays")
+    func testValidatedScores() throws {
       let request = makeRequest(candidateCount: 3)
-      #expect(try request.validatedOrder([2, 0, 1]) == [2, 0, 1])
+      #expect(try request.validatedScores([1, -2, 3]) == [1, -2, 3])
 
       do {
-        _ = try request.validatedOrder([0, 1])
-        Issue.record("count mismatch should throw")
+        _ = try request.validatedScores([1, 2])
+        Issue.record("score count mismatch should throw")
       } catch let error as Homa.RerankValidationError {
-        #expect(error == .countMismatch(expected: 3, actual: 2))
+        #expect(error == .scoreCountMismatch(expected: 3, actual: 2))
       }
-
       do {
-        _ = try request.validatedOrder([0, 1, 3])
-        Issue.record("out of range should throw")
+        _ = try request.validatedScores([1, .infinity, 3])
+        Issue.record("non-finite score should throw")
       } catch let error as Homa.RerankValidationError {
-        #expect(error == .indexOutOfRange(3))
-      }
-
-      do {
-        _ = try request.validatedOrder([0, 0, 1])
-        Issue.record("duplicate should throw")
-      } catch let error as Homa.RerankValidationError {
-        #expect(error == .duplicateIndex(0))
+        #expect(error == .nonFiniteScore(1))
       }
     }
 

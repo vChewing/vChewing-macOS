@@ -10,15 +10,17 @@ import Testing
 // MARK: - NullRerankBackendTests
 
 struct NullRerankBackendTests {
-  @Test("Null backend returns the identity permutation")
-  func testIdentityPermutation() throws {
+  @Test("Null backend scores every candidate equally")
+  func testIdentityScores() throws {
     let backend = LXAssembly.NullRerankBackend()
     let candidates = (0 ..< 3).map { _ in
       Homa.CandidatePath(steps: [], grams: [], score: 0)
     }
     let request = Homa.RerankRequest(context: "", readingChain: [], candidates: candidates)
-    let order = try backend.rank(request)
-    #expect(order == [0, 1, 2])
-    #expect(try request.validatedOrder(order) == [0, 1, 2])
+    let scores = try backend.score(request)
+    #expect(scores == [0, 0, 0])
+    #expect(try request.validatedScores(scores) == [0, 0, 0])
+    #expect(backend.policy.shouldSkipByTau(hostScores: [0, 0, 0]) == false)
+    #expect(backend.policy.selectedIndex(hostScores: [0, 0, 0], modelScores: scores) == 0)
   }
 }

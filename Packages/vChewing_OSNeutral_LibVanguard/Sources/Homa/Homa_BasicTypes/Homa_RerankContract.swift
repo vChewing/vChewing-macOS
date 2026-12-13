@@ -25,48 +25,36 @@ extension Homa {
     public let candidates: [CandidatePath]
   }
 
-  /// 擇優器。只能回索引，不得回文字；拋出即等同「無結果」。
+  /// 評分器。只能回與 `candidates` 原序對位、等長的模型分數陣列；不得回文字或索引，
+  /// 也不得替換候選路徑。拋出即等同「無結果」。最終選字由宿主融合後決定。
   public protocol Reranker: AnyObject {
-    func rank(_ request: RerankRequest) throws -> [Int]
+    func score(_ request: RerankRequest) throws -> [Double]
   }
 
-  /// 宿主對 `[Int]` 回傳值之四道驗證。
+  /// 宿主對模型分數之驗證。
   public enum RerankValidationError: Error, Equatable, Sendable {
-    /// 長度與候選數不符。
-    case countMismatch(expected: Int, actual: Int)
-    /// 索引越界。
-    case indexOutOfRange(Int)
-    /// 索引重複。
-    case duplicateIndex(Int)
-    /// 雖透過前三驗，仍不是完整排列。
-    case notAPermutation
+    /// 分數數量與候選數不同。
+    case scoreCountMismatch(expected: Int, actual: Int)
+    /// 第 `index` 個分數不是有限值。
+    case nonFiniteScore(Int)
   }
 }
 
 extension Homa.RerankRequest {
-  /// 驗證模型回傳之索引是否為 `candidates` 的完整排列；通過則原樣回傳。
+  /// 驗證模型回傳之分數是否與 `candidates` 原序等長、且全部有限；通過則原樣回傳。
   ///
-  /// 四驗缺一不可：長度、值域、互異、排列。任一不過即整次丟棄，宿主保留統計首選。
-  public func validatedOrder(_ order: [Int]) throws -> [Int] {
-    guard order.count == candidates.count else {
-      throw Homa.RerankValidationError.countMismatch(
+  /// 任一不過即整次丟棄，宿主保留統計首選。
+  public func validatedScores(_ scores: [Double]) throws -> [Double] {
+    guard scores.count == candidates.count else {
+      throw Homa.RerankValidationError.scoreCountMismatch(
         expected: candidates.count,
-        actual: order.count
+        actual: scores.count
       )
     }
-    var seen = Set<Int>()
-    for index in order {
-      guard candidates.indices.contains(index) else {
-        throw Homa.RerankValidationError.indexOutOfRange(index)
-      }
-      guard seen.insert(index).inserted else {
-        throw Homa.RerankValidationError.duplicateIndex(index)
-      }
+    for (index, score) in scores.enumerated() where !score.isFinite {
+      throw Homa.RerankValidationError.nonFiniteScore(index)
     }
-    guard seen.count == candidates.count else {
-      throw Homa.RerankValidationError.notAPermutation
-    }
-    return order
+    return scores
   }
 }
 
