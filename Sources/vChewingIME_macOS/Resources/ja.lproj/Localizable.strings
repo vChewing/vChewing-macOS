@@ -667,6 +667,8 @@
 "i18n:UserDef.kUseAftermarketCoreLexicon.description" = "有効にすると、アプリケーションサポート内に配置された外部供給の核心辞書を優先して用いる。内蔵核心辞書も引き続き読み込まれ、外部供給側に無い種別の語彙表だけを補う。\n外部供給の核心辞書は vChewing-VanguardLexicon の make install で配置するか、他の入力メソッドの辞書提供者がビルドした TextMap を次のパスに手動で置く： `~/Library/Containers/org.atelierInmu.inputmethod.vChewing/Data/Library/Application Support/vChewingFactoryData/VanguardFactoryDict4Typing.txtMap`。\nなお、入力メソッドを自分用にビルドし、App Sandbox を無効にしている場合、そのディレクトリは `~/Library/Application Support/vChewingFactoryData/VanguardFactoryDict4Typing.txtMap` となる。";
 "i18n:UserDef.kUseAftermarketCoreLexicon.shortTitle" = "なるべく外部供給の核心辞書を利用";
 "i18n:UserDef.kUseDynamicCandidateWindowOrigin.shortTitle" = "カーソル所在位置の単語の長さによって候補陳列ウィンドウの位置を調整";
+"i18n:UserDef.kUseExternalReranker.description" = "有効にすると、入力メソッドは候補選択の前に、現在の変換候補とカーソルより前の文脈（この入力メソッドが生成したものではない、書類内の既存の文字を含むことがあります）を、利用者が用意したローカルの外部再ランクプログラムへ渡し、そのプログラムに候補の並べ替えや選択を行わせます。vChewing はモデルを同梱・ダウンロードせず、ネットワーク経由でデータを送信しません。モデル、manifest、プログラムは利用者が用意する必要があります。利用者が接続した MCP サービスや外部プログラムの情報セキュリティおよびプライバシー方針は、vChewing の管理範囲外です。無効時の挙動は再ランク未導入時と完全に同じです。本機能は既定で無効です。";
+"i18n:UserDef.kUseExternalReranker.shortTitle" = "外部候補再ランクモデルを使う";
 "i18n:UserDef.kUseFixedCandidateOrderOnSelection.description" = "これで臨時記憶モジュールは候補陳列の順番に影響を与えなくなる。";
 "i18n:UserDef.kUseFixedCandidateOrderOnSelection.shortTitle" = "候補文字を固定順番で陳列する";
 "i18n:UserDef.kUseHorizontalCandidateList.description" = "入力候補陳列の仕様をご指定ください。";

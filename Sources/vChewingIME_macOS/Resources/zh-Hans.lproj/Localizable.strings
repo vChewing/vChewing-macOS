@@ -667,6 +667,8 @@
 "i18n:UserDef.kUseAftermarketCoreLexicon.description" = "启用后，会优先使用部署于应用程式支援资料夹的副厂核心辞典；输入法内建的原厂核心辞典仍会载入，仅在副厂核心辞典缺少该类词表时补位。\n副厂核心辞典可由 vChewing-VanguardLexicon 之 make install 部署，或其他输入法辞典提供者所建置的 TextMap 手动置于： `~/Library/Containers/org.atelierInmu.inputmethod.vChewing/Data/Library/Application Support/vChewingFactoryData/VanguardFactoryDict4Typing.txtMap`。\n另：若您自行编译输入法且关闭 App Sandbox，该目录为 `~/Library/Application Support/vChewingFactoryData/VanguardFactoryDict4Typing.txtMap`。";
 "i18n:UserDef.kUseAftermarketCoreLexicon.shortTitle" = "尽量使用副厂核心辞典";
 "i18n:UserDef.kUseDynamicCandidateWindowOrigin.shortTitle" = "根据当前位置的字词长度，自动调整选字窗的位置";
+"i18n:UserDef.kUseExternalReranker.description" = "启用后，输入法会在选字前，把当前候选字词与光标前文（可能包含宿主文档中并非由本输入法产生的文字）交给使用者自行指定的本机外部重排程序，由该程序重排或择优候选。唯音不内置或下载模型，也不经网络传送资料；模型、manifest 与程序须由使用者自行提供。使用者自行对接的 MCP 服务或外部程序之信息安全与隐私政策，不属于唯音输入法的管理范围。关闭时的行为与未启用完全相同。此功能预设关闭。";
+"i18n:UserDef.kUseExternalReranker.shortTitle" = "使用外部候选字重排模型";
 "i18n:UserDef.kUseFixedCandidateOrderOnSelection.description" = "这将阻止渐退记忆模组影响候选字词的陈列顺序。";
 "i18n:UserDef.kUseFixedCandidateOrderOnSelection.shortTitle" = "以固定顺序来陈列选字窗内的候选字";
 "i18n:UserDef.kUseHorizontalCandidateList.description" = "选择您所偏好的选字窗布局。";
