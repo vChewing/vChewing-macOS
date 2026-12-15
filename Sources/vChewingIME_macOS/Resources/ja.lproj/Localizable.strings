@@ -309,6 +309,14 @@
 "i18n:Settings.DualpinScheme.Status.TooLarge" = "選択したファイルが大きすぎます（上限 1 MiB）。";
 "i18n:Settings.DualpinScheme.Status.Unreadable" = "選択したファイルを読み込めませんでした。";
 "i18n:Settings.EnableExperimentalSwiftUITypesetting" = "Swift UI 組版方法を起用する";
+"i18n:settings.externalReranker.disabledClients.add" = "アプリを追加…";
+"i18n:settings.externalReranker.disabledClients.remove" = "削除";
+"i18n:settings.externalReranker.manifest.choose" = "manifest を選択";
+"i18n:settings.externalReranker.manifest.label" = "manifest";
+"i18n:settings.externalReranker.reset" = "外部再ランク設定をリセット";
+"i18n:settings.externalReranker.status.invalid:%@" = "無効な manifest：%@";
+"i18n:settings.externalReranker.status.unset" = "manifest が選択されていません。";
+"i18n:settings.externalReranker.status.valid:%@:%d" = "%@（最大 %d 候補）";
 "i18n:Settings.FollowOSSettings" = "システム設定に準ず";
 "i18n:Settings.ImportConfigFromClipboard.ButtonTitle" = "クリップボードから（配置助手が生成した）配置データを読み込む";
 "i18n:Settings.ImportConfigFromClipboard.ClipboardEmpty.AlertMessage" = "クリップボードに文字がないため、読み込めません。";
@@ -508,6 +516,10 @@
 "i18n:UserDef.kEnforceSingleLineCandidateWindowLayout4SCPC.shortTitle" = "全候補入力モードで候補陳列ウィンドウを常に１つ行で表示";
 "i18n:UserDef.kEscToCleanInputBuffer.description" = "未チェックの場合、ESC キーはまず未完成の音読/筆画を消す。\n未完成の音読/筆画がない場合、全緩衝列をそのまま送り出す。";
 "i18n:UserDef.kEscToCleanInputBuffer.shortTitle" = "ESC キーで入力緩衝列を消す";
+"i18n:UserDef.kExternalRerankerDisabledClients.description" = "外部再ランクモデルを使わないアプリの bundle identifier です。全体で有効にしていても、ここに挙げたアプリでは無効になります。";
+"i18n:UserDef.kExternalRerankerDisabledClients.shortTitle" = "外部再ランクモデルを無効にするアプリ";
+"i18n:UserDef.kExternalRerankerManifestPath.description" = "ローカル外部再ランクプログラムを記述する manifest JSON ファイルへのパス。manifest は現在の核心辞書と一致し、実行ファイルとモデルを指定している必要があります。";
+"i18n:UserDef.kExternalRerankerManifestPath.shortTitle" = "外部再ランクモデルの manifest パス";
 "i18n:UserDef.kFetchSuggestionsFromPerceptionOverrideModel.description" = "有効にすると、漸退記憶（POM）モジュールが候補選択を観察して一時記憶を蓄積し、入力中にその記憶から候補を自動的に提案します（組句結果への適用、または候補ウィンドウ先頭への表示）。既存の記憶も統計的に組句へ参加します。記憶は時間の経過とともに徐々に減衰して効力を失います。入力アプリのメニューからいつでも全記録を消去することもできます。このオプションをオフにすると、このような自動提案と新しい記憶の学習、および既存の記憶の統計的な組句への参加は停止します。";
 "i18n:UserDef.kFetchSuggestionsFromPerceptionOverrideModel.shortTitle" = "漸退記憶の学習と自動提案を有効化";
 "i18n:UserDef.kFilterFactoryKanjisOfNonCurrentInputMode.description" = "有効にすると、逆のスクリプトモードにのみ存在する単漢字候補（例：繁体字モードでの簡体字専用文字）が候補ウィンドウから削除されます。倚天中文システム対応の漢字とCNS全字庫漢字は影響を受けません。注意：フィルタ範囲は Unicode 1.0.1（倚天中文システムの収字範囲）に限定されます。それ以降の Unicode バージョンで追加された文字は対象外です。";

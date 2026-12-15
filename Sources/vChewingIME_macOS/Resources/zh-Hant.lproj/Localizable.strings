@@ -309,6 +309,14 @@
 "i18n:Settings.DualpinScheme.Status.TooLarge" = "所選檔案過大（上限 1 MiB）。";
 "i18n:Settings.DualpinScheme.Status.Unreadable" = "無法讀取所選檔案。";
 "i18n:Settings.EnableExperimentalSwiftUITypesetting" = "使用 Swift UI 介面排版方法";
+"i18n:settings.externalReranker.disabledClients.add" = "新增 App…";
+"i18n:settings.externalReranker.disabledClients.remove" = "移除";
+"i18n:settings.externalReranker.manifest.choose" = "選擇 manifest 檔";
+"i18n:settings.externalReranker.manifest.label" = "Manifest 檔";
+"i18n:settings.externalReranker.reset" = "重設外部重排設定";
+"i18n:settings.externalReranker.status.invalid:%@" = "無效的 manifest：%@";
+"i18n:settings.externalReranker.status.unset" = "尚未選擇 manifest。";
+"i18n:settings.externalReranker.status.valid:%@:%d" = "%@（最多 %d 個候選）";
 "i18n:Settings.FollowOSSettings" = "依系統設定";
 "i18n:Settings.ImportConfigFromClipboard.ButtonTitle" = "點此從剪貼簿匯入（由配置助手生成的）配置資料";
 "i18n:Settings.ImportConfigFromClipboard.ClipboardEmpty.AlertMessage" = "剪貼簿內沒有文字內容，無法匯入配置資料。";
@@ -508,6 +516,10 @@
 "i18n:UserDef.kEnforceSingleLineCandidateWindowLayout4SCPC.shortTitle" = "對逐字選字模式強制單行選字窗佈局";
 "i18n:UserDef.kEscToCleanInputBuffer.description" = "若取消勾選，則 ESC 鍵會先嘗試清除未組成的讀音/字根；\n如果沒有未組成的讀音/字根的話，則會遞交當前組字區的內容。";
 "i18n:UserDef.kEscToCleanInputBuffer.shortTitle" = "敲 ESC 鍵以清空整個組字緩衝區";
+"i18n:UserDef.kExternalRerankerDisabledClients.description" = "以下 App 的 bundle identifier 將不使用外部候選字重排模型；即使全域開啟，這些 App 中也不會啟用。";
+"i18n:UserDef.kExternalRerankerDisabledClients.shortTitle" = "停用外部候選字重排模型的 App";
+"i18n:UserDef.kExternalRerankerManifestPath.description" = "指定外部候選字重排模型所用 manifest JSON 檔的路徑。manifest 須與目前使用中的核心辭典相符，並提供可執行程式與模型檔。";
+"i18n:UserDef.kExternalRerankerManifestPath.shortTitle" = "外部候選字重排模型的 manifest 路徑";
 "i18n:UserDef.kFetchSuggestionsFromPerceptionOverrideModel.description" = "啟用後，漸退記憶（POM）模組會觀察您的選字行為以累積臨時記憶，並在敲字時自動以這些記憶提供建議（套用至組句結果、或置頂於候選窗）；既有的記憶亦會以統計方式參與組句。記憶記錄會隨時間逐漸衰減失效，您亦可隨時藉由輸入法選單清除全部記憶。關閉本選項可停止此類自動建議、新的記憶學習、以及既有的記憶以統計方式參與組句的行為。";
 "i18n:UserDef.kFetchSuggestionsFromPerceptionOverrideModel.shortTitle" = "啟用漸退記憶的學習與自動建議";
 "i18n:UserDef.kFilterFactoryKanjisOfNonCurrentInputMode.description" = "啟用時，僅存在於相反輸入模式（如在繁體模式下出現的簡體特有字）的單一漢字候選將從選字窗中移除。倚天中文系統支援的漢字與 CNS 全字庫漢字不受影響。注意：過濾範圍僅限萬國碼 1.0.1 所支援的漢字（即倚天中文系統收字範圍）；較新版本萬國碼才引入的字元不在覆蓋範圍內。";
