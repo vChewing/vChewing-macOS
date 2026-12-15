@@ -4,8 +4,8 @@
     "../../Packages/vChewing_SettingsUI/Sources/SettingsUI/SettingsUI",
     "../../Packages/vChewing_SettingsUI/Sources/SettingsUI/SettingsCocoa"
   ],
-  "scannedFileCount": 35,
-  "count": 116,
+  "scannedFileCount": 36,
+  "count": 119,
   "keys": [
     "kAcceptLeadingIntonations",
     "kAllowRescoringSingleKanjiCandidates",
@@ -47,6 +47,8 @@
     "kEnforceETenDOSCandidateSequence",
     "kEnforceSingleLineCandidateWindowLayout4SCPC",
     "kEscToCleanInputBuffer",
+    "kExternalRerankerDisabledClients",
+    "kExternalRerankerManifestPath",
     "kFetchSuggestionsFromPerceptionOverrideModel",
     "kFilterFactoryKanjisOfNonCurrentInputMode",
     "kFilterNonCNSReadingsForCHTInput",
@@ -105,6 +107,7 @@
     "kUpperCaseLetterKeyBehavior",
     "kUseAftermarketCoreLexicon",
     "kUseDynamicCandidateWindowOrigin",
+    "kUseExternalReranker",
     "kUseFixedCandidateOrderOnSelection",
     "kUseHorizontalCandidateList",
     "kUseRearCursorMode",

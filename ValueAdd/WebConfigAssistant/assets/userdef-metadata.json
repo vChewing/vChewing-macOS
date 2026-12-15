@@ -1,5 +1,5 @@
 {
-  "count" : 132,
+  "count" : 134,
   "entries" : [
     {
       "default" : false,
@@ -653,6 +653,72 @@
       "range" : null,
       "rawValue" : "UseExternalReranker",
       "type" : "bool"
+    },
+    {
+      "default" : "",
+      "defaultsType" : "string",
+      "exchangeBlacklisted" : false,
+      "key" : "kExternalRerankerManifestPath",
+      "labels" : {
+        "en" : {
+          "description" : "Path to the manifest JSON file describing the local external reranker. The manifest must match the active core lexicon and specify an entry point and model.",
+          "shortTitle" : "External reranker manifest"
+        },
+        "ja" : {
+          "description" : "ローカル外部再ランクプログラムを記述する manifest JSON ファイルへのパス。manifest は現在の核心辞書と一致し、実行ファイルとモデルを指定している必要があります。",
+          "shortTitle" : "外部再ランクモデルの manifest パス"
+        },
+        "zh-Hans" : {
+          "description" : "指定外部候选字重排模型所用 manifest JSON 文件的路径。manifest 须与当前使用中的核心辞典相符，并提供可执行程序与模型文件。",
+          "shortTitle" : "外部候选字重排模型的 manifest 路径"
+        },
+        "zh-Hant" : {
+          "description" : "指定外部候選字重排模型所用 manifest JSON 檔的路徑。manifest 須與目前使用中的核心辭典相符，並提供可執行程式與模型檔。",
+          "shortTitle" : "外部候選字重排模型的 manifest 路徑"
+        }
+      },
+      "metadataPending" : false,
+      "metadataPendingReason" : "none",
+      "minimumOS" : 10.9,
+      "options" : null,
+      "optionsKind" : null,
+      "range" : null,
+      "rawValue" : "ExternalRerankerManifestPath",
+      "type" : "string"
+    },
+    {
+      "default" : [
+
+      ],
+      "defaultsType" : "array",
+      "exchangeBlacklisted" : false,
+      "key" : "kExternalRerankerDisabledClients",
+      "labels" : {
+        "en" : {
+          "description" : "Bundle identifiers of apps in which the external reranker is not used. The feature remains off for these apps even when enabled globally.",
+          "shortTitle" : "Disabled apps for external reranker"
+        },
+        "ja" : {
+          "description" : "外部再ランクモデルを使わないアプリの bundle identifier です。全体で有効にしていても、ここに挙げたアプリでは無効になります。",
+          "shortTitle" : "外部再ランクモデルを無効にするアプリ"
+        },
+        "zh-Hans" : {
+          "description" : "以下 App 的 bundle identifier 将不使用外部候选字重排模型；即使全局开启，这些 App 中也不会启用。",
+          "shortTitle" : "停用外部候选字重排模型的 App"
+        },
+        "zh-Hant" : {
+          "description" : "以下 App 的 bundle identifier 將不使用外部候選字重排模型；即使全域開啟，這些 App 中也不會啟用。",
+          "shortTitle" : "停用外部候選字重排模型的 App"
+        }
+      },
+      "metadataPending" : false,
+      "metadataPendingReason" : "none",
+      "minimumOS" : 10.9,
+      "options" : null,
+      "optionsKind" : null,
+      "range" : null,
+      "rawValue" : "ExternalRerankerDisabledClients",
+      "type" : "arrayOfStrings"
     },
     {
       "default" : 0,
