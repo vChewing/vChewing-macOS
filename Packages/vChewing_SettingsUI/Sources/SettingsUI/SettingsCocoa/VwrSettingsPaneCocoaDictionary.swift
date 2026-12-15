@@ -47,6 +47,33 @@ extension SettingsPanesCocoa {
     let lblRerankerStatus: NSTextField = .init()
     let stackRerankerDisabledClients: NSStackView = .init()
     let dragRetrieverKimo: AKFileDragRetrieverButton = .init()
+    lazy var btnRerankerManifest: AKFileDragRetrieverButton = {
+      let button = AKFileDragRetrieverButton(
+        verbatim: "...",
+        target: self,
+        action: #selector(self.chooseRerankerManifest(_:))
+      )
+      button.allowedTypes = ["json"]
+      button.allowsDirectories = true
+      button.postDragHandler = { [weak self] url in
+        self?.acceptRerankerManifestURL(url)
+      }
+      return button
+    }()
+
+    lazy var btnRerankerAddClient: AKFileDragRetrieverButton = {
+      let button = AKFileDragRetrieverButton(
+        "i18n:settings.externalReranker.disabledClients.add",
+        target: self,
+        action: #selector(self.addDisabledRerankerClients(_:))
+      )
+      button.allowedTypes = ["app"]
+      button.allowsExecutableFiles = true
+      button.postDragHandler = { [weak self] url in
+        self?.addDisabledRerankerClients(from: [url])
+      }
+      return button
+    }()
 
     var windowWidth: CGFloat { SettingsPanesCocoa.windowWidth }
     var contentWidth: CGFloat { SettingsPanesCocoa.contentWidth }
@@ -174,22 +201,16 @@ extension SettingsPanesCocoa {
           }
           NSStackView.build(.horizontal) {
             self.pctRerankerManifest
-            AKButton(
-              verbatim: "...",
-              target: self,
-              action: #selector(self.chooseRerankerManifestFile(_:))
-            )
+            self.btnRerankerManifest
           }
           self.lblRerankerStatus
-          "i18n:UserDef.kExternalRerankerDisabledClients.description"
-            .makeNSLabel(descriptive: true, fixWidth: contentWidth)
-          self.stackRerankerDisabledClients
+          NSStackView.build(.vertical) {
+            "i18n:UserDef.kExternalRerankerDisabledClients.description"
+              .makeNSLabel(descriptive: true, fixWidth: contentWidth)
+            self.stackRerankerDisabledClients
+          }
           NSStackView.build(.horizontal, spacing: 4) {
-            AKButton(
-              "i18n:settings.externalReranker.disabledClients.add",
-              target: self,
-              action: #selector(self.addDisabledRerankerClients(_:))
-            )
+            self.btnRerankerAddClient
             AKButton(
               "i18n:settings.externalReranker.reset",
               target: self,
@@ -325,32 +346,26 @@ extension SettingsPanesCocoa {
     }
 
     @IBAction
-    func chooseRerankerManifestFile(_: Any) {
-      let panel = NSOpenPanel()
-      panel.title = "i18n:settings.externalReranker.manifest.choose".i18n
-      panel.showsResizeIndicator = true
-      panel.showsHiddenFiles = true
-      panel.canChooseFiles = true
-      panel.allowsMultipleSelection = false
-      panel.canChooseDirectories = false
-      let allowedExtensions = ["json"]
-      if #unavailable(macOS 11) {
-        panel.allowedFileTypes = allowedExtensions
-      } else {
-        panel.allowedContentTypes = allowedExtensions.compactMap {
-          .init(filenameExtension: $0)
-        }
+    func chooseRerankerManifest(_: Any) {
+      // macOS 10.12 與更早版本（ComDlg32 不可用）：不開面板，改由按鈕接受拖曳。
+      guard #available(macOS 10.13, *) else {
+        SettingsPanesCocoa.warnAboutComDlg32Inavailability()
+        return
       }
-      panel.beginSheetModal(at: CtlSettingsCocoa.shared?.window) { [weak self] result in
-        guard result == NSApplication.ModalResponse.OK, let url = panel.url else { return }
-        RerankSettingsSupport.saveManifestBookmark(for: url)
-        PrefMgr.shared.externalRerankerManifestPath = url.path
-        self?.updateRerankerControls()
+      RerankSettingsSupport.chooseManifest(
+        on: CtlSettingsCocoa.shared?.window
+      ) { [weak self] manifestURL in
+        self?.acceptRerankerManifest(manifestURL)
       }
     }
 
     @IBAction
     func addDisabledRerankerClients(_: Any) {
+      // macOS 10.12 與更早版本（ComDlg32 不可用）：不開面板，改由按鈕接受拖曳。
+      guard #available(macOS 10.13, *) else {
+        SettingsPanesCocoa.warnAboutComDlg32Inavailability()
+        return
+      }
       let panel = NSOpenPanel()
       panel.title = "i18n:settings.externalReranker.disabledClients.add".i18n
       panel.showsResizeIndicator = true
@@ -365,12 +380,7 @@ extension SettingsPanesCocoa {
       // the panel unfiltered and let addingDisabledClients validate the bundle ID.
       panel.beginSheetModal(at: CtlSettingsCocoa.shared?.window) { [weak self] result in
         guard result == NSApplication.ModalResponse.OK else { return }
-        let existing = PrefMgr.shared.externalRerankerDisabledClients
-        PrefMgr.shared.externalRerankerDisabledClients = RerankSettingsSupport.addingDisabledClients(
-          from: panel.urls,
-          to: existing
-        )
-        self?.updateRerankerControls()
+        self?.addDisabledRerankerClients(from: panel.urls)
       }
     }
 
@@ -455,6 +465,41 @@ extension SettingsPanesCocoa {
     }
 
     // MARK: Private
+
+    private func acceptRerankerManifestURL(_ url: URL) {
+      if RerankSettingsSupport.isDirectory(url) {
+        acceptRerankerManifestFolder(url)
+        return
+      }
+      guard #available(macOS 10.13, *) else {
+        SettingsPanesCocoa.warnAboutComDlg32Inavailability()
+        return
+      }
+      RerankSettingsSupport.authorizeManifestFolder(
+        for: url,
+        on: CtlSettingsCocoa.shared?.window
+      ) { [weak self] manifestURL in
+        self?.acceptRerankerManifest(manifestURL)
+      }
+    }
+
+    private func acceptRerankerManifestFolder(_ url: URL) {
+      let manifestURL = RerankSettingsSupport.saveManifestBookmarks(forFolder: url)
+      acceptRerankerManifest(manifestURL)
+    }
+
+    private func acceptRerankerManifest(_ manifestURL: URL) {
+      PrefMgr.shared.externalRerankerManifestPath = manifestURL.path
+      updateRerankerControls()
+    }
+
+    private func addDisabledRerankerClients(from urls: [URL]) {
+      PrefMgr.shared.externalRerankerDisabledClients = RerankSettingsSupport.addingDisabledClients(
+        from: urls,
+        to: PrefMgr.shared.externalRerankerDisabledClients
+      )
+      updateRerankerControls()
+    }
 
     private func task4ImportingKeyKeyUserDict(_ url: URL? = nil) {
       do {

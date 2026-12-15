@@ -311,7 +311,9 @@
 "i18n:Settings.EnableExperimentalSwiftUITypesetting" = "Swift UI 組版方法を起用する";
 "i18n:settings.externalReranker.disabledClients.add" = "アプリを追加…";
 "i18n:settings.externalReranker.disabledClients.remove" = "削除";
-"i18n:settings.externalReranker.manifest.choose" = "manifest を選択";
+"i18n:settings.externalReranker.manifest.choose" = "manifest.json またはそのフォルダを選択";
+"i18n:settings.externalReranker.manifest.authorizeFolder" = "manifest のあるフォルダを承認";
+"i18n:settings.externalReranker.manifest.authorizeFolderMessage" = "再ランクには manifest.json と同じフォルダにあるモデルと実行ファイルが必要です。そのフォルダを選択してください。";
 "i18n:settings.externalReranker.manifest.label" = "manifest";
 "i18n:settings.externalReranker.reset" = "外部再ランク設定をリセット";
 "i18n:settings.externalReranker.status.invalid:%@" = "無効な manifest：%@";

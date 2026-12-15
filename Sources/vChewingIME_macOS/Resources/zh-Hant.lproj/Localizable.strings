@@ -311,7 +311,9 @@
 "i18n:Settings.EnableExperimentalSwiftUITypesetting" = "使用 Swift UI 介面排版方法";
 "i18n:settings.externalReranker.disabledClients.add" = "新增 App…";
 "i18n:settings.externalReranker.disabledClients.remove" = "移除";
-"i18n:settings.externalReranker.manifest.choose" = "選擇 manifest 檔";
+"i18n:settings.externalReranker.manifest.choose" = "選擇 manifest.json 或所在資料夾";
+"i18n:settings.externalReranker.manifest.authorizeFolder" = "授權 manifest 所在資料夾";
+"i18n:settings.externalReranker.manifest.authorizeFolderMessage" = "外部重排模型需要讀取 manifest.json 旁的模型與執行檔。請選擇其所在資料夾。";
 "i18n:settings.externalReranker.manifest.label" = "Manifest 檔";
 "i18n:settings.externalReranker.reset" = "重設外部重排設定";
 "i18n:settings.externalReranker.status.invalid:%@" = "無效的 manifest：%@";

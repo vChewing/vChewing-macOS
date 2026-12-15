@@ -50,6 +50,8 @@ final class AKFileDragRetrieverButton: AKButton {
   }
 
   var allowedTypes: [String] = ["txt"]
+  /// 允許拖放資料夾。部分選擇器（如 manifest 所在資料夾）需要此選項。
+  var allowsDirectories = false
   /// 允許拖放可執行的二進位檔案。App 選擇器需要此選項，因為其允許項目包含 app bundle 內的執行檔。
   var allowsExecutableFiles = false
 
@@ -80,11 +82,14 @@ final class AKFileDragRetrieverButton: AKButton {
     if allowedTypes.contains(where: { $0.lowercased() == url.pathExtension.lowercased() }) {
       return true
     }
-    guard allowsExecutableFiles else { return false }
     var isDirectory = ObjCBool(false)
-    guard FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory),
-          !isDirectory.boolValue
-    else { return false }
+    guard FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory) else {
+      return false
+    }
+    if isDirectory.boolValue {
+      return allowsDirectories
+    }
+    guard allowsExecutableFiles else { return false }
     return FileManager.default.isExecutableFile(atPath: path)
   }
 }

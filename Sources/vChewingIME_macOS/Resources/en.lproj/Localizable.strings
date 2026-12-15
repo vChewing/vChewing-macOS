@@ -311,7 +311,9 @@
 "i18n:Settings.EnableExperimentalSwiftUITypesetting" = "Enable experimental Swift UI typesetting method";
 "i18n:settings.externalReranker.disabledClients.add" = "Add app…";
 "i18n:settings.externalReranker.disabledClients.remove" = "Remove";
-"i18n:settings.externalReranker.manifest.choose" = "Choose manifest";
+"i18n:settings.externalReranker.manifest.choose" = "Choose manifest.json or its folder";
+"i18n:settings.externalReranker.manifest.authorizeFolder" = "Authorize folder containing manifest";
+"i18n:settings.externalReranker.manifest.authorizeFolderMessage" = "The reranker needs the model and executable next to manifest.json. Select the folder that contains it.";
 "i18n:settings.externalReranker.manifest.label" = "Manifest";
 "i18n:settings.externalReranker.reset" = "Reset external reranker settings";
 "i18n:settings.externalReranker.status.invalid:%@" = "Invalid manifest: %@";

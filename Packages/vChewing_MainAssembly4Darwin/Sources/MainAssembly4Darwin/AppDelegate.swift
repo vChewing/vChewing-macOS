@@ -3,6 +3,7 @@
 // This code is released under the SPDX-License-Identifier: `MulanPSL-2.0`.
 
 import AppKit
+import BookmarkManager
 #if canImport(UserNotifications)
   import UserNotifications
 #endif
@@ -118,6 +119,10 @@ extension AppDelegate {
     // 本函式含 `migrateDeprecatedSettings()` 且冪等；此處跑完後，辭典載入之入口另有一道
     // `fixOddPreferencesCore()` 之保險（見 `LXMgr.connectCoreDB`）。
     PrefMgr.shared.fixOddPreferences()
+
+    // 外部重排模型的 manifest 所在資料夾也是 security-scoped bookmark；
+    // 在此統一還原，避免重開 App 後 runtime 首次讀 manifest 時被沙盒擋下。
+    BookmarkManager.shared.loadBookmarks()
 
     // 先註冊允許的 selector 白名單，再啟用最終完整性檢查。
     // （檔案層級的 private let 惰性初期化技巧無法在 Swift 中自動觸發。）

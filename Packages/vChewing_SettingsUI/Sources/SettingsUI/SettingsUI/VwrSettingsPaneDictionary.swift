@@ -171,17 +171,9 @@
                 pathControl.placeholderString = "i18n:settings.externalReranker.manifest.label".i18n
               }
               Button("…") {
-                isShowingRerankerManifestImporter = true
-              }
-            }
-            .fileImporter(
-              isPresented: $isShowingRerankerManifestImporter,
-              allowedContentTypes: [.json],
-              allowsMultipleSelection: false
-            ) { result in
-              if case let .success(urls) = result, let url = urls.first {
-                RerankSettingsSupport.saveManifestBookmark(for: url)
-                externalRerankerManifestPath = url.path
+                RerankSettingsSupport.chooseManifest { manifestURL in
+                  externalRerankerManifestPath = manifestURL.path
+                }
               }
             }
             Text(RerankSettingsSupport.manifestValidationMessage(for: externalRerankerManifestPath))
@@ -310,8 +302,6 @@
     private var isShowingFolderImporter = false
     @State
     private var isShowingFileImporter = false
-    @State
-    private var isShowingRerankerManifestImporter = false
     @State
     private var isShowingRerankerClientImporter = false
     @State

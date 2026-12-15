@@ -73,19 +73,50 @@ struct RerankSettingsSupportTests {
   }
 
   @Test
-  func testManifestBookmarkSaveIsRequested() throws {
+  func testManifestFolderAndManifestBookmarksAreSaved() throws {
     let root = try Self.makeTemporaryDirectory()
     defer { try? FileManager.default.removeItem(at: root) }
 
-    let manifestURL = root.appendingPathComponent("rerank.json")
+    let folderURL = root.appendingPathComponent("model", isDirectory: true)
+    try FileManager.default.createDirectory(at: folderURL, withIntermediateDirectories: true)
+    let manifestURL = folderURL.appendingPathComponent("manifest.json")
     try Data("{}".utf8).write(to: manifestURL)
-    var savedURL: URL?
+    var savedURLs: [URL] = []
+    var loaderCallCount = 0
 
-    RerankSettingsSupport.saveManifestBookmark(for: manifestURL) { url in
-      savedURL = url
-    }
+    let resolvedURL = RerankSettingsSupport.saveManifestBookmarks(
+      forFolder: folderURL,
+      saver: { savedURLs.append($0) },
+      loader: { loaderCallCount += 1 }
+    )
 
-    #expect(savedURL == manifestURL)
+    #expect(resolvedURL == manifestURL)
+    #expect(savedURLs == [folderURL, manifestURL])
+    #expect(loaderCallCount == 1)
+  }
+
+  @Test
+  func testManifestFileAndFolderBookmarksAreSaved() throws {
+    let root = try Self.makeTemporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: root) }
+
+    let folderURL = root.appendingPathComponent("model", isDirectory: true)
+    try FileManager.default.createDirectory(at: folderURL, withIntermediateDirectories: true)
+    let manifestURL = folderURL.appendingPathComponent("manifest.json")
+    try Data("{}".utf8).write(to: manifestURL)
+    var savedURLs: [URL] = []
+    var loaderCallCount = 0
+
+    let resolvedURL = RerankSettingsSupport.saveManifestBookmarks(
+      forManifest: manifestURL,
+      inFolder: folderURL,
+      saver: { savedURLs.append($0) },
+      loader: { loaderCallCount += 1 }
+    )
+
+    #expect(resolvedURL == manifestURL)
+    #expect(savedURLs == [folderURL, manifestURL])
+    #expect(loaderCallCount == 1)
   }
 
   // MARK: Private
