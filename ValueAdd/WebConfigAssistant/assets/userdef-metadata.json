@@ -1,5 +1,5 @@
 {
-  "count" : 131,
+  "count" : 132,
   "entries" : [
     {
       "default" : false,
@@ -620,6 +620,38 @@
       "optionsKind" : null,
       "range" : null,
       "rawValue" : "CoreLexiconMMAPEnabled",
+      "type" : "bool"
+    },
+    {
+      "default" : false,
+      "defaultsType" : "bool",
+      "exchangeBlacklisted" : false,
+      "key" : "kUseExternalReranker",
+      "labels" : {
+        "en" : {
+          "description" : "When enabled, before selection, the input method sends the current candidates and the text before the cursor (which may include document text not produced by this input method) to a local external reranking program that you supply, which may reorder or choose among the candidates. vChewing does not bundle or download a model and does not transmit data over the network; the model, manifest, and program must be provided by you. The information security and privacy practices of any MCP service or external program you connect to are outside vChewing's management. When disabled, behavior is identical to having no reranker at all. This feature is off by default.",
+          "shortTitle" : "Use an external candidate reranker"
+        },
+        "ja" : {
+          "description" : "有効にすると、入力メソッドは候補選択の前に、現在の変換候補とカーソルより前の文脈（この入力メソッドが生成したものではない、書類内の既存の文字を含むことがあります）を、利用者が用意したローカルの外部再ランクプログラムへ渡し、そのプログラムに候補の並べ替えや選択を行わせます。vChewing はモデルを同梱・ダウンロードせず、ネットワーク経由でデータを送信しません。モデル、manifest、プログラムは利用者が用意する必要があります。利用者が接続した MCP サービスや外部プログラムの情報セキュリティおよびプライバシー方針は、vChewing の管理範囲外です。無効時の挙動は再ランク未導入時と完全に同じです。本機能は既定で無効です。",
+          "shortTitle" : "外部候補再ランクモデルを使う"
+        },
+        "zh-Hans" : {
+          "description" : "启用后，输入法会在选字前，把当前候选字词与光标前文（可能包含宿主文档中并非由本输入法产生的文字）交给使用者自行指定的本机外部重排程序，由该程序重排或择优候选。唯音不内置或下载模型，也不经网络传送资料；模型、manifest 与程序须由使用者自行提供。使用者自行对接的 MCP 服务或外部程序之信息安全与隐私政策，不属于唯音输入法的管理范围。关闭时的行为与未启用完全相同。此功能预设关闭。",
+          "shortTitle" : "使用外部候选字重排模型"
+        },
+        "zh-Hant" : {
+          "description" : "啟用後，輸入法會在選字前，把目前候選字詞與游標前文（可能包含目前文件裡並非由本輸入法產生的文字）交給使用者自行指定的本機外部重排程式，由該程式重排或擇優候選。唯音不內建或下載模型，也不經網路傳送資料；模型、manifest 與程式須由使用者自行提供。使用者自行對接的 MCP 服務或外部程式之資訊安全與隱私政策，不屬於唯音輸入法的管理範圍。關閉時的行為與未啟用完全相同。此功能預設關閉。",
+          "shortTitle" : "使用外部候選字重排模型"
+        }
+      },
+      "metadataPending" : false,
+      "metadataPendingReason" : "none",
+      "minimumOS" : 10.9,
+      "options" : null,
+      "optionsKind" : null,
+      "range" : null,
+      "rawValue" : "UseExternalReranker",
       "type" : "bool"
     },
     {
