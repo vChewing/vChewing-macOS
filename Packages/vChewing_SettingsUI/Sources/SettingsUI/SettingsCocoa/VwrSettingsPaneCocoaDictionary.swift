@@ -3,6 +3,7 @@
 // This code is released under the SPDX-License-Identifier: `MulanPSL-2.0`.
 
 import AppKit
+import UniformTypeIdentifiers
 
 // MARK: - SettingsPanesCocoa.Dictionary
 
@@ -12,15 +13,39 @@ extension SettingsPanesCocoa {
 
     override public func loadView() {
       prepareUserDictionaryFolderPathControl(pctUserDictionaryFolder)
+      prepareRerankerManifestPathControl(pctRerankerManifest)
+      lblRerankerStatus.isEditable = false
+      lblRerankerStatus.isBordered = false
+      lblRerankerStatus.drawsBackground = false
+      lblRerankerStatus.cell?.wraps = true
+      lblRerankerStatus.cell?.isScrollable = false
+      if #available(macOS 10.10, *) {
+        lblRerankerStatus.lineBreakMode = .byWordWrapping
+      }
+      lblRerankerStatus.font = NSFont(name: "Arial Narrow", size: NSFont.smallSystemFontSize)
+        ?? NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
+      if #available(macOS 10.10, *) {
+        lblRerankerStatus.textColor = .secondaryLabelColor
+      } else {
+        lblRerankerStatus.textColor = .gray
+      }
+      lblRerankerStatus.preferredMaxLayoutWidth = contentWidth
+      stackRerankerDisabledClients.orientation = .vertical
+      stackRerankerDisabledClients.alignment = .leading
+      stackRerankerDisabledClients.spacing = 4
       view = body ?? .init()
       (view as? NSStackView)?.alignment = .centerX
       _ = view.makeSimpleConstraint(.width, relation: .equal, value: windowWidth)
       prepareUserDictionaryFolderPathControl(pctUserDictionaryFolder) // 需要這第二次。
+      updateRerankerControls()
     }
 
     // MARK: Internal
 
     let pctUserDictionaryFolder: NSPathControl = .init()
+    let pctRerankerManifest: NSPathControl = .init()
+    let lblRerankerStatus: NSTextField = .init()
+    let stackRerankerDisabledClients: NSStackView = .init()
     let dragRetrieverKimo: AKFileDragRetrieverButton = .init()
 
     var windowWidth: CGFloat { SettingsPanesCocoa.windowWidth }
@@ -140,6 +165,39 @@ extension SettingsPanesCocoa {
             }
         }?.boxed()
         NSStackView.buildSection(width: contentWidth) {
+          UserDef.kUseExternalReranker.renderCocoa(
+            fixWidth: contentWidth,
+            prefUITab: .tabDictionary
+          ) { renderable in
+            renderable.currentControl?.target = self
+            renderable.currentControl?.action = #selector(self.rerankerPreferenceDidChange(_:))
+          }
+          NSStackView.build(.horizontal) {
+            self.pctRerankerManifest
+            AKButton(
+              verbatim: "...",
+              target: self,
+              action: #selector(self.chooseRerankerManifestFile(_:))
+            )
+          }
+          self.lblRerankerStatus
+          "i18n:UserDef.kExternalRerankerDisabledClients.description"
+            .makeNSLabel(descriptive: true, fixWidth: contentWidth)
+          self.stackRerankerDisabledClients
+          NSStackView.build(.horizontal, spacing: 4) {
+            AKButton(
+              "i18n:settings.externalReranker.disabledClients.add",
+              target: self,
+              action: #selector(self.addDisabledRerankerClients(_:))
+            )
+            AKButton(
+              "i18n:settings.externalReranker.reset",
+              target: self,
+              action: #selector(self.resetExternalRerankerSettings(_:))
+            )
+          }
+        }?.boxed()
+        NSStackView.buildSection(width: contentWidth) {
           NSStackView.build(.vertical) {
             NSStackView.build(.horizontal) {
               "i18n:settings.importFromKimoTxt.label".makeNSLabel(fixWidth: contentWidth)
@@ -206,6 +264,128 @@ extension SettingsPanesCocoa {
       _ = pathCtl.makeSimpleConstraint(.width, relation: .equal, value: contentWidth - 90)
       pathCtl.url = URL(fileURLWithPath: SettingsUIHost.shared.dataFolderPath(false))
       pathCtl.toolTip = "i18n:ClientManager.DragTargetInstruction".i18n
+    }
+
+    func prepareRerankerManifestPathControl(_ pathCtl: NSPathControl) {
+      if let cell = pathCtl.cell as? NSPathCell {
+        cell.lineBreakMode = .byTruncatingTail
+        cell.truncatesLastVisibleLine = true
+      }
+      pathCtl.allowsExpansionToolTips = true
+      pathCtl.translatesAutoresizingMaskIntoConstraints = false
+      pathCtl.font = NSFont(name: "Arial Narrow", size: NSFont.smallSystemFontSize)
+        ?? NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
+      pathCtl.cell?.controlSize = .small
+      pathCtl.backgroundColor = .controlBackgroundColor
+      pathCtl.setContentHuggingPriority(.defaultLow, for: .horizontal)
+      pathCtl.setContentHuggingPriority(.defaultHigh, for: .vertical)
+      pathCtl.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+      _ = pathCtl.makeSimpleConstraint(.height, relation: .equal, value: NSFont.smallSystemFontSize * 2)
+      _ = pathCtl.makeSimpleConstraint(.width, relation: .equal, value: contentWidth - 90)
+      if #available(macOS 10.10, *) {
+        pathCtl.placeholderString = "i18n:settings.externalReranker.manifest.label".i18n
+      }
+    }
+
+    func updateRerankerControls() {
+      let manifestPath = PrefMgr.shared.externalRerankerManifestPath
+      pctRerankerManifest.url = manifestPath.isEmpty
+        ? nil
+        : URL(fileURLWithPath: manifestPath)
+      lblRerankerStatus.stringValue = RerankSettingsSupport.manifestValidationMessage(
+        for: manifestPath
+      )
+      rebuildRerankerDisabledClientRows()
+    }
+
+    func rebuildRerankerDisabledClientRows() {
+      stackRerankerDisabledClients.views.forEach {
+        $0.removeFromSuperview()
+      }
+      for client in PrefMgr.shared.externalRerankerDisabledClients {
+        let label = client.makeNSLabel(fixWidth: contentWidth - 40)
+        let removeButton = AKButton(
+          verbatim: "−",
+          target: self,
+          action: #selector(removeDisabledRerankerClient(_:))
+        )
+        removeButton.identifier = NSUserInterfaceItemIdentifier(client)
+        let row = NSStackView.build(.horizontal) {
+          label
+          NSView()
+          removeButton
+        } ?? NSStackView()
+        stackRerankerDisabledClients.addView(row, in: .top)
+      }
+    }
+
+    @IBAction
+    func rerankerPreferenceDidChange(_: NSControl) {
+      updateRerankerControls()
+    }
+
+    @IBAction
+    func chooseRerankerManifestFile(_: Any) {
+      let panel = NSOpenPanel()
+      panel.title = "i18n:settings.externalReranker.manifest.choose".i18n
+      panel.showsResizeIndicator = true
+      panel.showsHiddenFiles = true
+      panel.canChooseFiles = true
+      panel.allowsMultipleSelection = false
+      panel.canChooseDirectories = false
+      let allowedExtensions = ["json"]
+      if #unavailable(macOS 11) {
+        panel.allowedFileTypes = allowedExtensions
+      } else {
+        panel.allowedContentTypes = allowedExtensions.compactMap {
+          .init(filenameExtension: $0)
+        }
+      }
+      panel.beginSheetModal(at: CtlSettingsCocoa.shared?.window) { [weak self] result in
+        guard result == NSApplication.ModalResponse.OK, let url = panel.url else { return }
+        RerankSettingsSupport.saveManifestBookmark(for: url)
+        PrefMgr.shared.externalRerankerManifestPath = url.path
+        self?.updateRerankerControls()
+      }
+    }
+
+    @IBAction
+    func addDisabledRerankerClients(_: Any) {
+      let panel = NSOpenPanel()
+      panel.title = "i18n:settings.externalReranker.disabledClients.add".i18n
+      panel.showsResizeIndicator = true
+      panel.showsHiddenFiles = true
+      panel.canChooseFiles = true
+      panel.canChooseDirectories = false
+      panel.allowsMultipleSelection = true
+      if #available(macOS 11, *) {
+        panel.allowedContentTypes = [.applicationBundle, .unixExecutable]
+      }
+      // Before macOS 11 there is no UTType for an arbitrary executable. Leave
+      // the panel unfiltered and let addingDisabledClients validate the bundle ID.
+      panel.beginSheetModal(at: CtlSettingsCocoa.shared?.window) { [weak self] result in
+        guard result == NSApplication.ModalResponse.OK else { return }
+        let existing = PrefMgr.shared.externalRerankerDisabledClients
+        PrefMgr.shared.externalRerankerDisabledClients = RerankSettingsSupport.addingDisabledClients(
+          from: panel.urls,
+          to: existing
+        )
+        self?.updateRerankerControls()
+      }
+    }
+
+    @IBAction
+    func removeDisabledRerankerClient(_ sender: NSButton) {
+      guard let identifier = sender.identifier?.rawValue else { return }
+      PrefMgr.shared.externalRerankerDisabledClients =
+        PrefMgr.shared.externalRerankerDisabledClients.filter { $0 != identifier }
+      updateRerankerControls()
+    }
+
+    @IBAction
+    func resetExternalRerankerSettings(_: Any) {
+      RerankSettingsSupport.resetExternalRerankerPreferences()
+      updateRerankerControls()
     }
 
     @IBAction

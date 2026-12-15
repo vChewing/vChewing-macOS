@@ -50,6 +50,8 @@ final class AKFileDragRetrieverButton: AKButton {
   }
 
   var allowedTypes: [String] = ["txt"]
+  /// 允許拖放可執行的二進位檔案。App 選擇器需要此選項，因為其允許項目包含 app bundle 內的執行檔。
+  var allowsExecutableFiles = false
 
   override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
     checkExtension(sender) ? .copy : NSDragOperation()
@@ -74,7 +76,15 @@ final class AKFileDragRetrieverButton: AKButton {
     ) as? [String], let path = pasteboard.first else {
       return false
     }
-    let suffix = URL(fileURLWithPath: path).pathExtension
-    return allowedTypes.contains { $0.lowercased() == suffix }
+    let url = URL(fileURLWithPath: path)
+    if allowedTypes.contains(where: { $0.lowercased() == url.pathExtension.lowercased() }) {
+      return true
+    }
+    guard allowsExecutableFiles else { return false }
+    var isDirectory = ObjCBool(false)
+    guard FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory),
+          !isDirectory.boolValue
+    else { return false }
+    return FileManager.default.isExecutableFile(atPath: path)
   }
 }
