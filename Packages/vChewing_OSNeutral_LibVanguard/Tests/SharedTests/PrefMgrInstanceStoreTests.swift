@@ -45,6 +45,26 @@ struct PrefMgrInstanceStoreTests {
     #expect(store.object(forKey: UserDef.kUseExternalReranker.rawValue) as? Bool == true)
   }
 
+  @Test("External reranker manifest path and disabled clients bind to the injected store")
+  func externalRerankerSettingsBindToStore() {
+    let store = InMemoryDefaultsStore()
+    let prefs = PrefMgr(store: store)
+    #expect((UserDef.kExternalRerankerManifestPath.dataType.defaultValue as? String) == "")
+    #expect((UserDef.kExternalRerankerDisabledClients.dataType.defaultValue as? [String]) == [])
+    #expect(prefs.externalRerankerManifestPath.isEmpty)
+    #expect(prefs.externalRerankerDisabledClients.isEmpty)
+    prefs.externalRerankerManifestPath = "/tmp/example/manifest.json"
+    prefs.externalRerankerDisabledClients = ["com.example.app"]
+    #expect(
+      store.object(forKey: UserDef.kExternalRerankerManifestPath.rawValue) as? String
+        == "/tmp/example/manifest.json"
+    )
+    #expect(
+      store.object(forKey: UserDef.kExternalRerankerDisabledClients.rawValue) as? [String]
+        == ["com.example.app"]
+    )
+  }
+
   @Test("注入容器之實例：didSet 回呼照常觸發")
   func didSetStillFiresOnInjectedStore() {
     let store = InMemoryDefaultsStore()

@@ -28,6 +28,8 @@ public protocol PrefMgrProtocol {
   var useAftermarketCoreLexicon: Bool { get set }
   var coreLexiconMMAPEnabled: Bool { get set }
   var useExternalReranker: Bool { get set }
+  var externalRerankerManifestPath: String { get set }
+  var externalRerankerDisabledClients: [String] { get set }
   var checkUpdateAutomatically: Bool { get set }
   var cassettePath: String { get set }
   var userDataFolderSpecified: String { get set }

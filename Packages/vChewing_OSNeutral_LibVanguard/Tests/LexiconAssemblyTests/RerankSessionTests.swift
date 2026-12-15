@@ -167,6 +167,21 @@ struct RerankSessionTests {
     #expect(backend.prepareCount == 0)
   }
 
+  @Test("Per-client disabled list gates enablement")
+  func perClientGate() {
+    let prefs = makeEnabledPrefs()
+    prefs.externalRerankerDisabledClients = ["com.example.disabled"]
+    let session = LXAssembly.RerankSession(
+      backend: FakeRerankBackend(mode: .scores([0, 0, 0])),
+      prefs: prefs
+    )
+    #expect(!session.isEnabled(forClientBundleIdentifier: "com.example.disabled"))
+    #expect(session.isEnabled(forClientBundleIdentifier: "com.example.other"))
+    #expect(session.isEnabled(forClientBundleIdentifier: nil))
+    session.isEnabled = false
+    #expect(!session.isEnabled(forClientBundleIdentifier: "com.example.other"))
+  }
+
   // MARK: Private
 
   private func makeEnabledPrefs() -> PrefMgr {

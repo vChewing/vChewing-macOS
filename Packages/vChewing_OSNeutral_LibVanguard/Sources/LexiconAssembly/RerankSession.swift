@@ -70,6 +70,14 @@ extension LXAssembly {
 
     public var isPrepared: Bool { holder.isPrepared }
 
+    /// 指定用戶端是否允許啟用外部 reranker。
+    /// - Parameter bundleIdentifier: 客體 app 的 bundle identifier；`nil` 或空字串視為未知用戶端。
+    public func isEnabled(forClientBundleIdentifier bundleIdentifier: String?) -> Bool {
+      guard isEnabled else { return false }
+      guard let bundleIdentifier, !bundleIdentifier.isEmpty else { return true }
+      return !prefs.externalRerankerDisabledClients.contains(bundleIdentifier)
+    }
+
     /// 回傳本次是否真的改動了組字，以及沒有改動的原因。
     ///
     @discardableResult

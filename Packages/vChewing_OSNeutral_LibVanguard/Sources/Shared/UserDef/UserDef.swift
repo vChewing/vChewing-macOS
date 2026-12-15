@@ -49,6 +49,10 @@ public enum UserDef: String, CaseIterable, Identifiable, Sendable {
   case kCoreLexiconMMAPEnabled = "CoreLexiconMMAPEnabled"
   /// 是否啟用外部候選字重排模型。預設 `false`；只重排選字窗內既有的單字候選。
   case kUseExternalReranker = "UseExternalReranker"
+  /// 外部 reranker 的 manifest 路徑（空字串表尚未設定）。
+  case kExternalRerankerManifestPath = "ExternalRerankerManifestPath"
+  /// 停用外部 reranker 的用戶端 bundle identifier 清單。
+  case kExternalRerankerDisabledClients = "ExternalRerankerDisabledClients"
   case kKanjiConversionPreferences = "KanjiConversionPreferences"
   case kKeyboardParser4Pinyin = "KeyboardParser4Pinyin"
   case kKeyboardParser4Zhuyin = "KeyboardParser4Zhuyin"
@@ -729,6 +733,8 @@ extension UserDef {
     case .kUseAftermarketCoreLexicon: return .bool(false)
     case .kCoreLexiconMMAPEnabled: return .bool(true)
     case .kUseExternalReranker: return .bool(false)
+    case .kExternalRerankerManifestPath: return .string("")
+    case .kExternalRerankerDisabledClients: return .arrayOfStrings([])
     case .kKanjiConversionPreferences: return .integer(0)
     case .kKeyboardParser4Pinyin: return .integer(100)
     case .kKeyboardParser4Dualpin: return .integer(201) // 微軟雙拼（`ofDualpinMSPY`）。
@@ -921,6 +927,14 @@ extension UserDef {
     case .kUseExternalReranker: return .init(
         userDef: self, shortTitle: "i18n:UserDef.kUseExternalReranker.shortTitle",
         description: "i18n:UserDef.kUseExternalReranker.description"
+      )
+    case .kExternalRerankerManifestPath: return .init(
+        userDef: self, shortTitle: "i18n:UserDef.kExternalRerankerManifestPath.shortTitle",
+        description: "i18n:UserDef.kExternalRerankerManifestPath.description"
+      )
+    case .kExternalRerankerDisabledClients: return .init(
+        userDef: self, shortTitle: "i18n:UserDef.kExternalRerankerDisabledClients.shortTitle",
+        description: "i18n:UserDef.kExternalRerankerDisabledClients.description"
       )
     case .kKanjiConversionPreferences: return .init(
         userDef: self, shortTitle: "i18n:UserDef.kKanjiConversionPreferences.shortTitle",

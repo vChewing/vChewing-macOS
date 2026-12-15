@@ -47,6 +47,8 @@ public final class PrefMgr: PrefMgrProtocol, Sendable {
     _useAftermarketCoreLexicon.store = store
     _coreLexiconMMAPEnabled.store = store
     _useExternalReranker.store = store
+    _externalRerankerManifestPath.store = store
+    _externalRerankerDisabledClients.store = store
     _replaceSymbolMenuNodeWithUserSuppliedData.store = store
     _cassettePath.store = store
     _userDataFolderSpecified.store = store
@@ -248,6 +250,12 @@ public final class PrefMgr: PrefMgrProtocol, Sendable {
 
   @AppProperty(userDef: .kUseExternalReranker)
   public var useExternalReranker: Bool
+
+  @AppProperty(userDef: .kExternalRerankerManifestPath)
+  public var externalRerankerManifestPath: String
+
+  @AppProperty(userDef: .kExternalRerankerDisabledClients)
+  public var externalRerankerDisabledClients: [String]
 
   @AppProperty(userDef: .kReplaceSymbolMenuNodeWithUserSuppliedData)
   public var replaceSymbolMenuNodeWithUserSuppliedData: Bool
