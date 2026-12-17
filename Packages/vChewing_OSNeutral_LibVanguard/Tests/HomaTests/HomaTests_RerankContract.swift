@@ -82,6 +82,30 @@ extension HomaTestsRoot {
       #expect(assembler.eligibleRerankCandidates() == nil)
     }
 
+    @Test("explicit baseline with a protected span stays eligible")
+    func testExplicitBaselineWithProtectedSpan() throws {
+      let assembler = try makeAssembler(rawData: """
+      ㄐㄧㄚˇ 甲 -1
+      ㄧˇ 乙 -1
+      ㄅㄧㄥˇ 丙 -1
+      """)
+      assembler.assemble()
+      try assembler.overrideCandidate(
+        Homa.CandidatePair(keyArray: ["ㄐㄧㄚˇ"], value: "甲"),
+        at: 0,
+        isExplicitlyOverridden: true
+      )
+      assembler.assemble()
+      let baseline = try #require(assembler.nBest(limit: 1).first)
+      #expect(baseline.grams.contains(where: { $0.isExplicit }))
+      #expect(!assembler.isEligibleForRerank(baseline))
+      #expect(assembler.protectSpan(at: 0, length: 1, matching: "甲"))
+      #expect(assembler.isEligibleForRerank(baseline))
+      let paths = try #require(assembler.eligibleRerankCandidates(limit: 8))
+      #expect(paths.first?.steps == baseline.steps)
+      #expect(paths.first?.grams == baseline.grams)
+    }
+
     @Test("eligible filter is observationally pure")
     func testFilterPurity() throws {
       let assembler = try makeAssembler(rawData: """

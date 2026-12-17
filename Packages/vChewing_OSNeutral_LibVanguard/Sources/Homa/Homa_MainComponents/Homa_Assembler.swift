@@ -257,8 +257,10 @@ extension Homa {
           }
           keyExistenceChecked[cacheKey] = true
         }
-        keys.insert(possibleKey, at: cursor + cursorAdvancedPosition)
-        resizeGrid(at: cursor + cursorAdvancedPosition, do: .expand)
+        let insertionIndex = cursor + cursorAdvancedPosition
+        keys.insert(possibleKey, at: insertionIndex)
+        config.adjustProtectedSpansForInsertion(at: insertionIndex)
+        resizeGrid(at: insertionIndex, do: .expand)
       }
       do {
         try assignNodes()
@@ -304,6 +306,7 @@ extension Homa {
       // 漏掉刪鍵後才可達的詞。位置平移亦不影響——集合是全域的，非逐位置。
       // （新增鍵才可能令前綴集合變大，故 insertKeys 仍保留失效標記。）
       keys.remove(at: removedIndex)
+      config.adjustProtectedSpansForDeletion(at: removedIndex)
       cursor -= isBackSpace ? 1 : 0 // 在縮節之前。
       resizeGrid(at: cursor, do: .shrink)
       do {

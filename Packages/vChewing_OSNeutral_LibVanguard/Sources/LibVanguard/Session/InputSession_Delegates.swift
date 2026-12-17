@@ -318,17 +318,23 @@ extension SessionProtocol {
       }
     case .ofCandidates where (0 ..< state.candidates.count).contains(index):
       let selectedValue = state.candidates[index]
+      let selectionLocation = inputHandler.actualNodeCursorPosition
       // 注音狂打：由 copilot 窗交棒後併入之簡拼整詞候選須走狂打之套用路徑——其 keyArray 與
       // 組字器鍵鏈不同源，普通路徑之 consolidateNode／overrideCandidate 會靜默落空。
       if inputHandler.confirmFuriousAbbreviatedCandidateFromStandardWindow(selectedValue) {
         switchState(inputHandler.generateStateOfInputting())
         return
       }
-      if inputHandler.splitPairedPunctuationIfNeeded(candidate: selectedValue) {
+      if inputHandler.splitPairedPunctuationIfNeeded(
+        candidate: selectedValue, at: selectionLocation
+      ) {
+        inputHandler.assembler.protectSpan(
+          at: selectionLocation, length: 2, matching: selectedValue.value
+        )
         switchState(inputHandler.generateStateOfInputting())
         return
       }
-      let syncLocation = inputHandler.actualNodeCursorPosition
+      let syncLocation = selectionLocation
       inputHandler.consolidateNode(
         candidate: selectedValue,
         respectCursorPushing: true,
@@ -337,6 +343,11 @@ extension SessionProtocol {
         explicitlyChosen: true
       )
       inputHandler.synchronizePairedPunctuationIfNeeded(at: syncLocation)
+      inputHandler.assembler.protectSpan(
+        matching: selectedValue.value,
+        near: syncLocation,
+        lengthHint: selectedValue.keyArray.count
+      )
       var result: State = inputHandler.generateStateOfInputting()
       defer { switchState(result) } // 這是最終輸出結果。
       if prefs.useSCPCTypingMode {

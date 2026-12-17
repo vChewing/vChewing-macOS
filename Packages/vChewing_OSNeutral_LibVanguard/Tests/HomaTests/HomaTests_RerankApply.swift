@@ -241,6 +241,55 @@ extension HomaTestsRoot {
       #expect(result.0.pair.value == "戊")
     }
 
+    /// 保護詞範圍內的任何字值／讀音變更都不得成為 eligible 候選。
+    @Test("Protected span rejects candidates that alter the chosen word")
+    func testProtectedSpanRejectsAlteredCandidates() throws {
+      let assembler = try makeAssembler()
+      assembler.assemble()
+      let generation = assembler.rerankGeneration
+      let paths = try #require(assembler.eligibleRerankCandidates(limit: 8))
+      let target = try #require(paths.first(where: { $0.text == "丁甲乙丁" }))
+
+      #expect(assembler.protectSpan(at: 3, length: 1, matching: "丙"))
+      #expect(assembler.protectedSpans.map(\.text) == ["丙"])
+      #expect(!assembler.isEligibleForRerank(target))
+      #expect(assembler.eligibleRerankCandidates(limit: 8)?.allSatisfy {
+        $0.grams.last?.value == "丙"
+      } == true)
+
+      do {
+        try assembler.apply(path: target, generation: generation)
+        Issue.record("Candidate altering a protected span should be rejected")
+      } catch let error as Homa.RerankApplyError {
+        #expect(error == .ineligiblePath)
+      }
+      #expect(assembler.assembledSentence.values.joined() == "丁甲乙丙")
+      #expect(assembler.rerankOverlay == nil)
+    }
+
+    /// 保護範圍必須隨索引鍵插入／刪除平移；清空與 copy 也要符合生命週期。
+    @Test("Protected spans survive edits and follow lifetime rules")
+    func testProtectedSpanEditingLifecycle() throws {
+      let assembler = try makeAssembler()
+      assembler.assemble()
+      #expect(assembler.protectSpan(matching: "丙", near: 3))
+      #expect(assembler.protectedSpans.count == 1)
+      #expect(assembler.protectedSpans.first?.text == "丙")
+
+      assembler.cursor = 1
+      try assembler.insertKey("ㄉㄧㄥ")
+      #expect(assembler.protectedSpans.first?.position == 4)
+      try assembler.dropKey(direction: .rear)
+      #expect(assembler.protectedSpans.first?.position == 3)
+
+      let copy = assembler.copy
+      #expect(copy.protectedSpans == assembler.protectedSpans)
+
+      assembler.clear()
+      #expect(assembler.protectedSpans.isEmpty)
+      #expect(!copy.protectedSpans.isEmpty)
+    }
+
     // MARK: Private
 
     private func makeAssembler() throws -> Homa.Assembler {

@@ -475,9 +475,16 @@ extension InputHandlerProtocol {
   ) {
     // 閘門再驗：與預覽／候選清單共用同一套守衛。
     guard hasFuriousFrontPending else { return }
+    let selectionLocation = actualNodeCursorPosition
     // P164 補修：聯合重切候選（trail＋注拼槽替代切分）確認——執行切分替換、
     // trail 更新為新切分、清注拼槽；不遞交、不寫 POM 觀察（讀音層變更）。
-    if applyFuriousCoSegmentedOfferIfAny(candidate: candidate) { return }
+    let sentenceBeforeCoSegmentedOffer = assembler.assembledSentence
+    if applyFuriousCoSegmentedOfferIfAny(candidate: candidate) {
+      if assembler.assembledSentence != sentenceBeforeCoSegmentedOffer {
+        assembler.protectSpan(matching: candidate.value, near: selectionLocation)
+      }
+      return
+    }
     // α 路徑：注拼槽整段無法展開成單一音節桶（如「ysxb」）時，以簡拼整詞候選確認。
     let furiousContext = furiousFrontContext
     let abbreviatedCells = furiousContext == nil ? furiousAbbreviatedCells : nil
@@ -487,7 +494,7 @@ extension InputHandlerProtocol {
     let bucket = furiousContext?.bucket ?? []
     guard !candidate.value.isEmpty else { return }
     let preservedSentenceBeforeConsolidation = assembler.assembledSentence
-    let preservedCursorPosition = actualNodeCursorPosition
+    let preservedCursorPosition = selectionLocation
     // 注拼槽暫存整體快照：拼音側為待切分之字母流、注音側為未完成之音節。
     // 前方候選一旦套用，該暫存即被候選之讀音覆蓋，故先清空；失敗時整槽還原
     // （比逐欄重建更忠實，且兩側共用同一段碼）。
@@ -516,10 +523,11 @@ extension InputHandlerProtocol {
       return
     case .inserted:
       // 覆寫失敗：保留已插入讀音（組句結果與 copilot 預覽一致）。
+      assembler.protectSpan(matching: candidate.value, near: preservedCursorPosition)
       if consumesDualpinFirstKey { dualpinFlushPending() }
       return
     case .overridden:
-      break
+      assembler.protectSpan(matching: candidate.value, near: preservedCursorPosition)
     }
     if consumesDualpinFirstKey { dualpinFlushPending() }
     // 僅使用者顯式選字（memorizePOM）才進入 POM 觀察；Enter 固化高亮候選不寫入。
@@ -560,7 +568,7 @@ extension InputHandlerProtocol {
     case .failed:
       return false // 靜默退回：交還普通候選路徑（其失敗亦不更動組字器）。
     case .inserted, .overridden:
-      break
+      assembler.protectSpan(matching: candidate.value, near: preservedCursorPosition)
     }
     memorizeFuriousPOMObservation(
       pomObservation,

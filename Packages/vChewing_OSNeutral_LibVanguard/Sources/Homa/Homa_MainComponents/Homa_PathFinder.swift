@@ -117,7 +117,7 @@ extension Homa.Assembler {
   ///
   /// 第一條恆為統計首選（`nBest` 第一條）；其後依分數排序，包含統計候選與
   /// 由 Homa 鄰近候選／局部重組產生的候選（同幅節其他單元圖、跨幅節整併、多字詞拆分）。
-  /// baseline 本身不合格（座標、來源、explicit 或分數完整性）時回 `nil`，代表整次跳過。
+  /// baseline 本身不合格（座標、來源、未受保護的 explicit 或分數完整性）時回 `nil`，代表整次跳過。
   /// - Parameter limit: 回傳上限；預設 8。
   /// - Returns: 第一條為 baseline 的候選陣列。
   public func eligibleRerankCandidates(limit: Int = 8) -> [Homa.CandidatePath]? {
@@ -162,13 +162,13 @@ extension Homa.Assembler {
     return result.isEmpty ? nil : result
   }
 
-  /// 逐格核對：座標連續鋪滿、節點與元圖來源正確、無 explicit 遮罩、分數與路徑一致。
+  /// 逐格核對：座標連續鋪滿、節點與元圖來源正確、保護 span 完整保留、explicit 僅在受保護範圍內、分數與路徑一致。
   /// 對外供量測與測試直接檢查單一路徑；正常接線仍經 `eligibleRerankCandidates`。
   public func isEligibleForRerank(_ path: Homa.CandidatePath) -> Bool {
     validatedRerankScore(for: path) != nil
   }
 
-  /// 以 Homa 正式計分規則重算整條路徑分數；任何座標／來源／explicit 不合格即回 `nil`。
+  /// 以 Homa 正式計分規則重算整條路徑分數；任何座標／來源／保護 span／explicit 不合格即回 `nil`。
   private func computedRerankScore(steps: [Homa.PathStep], grams: [Homa.GramInPath]) -> Double? {
     guard !steps.isEmpty, steps.count == grams.count, !config.keys.isEmpty else { return nil }
     var expectedStart = 0
@@ -180,8 +180,6 @@ extension Homa.Assembler {
             step.segLength > 0,
             step.position + step.segLength <= config.keys.count,
             let node = config.segments[step.position][step.segLength],
-            !node.isExplicitlyOverridden,
-            !gram.isExplicit,
             node.grams.indices.contains(Int(step.gramOrder))
       else { return nil }
       let addressed = node.grams[Int(step.gramOrder)]
@@ -201,7 +199,80 @@ extension Homa.Assembler {
       previousValue = gram.value
     }
     guard expectedStart == config.keys.count, total.isFinite else { return nil }
+    guard protectedSpansPreserved(steps: steps, grams: grams) else { return nil }
+    guard explicitStepsAreCovered(steps: steps, grams: grams) else { return nil }
     return total
+  }
+
+  /// 檢查路徑是否在相同索引鍵位置、以相同的字值與讀音完整保留所有手選保護 span。
+  private func protectedSpansPreserved(
+    steps: [Homa.PathStep],
+    grams: [Homa.GramInPath]
+  )
+    -> Bool {
+    let spans = config.protectedSpans.sorted { $0.position < $1.position }
+    guard !spans.isEmpty else { return true }
+    var lastEnd = 0
+    var searchIndex = 0
+    for span in spans {
+      guard span.position >= lastEnd,
+            span.length > 0,
+            span.position >= 0,
+            span.endPosition <= config.keys.count
+      else { return false }
+      lastEnd = span.endPosition
+      while searchIndex < steps.count, steps[searchIndex].position < span.position {
+        searchIndex += 1
+      }
+      guard searchIndex < steps.count,
+            steps[searchIndex].position == span.position
+      else { return false }
+      var accumulated = 0
+      var endIndex = searchIndex
+      while accumulated < span.length {
+        guard endIndex < steps.count else { return false }
+        let step = steps[endIndex]
+        guard step.position == span.position + accumulated else { return false }
+        accumulated += step.segLength
+        guard accumulated <= span.length else { return false }
+        endIndex += 1
+      }
+      let matchedGrams = Array(grams[searchIndex ..< endIndex])
+      guard matchedGrams.count == span.grams.count else { return false }
+      for (pathGram, spanGram) in zip(matchedGrams, span.grams) {
+        guard pathGram.value == spanGram.value,
+              pathGram.keyArray == spanGram.keyArray
+        else { return false }
+      }
+      searchIndex = endIndex
+    }
+    return true
+  }
+
+  /// 檢查 explicit 節點或元圖是否全數落在已保留的保護 span 內。
+  private func explicitStepsAreCovered(
+    steps: [Homa.PathStep],
+    grams: [Homa.GramInPath]
+  )
+    -> Bool {
+    let spans = config.protectedSpans
+    guard !spans.isEmpty else {
+      return !zip(steps, grams).contains { step, gram in
+        guard let node = config.segments[step.position][step.segLength] else { return false }
+        return node.isExplicitlyOverridden || gram.isExplicit
+      }
+    }
+    for (step, gram) in zip(steps, grams) {
+      guard let node = config.segments[step.position][step.segLength] else { return false }
+      guard node.isExplicitlyOverridden || gram.isExplicit else { continue }
+      let stepStart = step.position
+      let stepEnd = step.position + step.segLength
+      let covered = spans.contains { span in
+        span.position <= stepStart && stepEnd <= span.endPosition
+      }
+      guard covered else { return false }
+    }
+    return true
   }
 
   private func validatedRerankScore(for path: Homa.CandidatePath) -> Double? {
