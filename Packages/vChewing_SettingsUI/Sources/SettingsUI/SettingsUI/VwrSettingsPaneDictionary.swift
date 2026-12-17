@@ -164,7 +164,9 @@
         }
 
         Section {
-          UserDef.kUseExternalReranker.renderUI()
+          UserDef.kUseExternalReranker.renderUI {
+            RerankSettingsSupport.rerankerPreferenceDidChange()
+          }
           VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 3) {
               PathControl(path: $externalRerankerManifestPath) { pathControl in
@@ -218,6 +220,9 @@
           }
         }.onAppear {
           externalRerankerDisabledClients = PrefMgr.shared.externalRerankerDisabledClients
+        }
+        .onChange(of: externalRerankerManifestPath) { newPath in
+          RerankSettingsSupport.manifestPathDidChange(newPath)
         }
 
         Section {

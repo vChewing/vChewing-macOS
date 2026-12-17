@@ -342,6 +342,7 @@ extension SettingsPanesCocoa {
 
     @IBAction
     func rerankerPreferenceDidChange(_: NSControl) {
+      RerankSettingsSupport.rerankerPreferenceDidChange()
       updateRerankerControls()
     }
 
@@ -490,6 +491,7 @@ extension SettingsPanesCocoa {
 
     private func acceptRerankerManifest(_ manifestURL: URL) {
       PrefMgr.shared.externalRerankerManifestPath = manifestURL.path
+      RerankSettingsSupport.manifestPathDidChange(manifestURL.path)
       updateRerankerControls()
     }
 

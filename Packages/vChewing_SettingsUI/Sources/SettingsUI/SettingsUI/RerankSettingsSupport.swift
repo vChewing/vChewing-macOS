@@ -159,6 +159,22 @@ enum RerankSettingsSupport {
     PrefMgr.shared.useExternalReranker = false
     PrefMgr.shared.externalRerankerManifestPath = ""
     PrefMgr.shared.externalRerankerDisabledClients = []
+    LXAssembly.RerankRuntime.shared.updateManifestPath("")
+  }
+
+  /// 開關變更時同步 runtime：關閉即 free 子行程，開啟則重新讀取目前的 manifest 路徑。
+  static func rerankerPreferenceDidChange() {
+    let runtime = LXAssembly.RerankRuntime.shared
+    if PrefMgr.shared.useExternalReranker {
+      runtime.reloadManifest()
+    } else {
+      runtime.free()
+    }
+  }
+
+  /// manifest 路徑變更時立刻讓舊子行程失效；下一個合格的 rerank 才重建 backend。
+  static func manifestPathDidChange(_ path: String) {
+    LXAssembly.RerankRuntime.shared.updateManifestPath(path)
   }
 
   // MARK: Private

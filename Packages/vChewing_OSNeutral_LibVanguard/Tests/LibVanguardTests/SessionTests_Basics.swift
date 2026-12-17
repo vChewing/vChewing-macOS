@@ -811,6 +811,57 @@ extension LibVanguardTestsRoot.InputHandlerTests {
       #expect(testSession.rerankContextForScheduling() == "溢出片段最終")
     }
 
+    #if !os(Windows)
+      @Test("P418 real process rerank applies through InputSession")
+      func p418ProcessRerankEndToEnd() async throws {
+        let env = testEnv!
+        let fixture = try P418RerankFixture()
+        defer { fixture.remove() }
+        let runtime = LXAssembly.RerankRuntime(backendFactory: {
+          try LXAssembly.ProcessRerankBackend(
+            manifestURL: fixture.manifestURL,
+            requireSignature: false,
+            timeout: 0.5
+          )
+        }, prefs: env.prefs)
+        env.host.rerankRuntime = { runtime }
+        env.prefs.useExternalReranker = true
+        defer {
+          testSession.resetRerankScheduling()
+          testSession.clearRerankContext()
+          env.prefs.useExternalReranker = false
+          runtime.free()
+          env.host.rerankRuntime = { LXAssembly.RerankRuntime.shared }
+        }
+
+        let grams = [
+          Homa.Gram(keyArray: ["ㄉㄜ˙"], current: "的", probability: -1),
+          Homa.Gram(keyArray: ["ㄉㄜ˙"], current: "得", probability: -2),
+        ]
+        let assembler = Homa.Assembler(gramQuerier: { _ in grams })
+        try assembler.insertKey(["ㄉㄜ˙"])
+        assembler.assemble()
+        testHandler.assembler = assembler
+        testSession.switchState(testHandler.generateStateOfInputting())
+        let baseline = assembler.assembledSentence.values.joined()
+        #expect(baseline == "的")
+        #expect(assembler.eligibleRerankCandidates()?.count == 2)
+
+        testSession.rerankScheduleAfterTriage()
+        let coordinator = try #require(testSession.rerankCoordinator)
+        for _ in 0 ..< 600 {
+          if coordinator.completedCount == 1 { break }
+          try await Task.sleep(nanoseconds: 10_000_000)
+        }
+
+        #expect(coordinator.completedCount == 1)
+        #expect(coordinator.lastOutcome == .applied(selected: 1))
+        #expect(assembler.assembledSentence.values.joined() == "得")
+        #expect(testSession.state.displayedText == "得")
+        #expect(assembler.rerankOverlay != nil)
+      }
+    #endif
+
     // MARK: - 卡匣資料輔助
 
     func withSynchronousLXUserData(_ body: () -> ()) {
@@ -925,3 +976,73 @@ private final class P416RerankBackend: LXAssembly.RerankBackend, @unchecked Send
   nonisolated(unsafe) private var runCountStorage = 0
   nonisolated(unsafe) private var lastContextStorage: String?
 }
+
+#if !os(Windows)
+
+  // MARK: - P418RerankFixture
+
+  /// P418 端到端測試用的 mock MCP reranker：真實啟動子行程，回傳 [0, 10] 分數。
+  private final class P418RerankFixture {
+    // MARK: Lifecycle
+
+    init() throws {
+      self.root = FileManager.default.temporaryDirectory
+        .appendingPathComponent("vchewing-p418-\(UUID().uuidString)", isDirectory: true)
+      try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+      let modelURL = root.appendingPathComponent("model.bin")
+      try Data("model-bytes".utf8).write(to: modelURL)
+      let entrypointURL = root.appendingPathComponent("rerank.sh")
+      try Self.script.write(to: entrypointURL, atomically: true, encoding: .utf8)
+      try FileManager.default.setAttributes(
+        [.posixPermissions: 0o755],
+        ofItemAtPath: entrypointURL.path
+      )
+      let manifest: [String: Any] = [
+        "schema": LXAssembly.RerankManifest.schemaName,
+        "weight": 1.8,
+        "margin": 0.0,
+        "tau": 0.0,
+        "context_runes": 62,
+        "max_candidates": 8,
+        "min_syllables": 1,
+        "max_syllables": 32,
+        "score_base": "log10",
+        "identifier": "org.vchewing.rerank.p418",
+        "entrypoint": "rerank.sh",
+        "model": "model.bin",
+        "model_crc32": try LXAssembly.RerankManifest.crc32(of: modelURL),
+        "model_version": "test-1",
+      ]
+      self.manifestURL = root.appendingPathComponent("manifest.json")
+      try JSONSerialization.data(withJSONObject: manifest, options: [.sortedKeys])
+        .write(to: manifestURL)
+    }
+
+    // MARK: Internal
+
+    let root: URL
+    let manifestURL: URL
+
+    func remove() {
+      try? FileManager.default.removeItem(at: root)
+    }
+
+    // MARK: Private
+
+    private static let script = #"""
+    #!/bin/sh
+    while IFS= read -r line; do
+      line=$(printf '%s' "$line" | sed 's#\\/#/#g')
+      id=$(printf '%s' "$line" | sed -E -n 's/.*"id":([0-9][0-9]*).*/\1/p')
+      case "$line" in
+        *'"method":"initialize"'*) printf '{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":"2025-06-18","capabilities":{"tools":{}},"serverInfo":{"name":"p418","version":"1"}}}\n' "$id" ;;
+        *'"method":"tools/list"'*) printf '{"jsonrpc":"2.0","id":%s,"result":{"tools":[{"name":"rerank","description":"p418","inputSchema":{"type":"object"}}]}}\n' "$id" ;;
+        *'"method":"tools/call"'*)
+          gen=$(printf '%s' "$line" | sed -E -n 's/.*"generation":([0-9][0-9]*).*/\1/p' | head -1)
+          printf '{"jsonrpc":"2.0","id":%s,"result":{"content":[],"structuredContent":{"generation":%s,"scores":[0,10]},"isError":false}}\n' "$id" "$gen"
+          ;;
+      esac
+    done
+    """#
+  }
+#endif
