@@ -417,6 +417,7 @@
 "i18n:Uninstaller.Title" = "卸除輸入法";
 "i18n:UpdateNotification.CheckForUpdateCompleted" = "新版檢查完畢";
 "i18n:UpdateNotification.NewVersionAvailable" = "有新版可下載";
+"i18n:UpdateNotification.PostponeNextReminderByOneWeek" = "將下次自動提醒延後一週";
 "i18n:UpdateNotification.SkipThisVersion" = "略過此版本";
 "i18n:UpdateNotification.UpdateCheckCompleted" = "更新檢查完畢";
 "i18n:UpdateNotification.UpdateCheckFailed" = "無法檢查新版";

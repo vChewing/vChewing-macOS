@@ -417,6 +417,7 @@
 "i18n:Uninstaller.Title" = "入力アプリの卸除（おろしのぞき）";
 "i18n:UpdateNotification.CheckForUpdateCompleted" = "更新通知受信完了";
 "i18n:UpdateNotification.NewVersionAvailable" = "最新版利用可能";
+"i18n:UpdateNotification.PostponeNextReminderByOneWeek" = "次回の自動通知を1週間延期";
 "i18n:UpdateNotification.SkipThisVersion" = "このバージョンをスキップ";
 "i18n:UpdateNotification.UpdateCheckCompleted" = "新バージョンチェック完了";
 "i18n:UpdateNotification.UpdateCheckFailed" = "更新通知受信失敗";

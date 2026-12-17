@@ -36,6 +36,7 @@ public final class UpdateSputnik {
   public let kUpdateCheckDateKeyPrevious: String = "PreviousUpdateCheckDate"
   public let kUpdateCheckDateKeyNext: String = "NextUpdateCheckDate"
   public let kUpdateCheckInterval: TimeInterval = 114_514
+  public let kUpdateCheckDeferInterval: TimeInterval = 7 * 24 * 60 * 60
   public let kCheckUpdateAutomatically = "CheckUpdateAutomatically"
   public let kSkippedUpdateVersionBuildKey = "SkippedUpdateVersionBuild"
 
@@ -167,6 +168,7 @@ public final class UpdateSputnik {
     alert.addButton(withTitle: "\(strVisitWebsite) (GitHub)")
     alert.addButton(withTitle: "i18n:Common.NotNow".i18n)
     alert.addButton(withTitle: "i18n:UpdateNotification.SkipThisVersion".i18n)
+    alert.addButton(withTitle: "i18n:UpdateNotification.PostponeNextReminderByOneWeek".i18n)
 
     guard let siteInfoURLString = plist["\(kUpdateInfoPageURLKey)"] as? String,
           let siteURL = URL(string: siteInfoURLString),
@@ -176,9 +178,12 @@ public final class UpdateSputnik {
       return
     }
 
-    // NSAlert 僅為前三個按鈕提供具名 ModalResponse，第四個按鈕需以 rawValue 推算。
+    // NSAlert 僅為前三個按鈕提供具名 ModalResponse，第四、第五個按鈕需以 rawValue 推算。
     let skipThisVersionResponse = NSApplication.ModalResponse(
       rawValue: NSApplication.ModalResponse.alertFirstButtonReturn.rawValue + 3
+    )
+    let postponeNextReminderResponse = NSApplication.ModalResponse(
+      rawValue: NSApplication.ModalResponse.alertFirstButtonReturn.rawValue + 4
     )
     let result = alert.runModal()
     NSApp.popup()
@@ -193,6 +198,8 @@ public final class UpdateSputnik {
       }
     case skipThisVersionResponse:
       UserDefaults.standard.set(intRemoteVersion, forKey: kSkippedUpdateVersionBuildKey)
+    case postponeNextReminderResponse:
+      nextUpdateCheckDate = .init().addingTimeInterval(kUpdateCheckDeferInterval)
     default: break
     }
   }

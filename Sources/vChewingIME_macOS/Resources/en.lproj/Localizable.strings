@@ -417,6 +417,7 @@
 "i18n:Uninstaller.Title" = "Uninstallation";
 "i18n:UpdateNotification.CheckForUpdateCompleted" = "Check for Update Completed";
 "i18n:UpdateNotification.NewVersionAvailable" = "New Version Available";
+"i18n:UpdateNotification.PostponeNextReminderByOneWeek" = "Postpone Next Reminder by One Week";
 "i18n:UpdateNotification.SkipThisVersion" = "Skip This Version";
 "i18n:UpdateNotification.UpdateCheckCompleted" = "Update Check Completed";
 "i18n:UpdateNotification.UpdateCheckFailed" = "Update Check Failed";
