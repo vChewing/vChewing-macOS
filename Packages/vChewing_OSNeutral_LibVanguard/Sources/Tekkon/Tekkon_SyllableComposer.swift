@@ -367,8 +367,9 @@ extension Tekkon {
           }
         }
       }
-      // 個別情形需強制聲介韻調的輸入順序。
-      if enforceCSVTOrdering {
+      // 個別情形需強制聲介韻調的輸入順序。動態排列之合法編碼本即會由引擎內部清槽、改寫或
+      // 補回槽值，低層槽序無從區分其與亂序按鍵；此類排列之鍵序由 `isSequentiallyTypedRawKeyOrder` 判定。
+      if enforceCSVTOrdering, !parser.isDynamic {
         let newSlot = thePhone.type.rawValue // 1=consonant, 2=semivowel, 3=vowel, 4=intonation
         let maxFilledSlot = [
           intonation.isEmpty ? 0 : PhoneType.intonation.rawValue,
@@ -953,6 +954,11 @@ extension Tekkon {
       case intonation: intonation.clear()
       default: return
       }
+      // 動態排列之跨槽補正（如倚天26之韻母／聲母互換）屬引擎內部修正，
+      // 不受槽序強制限制；原始按鍵之槽序仍由 enforceCSVTOrdering 把守。
+      let savedEnforceCSVTOrdering = enforceCSVTOrdering
+      enforceCSVTOrdering = false
+      defer { enforceCSVTOrdering = savedEnforceCSVTOrdering }
       receiveKey(fromPhonabet: strWith)
     }
 
