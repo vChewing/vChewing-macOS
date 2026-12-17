@@ -59,6 +59,13 @@ let package = Package(
       }
     )
     Product.library(
+      name: "DOTFSupportMaterials4Tests",
+      type: .dynamic,
+      targets: buildStrings {
+        "DOTFSupportMaterials4Tests"
+      }
+    )
+    Product.library(
       name: "HomaSharedTestComponents",
       type: .dynamic,
       targets: buildStrings {
@@ -71,11 +78,19 @@ let package = Package(
         "vChewingSharedCLI"
       }
     )
-    /// 以外部辭典驅動真 `InputSession` 之量測工具（P356）。不收進 5.10 支線（同 CLI 之理由）。
+    /// 以外部辭典驅動真 `InputSession` 之量測工具（P356）。不收進 5.10 支線。
     Product.executable(
       name: "VanguardBench",
       targets: buildStrings {
         "VanguardBench"
+      }
+    )
+    /// stdio-MCP 重排器 CLI；由 `DOTFSupport` 的純 Swift 實作驅動（Phase 419）。
+    /// 其 Swift Runtime 預期由所屬輸入法 bundle 提供。
+    Product.executable(
+      name: "reranker",
+      targets: buildStrings {
+        "reranker"
       }
     )
   },
@@ -188,6 +203,15 @@ let package = Package(
         LinkerSetting.linkedLibrary("iconv", .when(platforms: [.macOS, .iOS]))
       }
     )
+    /// 重排器純 Swift 實作（Phase 419）；作為 `reranker` CLI 的內部相依，不列入出貨動態庫。
+    Target.target(
+      name: "DOTFSupport",
+      dependencies: buildTargetDependencies {
+        Target.Dependency.product(
+          name: "VanguardSwiftExtension", package: "VanguardSwiftExtension"
+        )
+      }
+    )
 
     // MARK: - Test Support Targets
 
@@ -203,6 +227,12 @@ let package = Package(
       name: "LXAssemblyMaterials4Tests",
       resources: buildResources {
         Resource.process("Resources")
+      }
+    )
+    Target.target(
+      name: "DOTFSupportMaterials4Tests",
+      resources: buildResources {
+        Resource.copy("Resources")
       }
     )
 
@@ -232,6 +262,12 @@ let package = Package(
       },
       swiftSettings: buildSwiftSettings {
         .defaultIsolation(MainActor.self) // set Default Actor Isolation
+      }
+    )
+    Target.executableTarget(
+      name: "reranker",
+      dependencies: buildTargetDependencies {
+        "DOTFSupport"
       }
     )
 
@@ -343,6 +379,13 @@ let package = Package(
       },
       linkerSettings: buildLinkerSettings {
         LinkerSetting.linkedLibrary("iconv", .when(platforms: [.macOS, .iOS]))
+      }
+    )
+    Target.testTarget(
+      name: "DOTFSupportTests",
+      dependencies: buildTargetDependencies {
+        "DOTFSupport"
+        "DOTFSupportMaterials4Tests"
       }
     )
   },

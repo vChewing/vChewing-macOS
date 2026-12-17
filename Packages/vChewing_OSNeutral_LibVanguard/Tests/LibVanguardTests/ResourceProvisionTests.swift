@@ -52,6 +52,7 @@ extension LibVanguardTestsRoot {
       for case let url as URL in enumerator where url.pathExtension == "swift" {
         // 測試素材目標不在出貨閉包內：其 `Bundle.module` 只為載入測試資料。
         guard !url.pathComponents.contains("LXAssemblyMaterials4Tests") else { continue }
+        guard !url.pathComponents.contains("DOTFSupportMaterials4Tests") else { continue }
         // VanguardBench 是離線量測執行檔，不在輸入法出貨閉包內；其資源只供 bench 自用。
         guard !url.pathComponents.contains("VanguardBench") else { continue }
         let text = try String(contentsOf: url, encoding: .utf8)
