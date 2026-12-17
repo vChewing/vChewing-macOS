@@ -528,6 +528,7 @@ extension LibVanguardTestsRoot.InputHandlerTests {
 
       testSession.rerankScheduleAfterTriage()
       let coordinator = try #require(testSession.rerankCoordinator)
+      coordinator.isDiagnosticMode = true
       #expect(coordinator.scheduledCount == 1)
       #expect(coordinator.isDiagnosticMode)
       for _ in 0 ..< 400 {
@@ -541,6 +542,168 @@ extension LibVanguardTestsRoot.InputHandlerTests {
       #expect(backend.lastContext != nil)
       #expect(assembler.assembledSentence.values.joined() == baseline)
       #expect(assembler.rerankOverlay == nil)
+    }
+
+    @Test("P417 visible rerank applies atomically to the inputting state")
+    func p417VisibleRerankAppliesToInputting() async throws {
+      let env = testEnv!
+      let backend = P416RerankBackend(selectingIndex: 1)
+      let runtime = LXAssembly.RerankRuntime(backendFactory: { backend }, prefs: env.prefs)
+      env.host.rerankRuntime = { runtime }
+      env.prefs.useExternalReranker = true
+      defer {
+        testSession.resetRerankScheduling()
+        testSession.clearRerankContext()
+        env.prefs.useExternalReranker = false
+        runtime.free()
+      }
+
+      let assembler = try prepareSessionRerankFixture()
+      let baseline = assembler.assembledSentence.values.joined()
+      let candidates = try #require(assembler.eligibleRerankCandidates(limit: 16))
+      let selected = candidates[1]
+      testSession.rerankScheduleAfterTriage()
+      let coordinator = try #require(testSession.rerankCoordinator)
+      for _ in 0 ..< 400 {
+        if coordinator.completedCount == 1 { break }
+        try await Task.sleep(nanoseconds: 10_000_000)
+      }
+
+      #expect(coordinator.completedCount == 1)
+      #expect(coordinator.lastOutcome == .applied(selected: 1))
+      #expect(assembler.assembledSentence.values.joined() == selected.text)
+      #expect(selected.text != baseline)
+      #expect(testSession.state.type == .ofInputting)
+      #expect(testSession.state.displayedText == selected.text)
+      #expect(assembler.rerankOverlay != nil)
+      #expect(testClientProxy.toString().isEmpty)
+    }
+
+    @Test("P417 visible rerank preserves the candidate window cursor and marker")
+    func p417VisibleRerankPreservesCandidateState() async throws {
+      let env = testEnv!
+      let backend = P416RerankBackend(selectingIndex: 1)
+      let runtime = LXAssembly.RerankRuntime(backendFactory: { backend }, prefs: env.prefs)
+      env.host.rerankRuntime = { runtime }
+      env.prefs.useExternalReranker = true
+      defer {
+        testSession.resetRerankScheduling()
+        env.prefs.useExternalReranker = false
+        runtime.free()
+      }
+
+      let assembler = try prepareSessionRerankFixture()
+      var candidateState = testHandler.generateStateOfCandidates(dodge: false)
+      candidateState.cursor = 2
+      candidateState.marker = 2
+      candidateState.highlightedCandidateIndex = 0
+      testSession.switchState(candidateState)
+      let before = testSession.state
+      let oldHighlightedValue = try #require(before.candidates.first?.value)
+      #expect(before.type == .ofCandidates)
+      #expect((assembler.eligibleRerankCandidates()?.count ?? 0) >= 2)
+
+      testSession.rerankScheduleAfterTriage()
+      let coordinator = try #require(testSession.rerankCoordinator)
+      for _ in 0 ..< 400 {
+        if coordinator.completedCount == 1 { break }
+        try await Task.sleep(nanoseconds: 10_000_000)
+      }
+
+      #expect(coordinator.completedCount == 1)
+      #expect(coordinator.lastOutcome == .applied(selected: 1))
+      #expect(testSession.state.type == .ofCandidates)
+      #expect(testSession.state.cursor == before.cursor)
+      #expect(testSession.state.marker == before.marker)
+      #expect(testSession.state.displayedText == assembler.assembledSentence.values.joined())
+      #expect(assembler.rerankOverlay != nil)
+      #expect(testSession.state.candidates.map(\.value).contains(oldHighlightedValue))
+      #expect(
+        testSession.state.candidates[testSession.state.highlightedCandidateIndex ?? 0]
+          .value == oldHighlightedValue
+      )
+    }
+
+    @Test("P417 visible apply failure rolls the session and assembler back together")
+    func p417VisibleRerankFailureRollsBack() async throws {
+      let env = testEnv!
+      let backend = P416RerankBackend(selectingIndex: 1)
+      let runtime = LXAssembly.RerankRuntime(backendFactory: { backend }, prefs: env.prefs)
+      env.host.rerankRuntime = { runtime }
+      env.prefs.useExternalReranker = true
+      defer {
+        testSession.resetRerankScheduling()
+        env.prefs.useExternalReranker = false
+        runtime.free()
+      }
+
+      let assembler = try prepareSessionRerankFixture()
+      let baseline = assembler.assembledSentence.values.joined()
+      testSession.rerankScheduleAfterTriage()
+      let coordinator = try #require(testSession.rerankCoordinator)
+      coordinator.visibleApplyHandler = { computation, assembler, generation, client in
+        runtime.apply(
+          computation,
+          to: assembler,
+          expectedGeneration: generation,
+          clientBundleIdentifier: client,
+          precommit: { _, _ in throw Homa.RerankApplyError.ineligiblePath }
+        )
+      }
+      for _ in 0 ..< 400 {
+        if coordinator.completedCount == 1 { break }
+        try await Task.sleep(nanoseconds: 10_000_000)
+      }
+
+      #expect(coordinator.completedCount == 1)
+      #expect(coordinator.lastOutcome == .failed(.rejected))
+      #expect(assembler.assembledSentence.values.joined() == baseline)
+      #expect(assembler.rerankOverlay == nil)
+      #expect(testSession.state.type == .ofInputting)
+      #expect(testSession.state.displayedText == baseline)
+    }
+
+    @Test("P417 stale rerank never replaces later edits")
+    func p417StaleRerankDoesNotApply() async throws {
+      let env = testEnv!
+      let gate = DispatchSemaphore(value: 0)
+      let backend = P416RerankBackend(selectingIndex: 1, runGate: gate)
+      let runtime = LXAssembly.RerankRuntime(backendFactory: { backend }, prefs: env.prefs)
+      env.host.rerankRuntime = { runtime }
+      env.prefs.useExternalReranker = true
+      defer {
+        gate.signal()
+        testSession.resetRerankScheduling()
+        env.prefs.useExternalReranker = false
+        runtime.free()
+      }
+
+      let assembler = try prepareSessionRerankFixture()
+      testSession.rerankScheduleAfterTriage()
+      let coordinator = try #require(testSession.rerankCoordinator)
+      for _ in 0 ..< 400 {
+        if backend.runCount == 1 { break }
+        try await Task.sleep(nanoseconds: 10_000_000)
+      }
+      #expect(backend.runCount == 1)
+      #expect(coordinator.hasInFlightJob)
+
+      try assembler.insertKey(["ㄉㄜ˙"])
+      assembler.assemble()
+      testSession.switchState(testHandler.generateStateOfInputting())
+      let edited = assembler.assembledSentence.values.joined()
+      gate.signal()
+      for _ in 0 ..< 400 {
+        if !coordinator.hasInFlightJob { break }
+        try await Task.sleep(nanoseconds: 10_000_000)
+      }
+
+      #expect(!coordinator.hasInFlightJob)
+      #expect(coordinator.lastOutcome == nil)
+      #expect(coordinator.staleDropCount == 1)
+      #expect(assembler.assembledSentence.values.joined() == edited)
+      #expect(assembler.rerankOverlay == nil)
+      #expect(testSession.state.displayedText == edited)
     }
 
     @Test("P416 closed, per-app and Secure Input gates never schedule or read context")

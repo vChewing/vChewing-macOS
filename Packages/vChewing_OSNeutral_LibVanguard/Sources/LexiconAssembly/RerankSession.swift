@@ -198,7 +198,8 @@ extension LXAssembly {
       _ computation: RerankComputation,
       to assembler: Homa.Assembler,
       expectedGeneration: Int? = nil,
-      clientBundleIdentifier: String? = nil
+      clientBundleIdentifier: String? = nil,
+      precommit: ((Homa.CandidatePath, Int) throws -> ())? = nil
     )
       -> RerankOutcome {
       guard isEnabled(forClientBundleIdentifier: clientBundleIdentifier) else {
@@ -220,7 +221,8 @@ extension LXAssembly {
         do {
           _ = try assembler.apply(
             path: computation.candidates[selected],
-            generation: computation.generation
+            generation: computation.generation,
+            precommit: precommit
           )
           return .applied(selected: selected)
         } catch {

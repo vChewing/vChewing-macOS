@@ -29,7 +29,7 @@ extension InputSession {
     _ = coordinator.commitBarrier(inputHandler.assembler)
   }
 
-  /// P416：按鍵 triage 成功後排程一次 rerank；診斷模式只記錄，不改可見組字。
+  /// P416：按鍵 triage 成功後排程一次 rerank；P417 起預設做交易式可見套用，診斷模式可顯式開啟。
   public func rerankScheduleAfterTriage() {
     guard isRerankGateOpen,
           state.hasComposition,
@@ -37,7 +37,6 @@ extension InputSession {
     else { return }
     let coordinator = rerankCoordinator ?? makeRerankCoordinator()
     coordinator.clientBundleIdentifier = clientBundleIdentifier
-    coordinator.isDiagnosticMode = true
     coordinator.schedule(
       inputHandler.assembler,
       context: rerankContextForScheduling()
@@ -81,15 +80,118 @@ extension InputSession {
   }
 
   private func makeRerankCoordinator() -> LXAssembly.RerankCoordinator {
-    let coordinator = host.rerankRuntime().makeCoordinator(
+    let runtime = host.rerankRuntime()
+    let coordinator = runtime.makeCoordinator(
       clientBundleIdentifier: clientBundleIdentifier
     )
     coordinator.gate = { [weak self] in
       self?.isRerankGateOpen ?? false
     }
-    coordinator.isDiagnosticMode = true
+    coordinator.visibleApplyHandler = { [weak self] computation, assembler, generation, client in
+      guard let self else { return .failed(.unavailable) }
+      return applyRerankVisibly(
+        runtime: runtime,
+        computation: computation,
+        assembler: assembler,
+        generation: generation,
+        clientBundleIdentifier: client
+      )
+    }
     rerankCoordinator = coordinator
     return coordinator
+  }
+
+  /// P417：在同一主執行緒回合先以 assembler 的交易重建 IMEState，成功後才切換狀態。
+  /// 若 IMEState 重建或 overlay 驗證失敗，Homa 會回滾整段交易，這裡不切換狀態。
+  private func applyRerankVisibly(
+    runtime: LXAssembly.RerankRuntime,
+    computation: LXAssembly.RerankComputation,
+    assembler: Homa.Assembler,
+    generation: Int,
+    clientBundleIdentifier: String?
+  )
+    -> LXAssembly.RerankOutcome {
+    guard let inputHandler, inputHandler.assembler === assembler,
+          state.type == .ofInputting || state.type == .ofCandidates
+    else { return .failed(.staleGeneration) }
+    if state.type == .ofInputting, inputHandler.backupCursor != nil {
+      return .failed(.rejected)
+    }
+    let oldBackupCursor = inputHandler.backupCursor
+    let oldFuriousHighlightOverride = inputHandler.furiousHighlightOverride
+    var rebuiltState: IMEState?
+    let outcome = runtime.apply(
+      computation,
+      to: assembler,
+      expectedGeneration: generation,
+      clientBundleIdentifier: clientBundleIdentifier,
+      precommit: { [weak self] _, _ in
+        guard let self else { throw Homa.RerankApplyError.ineligiblePath }
+        rebuiltState = try rebuildVisibleRerankState(
+          assembler: assembler,
+          generation: generation
+        )
+      }
+    )
+    guard case .applied = outcome, let rebuiltState else {
+      inputHandler.backupCursor = oldBackupCursor
+      inputHandler.furiousHighlightOverride = oldFuriousHighlightOverride
+      return outcome
+    }
+    switchState(rebuiltState)
+    return outcome
+  }
+
+  private func rebuildVisibleRerankState(
+    assembler: Homa.Assembler,
+    generation: Int
+  )
+    throws
+    -> IMEState {
+    guard let inputHandler, inputHandler.assembler === assembler else {
+      throw Homa.RerankApplyError.ineligiblePath
+    }
+    let oldState = state
+    var newState: IMEState
+    switch oldState.type {
+    case .ofInputting:
+      guard inputHandler.backupCursor == nil else {
+        throw Homa.RerankApplyError.ineligiblePath
+      }
+      newState = inputHandler.generateStateOfInputting()
+    case .ofCandidates:
+      newState = inputHandler.generateStateOfCandidates(dodge: false)
+    default:
+      throw Homa.RerankApplyError.ineligiblePath
+    }
+    guard newState.type == oldState.type else {
+      throw Homa.RerankApplyError.ineligiblePath
+    }
+    if oldState.isCandidateContainer, newState.candidates.isEmpty {
+      throw Homa.RerankApplyError.ineligiblePath
+    }
+    guard assembler.rerankOverlay != nil, assembler.overlayGeneration == generation else {
+      throw Homa.RerankApplyError.ineligiblePath
+    }
+    let displayLength = newState.displayedText.count
+    newState.cursor = min(max(oldState.cursor, 0), displayLength)
+    newState.marker = min(max(oldState.marker, 0), displayLength)
+    newState.data.isProvisional = oldState.data.isProvisional
+    newState.tooltip = oldState.tooltip
+    newState.tooltipDuration = oldState.tooltipDuration
+    newState.tooltipBackupForInputting = oldState.tooltipBackupForInputting
+    if let oldIndex = oldState.highlightedCandidateIndex,
+       oldState.candidates.indices.contains(oldIndex),
+       !newState.candidates.isEmpty {
+      let oldCandidate = oldState.candidates[oldIndex]
+      let mappedIndex = newState.candidates.firstIndex {
+        $0.value == oldCandidate.value && $0.keyArray == oldCandidate.keyArray
+      } ?? newState.candidates.firstIndex {
+        $0.value == oldCandidate.value
+      } ?? min(oldIndex, newState.candidates.count - 1)
+      newState.highlightedCandidateIndex = mappedIndex
+    }
+    return newState
   }
 
   private static func rerankContextSuffix(_ text: String, limit: Int) -> String {

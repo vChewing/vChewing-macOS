@@ -41,9 +41,16 @@ extension Homa.Assembler {
   /// - Parameters:
   ///   - path: `eligibleRerankCandidates` 回傳的候選路徑之一。
   ///   - generation: 呼叫端在建立 request 時取得的 `rerankGeneration`。
+  ///   - precommit: P417 交易驗證閉包；在節點與 overlay 暫存已就位、交易尚未定案時呼叫。
+  ///     若拋出錯誤，整段交易（句、分數、節點選擇與 overlay）一起回滾。此閉包不得再改動 generation。
   /// - Returns: 套用後的組句結果。
   @discardableResult
-  public func apply(path: Homa.CandidatePath, generation: Int) throws -> [Homa.GramInPath] {
+  public func apply(
+    path: Homa.CandidatePath,
+    generation: Int,
+    precommit: ((Homa.CandidatePath, Int) throws -> ())? = nil
+  ) throws
+    -> [Homa.GramInPath] {
     guard generation == editGeneration else {
       throw Homa.RerankApplyError.staleGeneration(
         expected: editGeneration,
@@ -83,6 +90,7 @@ extension Homa.Assembler {
       overlayCursor = cursor
       assembledSentence = path.grams
       displayedPathScore = path.score
+      try precommit?(path, generation)
       return assembledSentence
     } catch {
       for item in oldSelections {

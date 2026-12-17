@@ -3,6 +3,7 @@
 // This code is released under the SPDX-License-Identifier: `LGPL-3.0-or-later`.
 
 import Foundation
+import Homa
 import Shared
 
 extension LXAssembly {
@@ -63,6 +64,25 @@ extension LXAssembly {
         session: session,
         debounceNanoseconds: debounceNanoseconds,
         clientBundleIdentifier: clientBundleIdentifier
+      )
+    }
+
+    /// P417：在主執行緒以同一個 session／backend epoch 做可見套用；可帶入 IMEState 交易驗證。
+    @discardableResult
+    public func apply(
+      _ computation: RerankComputation,
+      to assembler: Homa.Assembler,
+      expectedGeneration: Int? = nil,
+      clientBundleIdentifier: String? = nil,
+      precommit: ((Homa.CandidatePath, Int) throws -> ())? = nil
+    )
+      -> RerankOutcome {
+      session.apply(
+        computation,
+        to: assembler,
+        expectedGeneration: expectedGeneration,
+        clientBundleIdentifier: clientBundleIdentifier,
+        precommit: precommit
       )
     }
 

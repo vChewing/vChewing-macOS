@@ -53,8 +53,15 @@ extension LXAssembly {
     public var clientBundleIdentifier: String?
     /// 硬閘門：Secure Input、狂打模式、全域關或 per-app 關閉時回 false。
     public var gate: () -> Bool = { true }
-    /// P416：為真時只辨識模型選擇、不寫入組字器；P415 的測試與非診斷呼叫預設仍會套用。
+    /// P416：為真時只辨識模型選擇、不寫入組字器；P417 起預設套用，診斷模式可由呼叫端顯式開啟。
     public var isDiagnosticMode = false
+    /// P417：可見套用閉包；由 InputSession 做同一回合的 IMEState 重建與候選窗同步。
+    /// 未設定時退回 `RerankSession.apply`（只改組字器，不改 IMEState）。
+    public var visibleApplyHandler: (
+      (
+        RerankComputation, Homa.Assembler, Int, String?
+      ) -> RerankOutcome
+    )?
 
     /// 目前是否有唯一一筆 compute 在途；供測試與診斷使用。
     public var hasInFlightJob: Bool { inFlightJob != nil }
@@ -265,19 +272,28 @@ extension LXAssembly {
          gate(),
          job.assembler.rerankGeneration == job.generation,
          let computation = job.computation() {
-        outcome = isDiagnosticMode
-          ? session.diagnose(
+        if isDiagnosticMode {
+          outcome = session.diagnose(
             computation,
             to: job.assembler,
             expectedGeneration: job.generation,
             clientBundleIdentifier: job.clientBundleIdentifier
           )
-          : session.apply(
+        } else if let visibleApplyHandler {
+          outcome = visibleApplyHandler(
+            computation,
+            job.assembler,
+            job.generation,
+            job.clientBundleIdentifier
+          )
+        } else {
+          outcome = session.apply(
             computation,
             to: job.assembler,
             expectedGeneration: job.generation,
             clientBundleIdentifier: job.clientBundleIdentifier
           )
+        }
         lastOutcome = outcome
         completedCount += 1
       } else {

@@ -36,6 +36,35 @@ extension HomaTestsRoot {
       })
     }
 
+    /// P417：套用前掛點看到新狀態；掛點拋錯時必須回滾到 baseline，不得洩漏半套結果。
+    @Test("Precommit failure rolls back the whole apply")
+    func testPrecommitFailureRollsBack() throws {
+      let assembler = try makeAssembler()
+      assembler.assemble()
+      let generation = assembler.rerankGeneration
+      let paths = try #require(assembler.eligibleRerankCandidates(limit: 8))
+      let target = try #require(paths.first(where: { $0.text == "丁甲乙丁" }))
+      let beforeSentence = assembler.assembledSentence
+      let beforeDisplayed = assembler.displayedPathScore
+      let beforeRecent = assembler.mostRecentPathScore
+      let beforeOrders = selectedOrders(of: assembler)
+      var sawAppliedState = false
+
+      #expect(throws: Homa.RerankApplyError.self) {
+        try assembler.apply(path: target, generation: generation) { _, _ in
+          sawAppliedState = assembler.assembledSentence.values.joined() == "丁甲乙丁"
+          throw Homa.RerankApplyError.ineligiblePath
+        }
+      }
+      #expect(sawAppliedState)
+      #expect(assembler.assembledSentence == beforeSentence)
+      #expect(assembler.displayedPathScore == beforeDisplayed)
+      #expect(assembler.mostRecentPathScore == beforeRecent)
+      #expect(assembler.rerankOverlay == nil)
+      #expect(selectedOrders(of: assembler) == beforeOrders)
+      #expect(assembler.assemble().values.joined() == "丁甲乙丙")
+    }
+
     /// stale generation 必須整次拒絕，且不得改動任何組字狀態。
     @Test("Stale generation is rejected without mutation")
     func testStaleGeneration() throws {

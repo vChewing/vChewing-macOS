@@ -945,15 +945,19 @@ extension InputHandlerProtocol {
     // 此時待選節點即「結束於游標」者（與 `fetchRawQueriedCandidatesFromAssembler` 之
     // `.endAt` 臂同源），故改往 `.rear` 推；不得以 `min(cursor + 1, length)` 一類寫法
     // 繞過節點邊界（那會把範圍截在半個節點上）。
-    let markerBackup = assembler.marker
+    // P417：圈選範圍在副本上演算。marker 的 setter 會使 rerank overlay 失效；候選窗重建
+    // 不得清掉同回合剛套用的 overlay，也不得 bump generation。
+    let markerAssembler = assembler.copy
     if prefs.useRearCursorMode {
-      let isAtFrontEdge = assembler.isCursorAtAssemblerEdge(direction: .front)
-      try? assembler.jumpCursorBySegment(to: isAtFrontEdge ? .rear : .front, isMarker: true)
+      let isAtFrontEdge = markerAssembler.isCursorAtAssemblerEdge(direction: .front)
+      try? markerAssembler.jumpCursorBySegment(
+        to: isAtFrontEdge ? .rear : .front,
+        isMarker: true
+      )
     } else {
-      try? assembler.jumpCursorBySegment(to: .rear, isMarker: true)
+      try? markerAssembler.jumpCursorBySegment(to: .rear, isMarker: true)
     }
-    result.marker = assembler.marker
-    assembler.marker = markerBackup
+    result.marker = markerAssembler.marker
     return result
   }
 
