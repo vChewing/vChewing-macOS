@@ -21,7 +21,7 @@ extension Homa {
     /// 本段之讀音鏈（逐音節，含聲調）。
     public let readingChain: [String]
     /// 本段候選；`candidates[0]` 恆為統計引擎之首選。宿主須先以
-    /// `Assembler.eligibleRerankCandidates` 篩過，不得混入 n-gram 路徑。
+    /// `Assembler.eligibleRerankCandidates` 篩過；可含多字詞、替代切段與 n-gram 路徑。
     public let candidates: [CandidatePath]
   }
 
@@ -65,9 +65,9 @@ extension Homa {
   public enum RerankApplyError: Error, Equatable, Sendable {
     /// 傳入的 generation 已過期（使用者已編輯、換游標或清空）。
     case staleGeneration(expected: Int, actual: Int)
-    /// 路徑不是 eligible 的窗內 unigram 路徑。
+    /// 路徑不是 eligible 的完整候選路徑（座標、來源、explicit 或分數不符）。
     case ineligiblePath
-    /// 某一步的候選不在該節點的候選窗內。
+    /// 保留相容性：舊版窗口過濾的錯誤種類；目前 eligible 檢查一律回 `ineligiblePath`。
     case candidateNotInWindow(position: Int)
   }
 }

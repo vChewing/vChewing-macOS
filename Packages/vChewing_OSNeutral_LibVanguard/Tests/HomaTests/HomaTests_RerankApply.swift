@@ -27,7 +27,8 @@ extension HomaTestsRoot {
       try assembler.apply(path: target, generation: generation)
 
       #expect(assembler.assembledSentence.values.joined() == "丁甲乙丁")
-      #expect(assembler.mostRecentPathScore == target.score)
+      #expect(assembler.displayedPathScore == target.score)
+      #expect(assembler.mostRecentPathScore == -4.0)
       #expect(assembler.rerankOverlay == target)
       #expect(assembler.assemble().values.joined() == "丁甲乙丁")
       #expect(assembler.fetchCandidates(at: 3, filter: .beginAt).contains {
@@ -47,6 +48,7 @@ extension HomaTestsRoot {
 
       let sentence = assembler.assembledSentence
       let score = assembler.mostRecentPathScore
+      let displayedScore = assembler.displayedPathScore
       assembler.cursor = 2
 
       #expect(throws: Homa.RerankApplyError.self) {
@@ -54,8 +56,10 @@ extension HomaTestsRoot {
       }
       #expect(assembler.assembledSentence == sentence)
       #expect(assembler.mostRecentPathScore == score)
+      #expect(assembler.displayedPathScore == displayedScore)
       #expect(assembler.rerankOverlay == nil)
       #expect(assembler.assemble().values.joined() == "丁甲乙丙")
+      #expect(assembler.displayedPathScore == score)
     }
 
     /// 不合法的 step 必須 rollback；不得留下半套節點狀態。
@@ -78,6 +82,114 @@ extension HomaTestsRoot {
       }
       #expect(assembler.assembledSentence.values.joined() == "丁甲乙丙")
       #expect(selectedOrders(of: assembler) == before)
+    }
+
+    /// 套用 overlay 不得污染統計分數；override 成功後舊 overlay 必須失效。
+    @Test("Override invalidates the applied overlay")
+    func testOverrideInvalidatesOverlay() throws {
+      let assembler = try makeAssembler()
+      assembler.assemble()
+      let generation = assembler.rerankGeneration
+      let paths = try #require(assembler.eligibleRerankCandidates(limit: 8))
+      let target = try #require(paths.first(where: { $0.text == "丁甲乙丁" }))
+      try assembler.apply(path: target, generation: generation)
+
+      try assembler.overrideCandidate(
+        Homa.CandidatePair(keyArray: ["ㄅㄧㄥˇ"], value: "戊"),
+        at: 3
+      )
+      #expect(assembler.rerankOverlay == nil)
+      #expect(assembler.assemble().values.joined().hasSuffix("戊"))
+    }
+
+    /// 乾操控（鞏固範圍試算）必須完整還原 overlay、分數與世代。
+    @Test("Dry-run consolidation restores the overlay state")
+    func testDryRunRestoresOverlayState() throws {
+      let assembler = try makeAssembler()
+      assembler.cursor = 1
+      assembler.assemble()
+      let generation = assembler.rerankGeneration
+      let paths = try #require(assembler.eligibleRerankCandidates(limit: 8))
+      let target = try #require(paths.first(where: { $0.text == "丁甲乙丁" }))
+      try assembler.apply(path: target, generation: generation)
+
+      let sentence = assembler.assembledSentence
+      let mostRecent = assembler.mostRecentPathScore
+      let displayed = assembler.displayedPathScore
+      let rerankGeneration = assembler.rerankGeneration
+      let cursor = assembler.cursor
+      let marker = assembler.marker
+
+      _ = assembler.calculateConsolidationBoundaries(
+        for: Homa.CandidatePair(keyArray: ["ㄐㄧㄚˇ"], value: "甲"),
+        candidateRange: 1 ..< 2,
+        cursorPosition: 1
+      )
+
+      #expect(assembler.assembledSentence == sentence)
+      #expect(assembler.mostRecentPathScore == mostRecent)
+      #expect(assembler.displayedPathScore == displayed)
+      #expect(assembler.rerankGeneration == rerankGeneration)
+      #expect(assembler.rerankOverlay == target)
+      #expect(assembler.cursor == cursor)
+      #expect(assembler.marker == marker)
+    }
+
+    /// 分數遭竄改的路徑不得套用，且不得留下半套狀態。
+    @Test("Tampered candidate score is rejected")
+    func testTamperedScoreIsRejected() throws {
+      let assembler = try makeAssembler()
+      assembler.assemble()
+      let generation = assembler.rerankGeneration
+      let paths = try #require(assembler.eligibleRerankCandidates(limit: 8))
+      let target = try #require(paths.first(where: { $0.text == "丁甲乙丁" }))
+      let bad = Homa.CandidatePath(
+        steps: target.steps,
+        grams: target.grams,
+        score: target.score + 1
+      )
+      let before = selectedOrders(of: assembler)
+
+      #expect(throws: Homa.RerankApplyError.self) {
+        try assembler.apply(path: bad, generation: generation)
+      }
+      #expect(assembler.assembledSentence.values.joined() == "丁甲乙丙")
+      #expect(assembler.rerankOverlay == nil)
+      #expect(selectedOrders(of: assembler) == before)
+    }
+
+    /// 多鍵節點路徑在 A4 下必須可通過 eligibility 並整段套用。
+    @Test("Multi-key candidate applies transactionally")
+    func testMultiKeyCandidateApplies() throws {
+      let assembler = try makeAssembler(rawData: """
+      ㄐㄧㄚˇ 甲 -1
+      ㄧˇ 乙 -1
+      ㄐㄧㄚˇ-ㄧˇ 甲乙 -0.5
+      """, keys: ["ㄐㄧㄚˇ", "ㄧˇ"])
+      assembler.assemble()
+      let generation = assembler.rerankGeneration
+      let paths = try #require(assembler.eligibleRerankCandidates(limit: 8))
+      #expect(paths.contains(where: {
+        $0.steps.count == 2 && $0.steps.allSatisfy { $0.segLength == 1 }
+      }))
+      let multi = try #require(paths.first(where: {
+        $0.steps.contains(where: { $0.segLength == 2 })
+      }))
+      try assembler.apply(path: multi, generation: generation)
+
+      #expect(assembler.rerankOverlay == multi)
+      #expect(assembler.assembledSentence.values.joined() == multi.text)
+      #expect(assembler.displayedPathScore == multi.score)
+    }
+
+    /// A4 候選須包含統計 N-best 之外的局域 unigram 替代。
+    @Test("Local candidates include pruned unigrams")
+    func testLocalCandidatesIncludePrunedUnigram() throws {
+      let assembler = try makeAssembler()
+      assembler.assemble()
+      let paths = try #require(assembler.eligibleRerankCandidates(limit: 8))
+      #expect(paths.contains(where: { $0.text == "丁甲乙戊" }))
+      #expect(paths.allSatisfy(assembler.isEligibleForRerank))
     }
 
     /// 游標移動即清 overlay；下一次 assemble 回 DP 首選。
@@ -132,7 +244,7 @@ extension HomaTestsRoot {
     // MARK: Private
 
     private func makeAssembler() throws -> Homa.Assembler {
-      let mockLX = TestLX(rawData: """
+      try makeAssembler(rawData: """
       ㄉㄧㄥ 丁 -1
       ㄐㄧㄚˇ 甲 -1
       ㄐㄧㄚˇ 甲 -1 丁
@@ -140,9 +252,13 @@ extension HomaTestsRoot {
       ㄅㄧㄥˇ 丙 -1
       ㄅㄧㄥˇ 丁 -2
       ㄅㄧㄥˇ 戊 -3
-      """)
+      """, keys: ["ㄉㄧㄥ", "ㄐㄧㄚˇ", "ㄧˇ", "ㄅㄧㄥˇ"])
+    }
+
+    private func makeAssembler(rawData: String, keys: [String]) throws -> Homa.Assembler {
+      let mockLX = TestLX(rawData: rawData)
       let assembler = Homa.Assembler(gramQuerier: { mockLX.queryGrams($0) })
-      try ["ㄉㄧㄥ", "ㄐㄧㄚˇ", "ㄧˇ", "ㄅㄧㄥˇ"].forEach { try assembler.insertKey($0) }
+      try keys.forEach { try assembler.insertKey($0) }
       return assembler
     }
 

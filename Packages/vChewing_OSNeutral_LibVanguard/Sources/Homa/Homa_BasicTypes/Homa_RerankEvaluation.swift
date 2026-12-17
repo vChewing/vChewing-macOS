@@ -52,7 +52,8 @@ extension Homa {
     // MARK: Public
 
     public let caseID: String
-    /// baseline 是否全為「窗內 unigram」；`false` 代表 `eligibleRerankCandidates` 會回 `nil`。
+    /// baseline 是否符合目前 rerank eligibility（P412 A4：可含多字詞／n-gram，
+    /// 但座標、來源、explicit 與分數完整性皆須通過）；`false` 代表整次跳過。
     public let eligible: Bool
     public let expectedText: String?
     public let baselineText: String

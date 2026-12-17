@@ -16,7 +16,7 @@ extension Homa.Assembler {
        overlayCursor == cursor,
        overlay.steps.count == overlay.grams.count {
       assembledSentence = overlay.grams
-      mostRecentPathScore = overlay.score
+      displayedPathScore = overlay.score
       return assembledSentence
     }
     rerankOverlay = nil
@@ -29,13 +29,15 @@ extension Homa.Assembler {
       finalScore: &finalScore
     )
     mostRecentPathScore = finalScore
+    displayedPathScore = finalScore
     assembledSentence = result
     return assembledSentence
   }
 
-  /// P404：把一條 eligible 路徑套成目前的組字結果，並保留可回滾的交易邊界。
+  /// P412：把一條 eligible 的完整候選路徑套成目前的組字結果，並保留可回滾的交易邊界。
   ///
-  /// 只接受窗口內的 unigram 路徑；任何一步不合格即整次拒絕，不留下半套狀態。
+  /// 路徑可以含多字詞、替代切段與 n-gram 路徑；任何一步不合格或分數對不上即整次拒絕，
+  /// 不留下半套狀態。成功時只改顯示分數，不改 `mostRecentPathScore`。
   /// - Parameters:
   ///   - path: `eligibleRerankCandidates` 回傳的候選路徑之一。
   ///   - generation: 呼叫端在建立 request 時取得的 `rerankGeneration`。
@@ -48,33 +50,17 @@ extension Homa.Assembler {
         actual: generation
       )
     }
-    guard isEligibleForRerank(path), path.steps.count == path.grams.count else {
+    guard validatedRerankScore(for: path) != nil else {
       throw Homa.RerankApplyError.ineligiblePath
     }
-    var expectedStart = 0
-    for (step, gram) in zip(path.steps, path.grams) {
-      guard step.position == expectedStart,
-            step.segLength > 0,
-            let node = segments[step.position][step.segLength],
-            node.grams.indices.contains(Int(step.gramOrder))
-      else { throw Homa.RerankApplyError.ineligiblePath }
-      let addressed = node.grams[Int(step.gramOrder)]
-      guard addressed.isUnigram,
-            addressed.keyArray == gram.keyArray,
-            addressed.current == gram.value
-      else { throw Homa.RerankApplyError.ineligiblePath }
-      guard node.grams.contains(where: {
-        $0.isUnigram && $0.keyArray == gram.keyArray && $0.current == gram.value
-      }) else { throw Homa.RerankApplyError.candidateNotInWindow(position: step.position) }
-      expectedStart += step.segLength
-    }
-    guard expectedStart == keys.count else { throw Homa.RerankApplyError.ineligiblePath }
 
     let oldSentence = assembledSentence
-    let oldScore = mostRecentPathScore
+    let oldMostRecentScore = mostRecentPathScore
+    let oldDisplayedScore = displayedPathScore
     let oldOverlay = rerankOverlay
     let oldOverlayGeneration = overlayGeneration
     let oldOverlayCursor = overlayCursor
+    let oldEditGeneration = editGeneration
     var oldSelections: [(position: Int, segLength: Int, gramIndex: Int)] = []
     for (position, segment) in segments.enumerated() {
       for (segLength, node) in segment {
@@ -94,7 +80,7 @@ extension Homa.Assembler {
       overlayGeneration = generation
       overlayCursor = cursor
       assembledSentence = path.grams
-      mostRecentPathScore = path.score
+      displayedPathScore = path.score
       return assembledSentence
     } catch {
       for item in oldSelections {
@@ -103,10 +89,12 @@ extension Homa.Assembler {
         segments[item.position][item.segLength] = node
       }
       assembledSentence = oldSentence
-      mostRecentPathScore = oldScore
+      mostRecentPathScore = oldMostRecentScore
+      displayedPathScore = oldDisplayedScore
       rerankOverlay = oldOverlay
       overlayGeneration = oldOverlayGeneration
       overlayCursor = oldOverlayCursor
+      editGeneration = oldEditGeneration
       throw error
     }
   }
@@ -125,37 +113,263 @@ extension Homa.Assembler {
     )
   }
 
-  /// 只保留「整條路徑皆為窗內 unigram」的候選；baseline 不合格時回 `nil`。
+  /// P412（A4）：回傳可供模型重排的完整候選集合；候選不再限於窗內 unigram。
   ///
-  /// 這是 P402 的 eligibility filter：不擴窗、不注入、不補候選。`nil` 代表整次跳過
-  /// rerank，呼叫端應保留 `assemble()` 的統計首選。
-  /// - Parameter limit: 先向 `nBest` 取幾條；預設 8。
-  /// - Returns: 第一條必為 baseline；若 baseline 不全 eligible 則回 `nil`。
+  /// 第一條恆為統計首選（`nBest` 第一條）；其後依分數排序，包含統計候選與
+  /// 由 Homa 鄰近候選／局部重組產生的候選（同幅節其他單元圖、跨幅節整併、多字詞拆分）。
+  /// baseline 本身不合格（座標、來源、explicit 或分數完整性）時回 `nil`，代表整次跳過。
+  /// - Parameter limit: 回傳上限；預設 8。
+  /// - Returns: 第一條為 baseline 的候選陣列。
   public func eligibleRerankCandidates(limit: Int = 8) -> [Homa.CandidatePath]? {
-    let paths = nBest(limit: limit)
+    guard limit > 0 else { return nil }
+    let paths = nBest(limit: max(limit, 8))
     guard let baseline = paths.first, isEligibleForRerank(baseline) else { return nil }
-    let eligible = paths.filter(isEligibleForRerank)
-    return eligible.isEmpty ? nil : eligible
+
+    var collected = [Homa.CandidatePath]()
+    var seen = Set<String>()
+    let baselineKey = rerankCandidateKey(baseline)
+    func append(_ path: Homa.CandidatePath) {
+      guard collected.count < max(limit * 8, 64), isEligibleForRerank(path) else { return }
+      guard seen.insert(rerankCandidateKey(path)).inserted else { return }
+      collected.append(path)
+    }
+
+    append(baseline)
+    for path in paths { append(path) }
+    var neighborCount = 0
+    let neighborBudget = max(limit * 8, 64)
+    for base in [baseline] + paths.prefix(4) {
+      guard neighborCount < neighborBudget else { break }
+      for neighbor in localRerankNeighbors(around: base, budget: neighborBudget - neighborCount) {
+        neighborCount += 1
+        append(neighbor)
+        if neighborCount >= neighborBudget { break }
+      }
+    }
+
+    var indexed = collected.enumerated().map { ($0.offset, $0.element) }
+    indexed.sort {
+      if $0.1.score != $1.1.score { return $0.1.score > $1.1.score }
+      return $0.0 < $1.0
+    }
+    var result = [baseline]
+    for pair in indexed {
+      guard rerankCandidateKey(pair.1) != baselineKey else { continue }
+      result.append(pair.1)
+      if result.count == limit { break }
+    }
+    if result.count > limit { result.removeLast(result.count - limit) }
+    return result.isEmpty ? nil : result
   }
 
-  /// 逐格核對：座標可尋址、元圖確為該節點之 unigram、文字與路徑一致。
+  /// 逐格核對：座標連續鋪滿、節點與元圖來源正確、無 explicit 遮罩、分數與路徑一致。
   /// 對外供量測與測試直接檢查單一路徑；正常接線仍經 `eligibleRerankCandidates`。
   public func isEligibleForRerank(_ path: Homa.CandidatePath) -> Bool {
-    guard path.steps.count == path.grams.count else { return false }
-    for (step, gram) in zip(path.steps, path.grams) {
-      guard step.position >= 0, step.segLength > 0,
+    validatedRerankScore(for: path) != nil
+  }
+
+  /// 以 Homa 正式計分規則重算整條路徑分數；任何座標／來源／explicit 不合格即回 `nil`。
+  private func computedRerankScore(steps: [Homa.PathStep], grams: [Homa.GramInPath]) -> Double? {
+    guard !steps.isEmpty, steps.count == grams.count, !config.keys.isEmpty else { return nil }
+    var expectedStart = 0
+    var total = 0.0
+    var previousValue: String?
+    var anteriorValue: String?
+    for (step, gram) in zip(steps, grams) {
+      guard step.position == expectedStart,
+            step.segLength > 0,
             step.position + step.segLength <= config.keys.count,
             let node = config.segments[step.position][step.segLength],
+            !node.isExplicitlyOverridden,
+            !gram.isExplicit,
             node.grams.indices.contains(Int(step.gramOrder))
-      else { return false }
+      else { return nil }
       let addressed = node.grams[Int(step.gramOrder)]
-      guard addressed.isUnigram, addressed.current == gram.value else { return false }
-      let unigramValues = Set(
-        node.grams.lazy.filter { $0.previous == nil && $0.anterior == nil }.map(\.current)
-      )
-      guard unigramValues.contains(gram.value) else { return false }
+      guard addressed.keyArray == gram.keyArray,
+            addressed.current == gram.value,
+            let score = rerankScore(
+              for: node,
+              order: Int(step.gramOrder),
+              previous: previousValue,
+              anterior: anteriorValue
+            ),
+            score.isFinite
+      else { return nil }
+      total += score
+      expectedStart += step.segLength
+      anteriorValue = previousValue
+      previousValue = gram.value
+    }
+    guard expectedStart == config.keys.count, total.isFinite else { return nil }
+    return total
+  }
+
+  private func validatedRerankScore(for path: Homa.CandidatePath) -> Double? {
+    guard let total = computedRerankScore(steps: path.steps, grams: path.grams),
+          Swift.abs(total - path.score) <= 1e-9
+    else { return nil }
+    return total
+  }
+
+  private func validatedCandidatePath(
+    steps: [Homa.PathStep],
+    grams: [Homa.GramInPath]
+  )
+    -> Homa.CandidatePath? {
+    guard let score = computedRerankScore(steps: steps, grams: grams) else { return nil }
+    return Homa.CandidatePath(steps: steps, grams: grams, score: score)
+  }
+
+  private func rerankCandidateKey(_ path: Homa.CandidatePath) -> String {
+    let readings = path.readingKeys.map { $0.joined(separator: "-") }.joined(separator: "|")
+    return path.text + "\u{0}" + readings
+  }
+
+  /// 與 `PathFinder.findPaths` 相同的單格計分規則；context 不符即回 `nil`。
+  private func rerankScore(
+    for node: Homa.Node,
+    order: Int,
+    previous: String?,
+    anterior: String?
+  )
+    -> Double? {
+    guard node.grams.indices.contains(order) else { return nil }
+    let gram = node.grams[order]
+    switch node.currentOverrideType {
+    case .withSpecified:
+      guard order == node.currentGramIndex else { return nil }
+      return node.overridingScore
+    case .withTopGramScore:
+      let currentOrder = node.grams.indices.contains(node.currentGramIndex)
+        ? node.currentGramIndex : 0
+      guard order == currentOrder else { return nil }
+      return node.grams.first(where: \.isUnigram)?.probability ?? gram.probability
+    case nil:
+      break
+    }
+    if gram.isUnigram { return gram.probability }
+    guard let baseline = node.grams.first(where: \.isUnigram)?.probability,
+          gram.probability > baseline,
+          rerankContextMatches(gram, previous: previous, anterior: anterior)
+    else { return nil }
+    return gram.weightedScore(against: baseline)
+  }
+
+  private func rerankContextMatches(
+    _ gram: Homa.Gram,
+    previous: String?,
+    anterior: String?
+  )
+    -> Bool {
+    if gram.hasWildcardPrevious {
+      guard let requiredAnterior = gram.anterior, !requiredAnterior.isEmpty else { return true }
+      return anterior == requiredAnterior
+    }
+    guard let previous, !previous.isEmpty, gram.previous == previous else { return false }
+    if let requiredAnterior = gram.anterior, !requiredAnterior.isEmpty {
+      return anterior == requiredAnterior
     }
     return true
+  }
+
+  /// 由 base 路徑產生局部鄰近候選：同節點其他單元圖、對齊基準切段邊界的整併、多字詞拆分。
+  private func localRerankNeighbors(
+    around base: Homa.CandidatePath,
+    budget: Int
+  )
+    -> [Homa.CandidatePath] {
+    guard budget > 0, base.steps.count == base.grams.count, !base.steps.isEmpty
+    else { return [] }
+    var neighbors = [Homa.CandidatePath]()
+    var seen = Set<String>()
+    let baseKey = rerankCandidateKey(base)
+
+    func consider(_ steps: [Homa.PathStep], _ grams: [Homa.GramInPath]) {
+      guard neighbors.count < budget else { return }
+      guard steps != base.steps || grams != base.grams else { return }
+      guard let candidate = validatedCandidatePath(steps: steps, grams: grams) else { return }
+      let key = rerankCandidateKey(candidate)
+      guard key != baseKey, seen.insert(key).inserted else { return }
+      neighbors.append(candidate)
+    }
+
+    // 同一幅節內的其他單元圖（含被 DP 剪掉的 irrelevant unigram）。
+    for (index, step) in base.steps.enumerated() {
+      guard let node = config.segments[step.position][step.segLength] else { continue }
+      for order in node.grams.indices where node.grams[order].isUnigram {
+        guard order != Int(step.gramOrder) else { continue }
+        var steps = base.steps
+        var grams = base.grams
+        steps[index] = .init(
+          position: step.position, segLength: step.segLength, gramOrder: Int32(order)
+        )
+        grams[index] = .init(gram: node.grams[order], isExplicit: false)
+        consider(steps, grams)
+        if neighbors.count >= budget { return neighbors }
+      }
+    }
+
+    // 以基準路徑的 step 邊界為界，將連續若干 step 換成同一座標上的一個節點（整併／替代切段）。
+    for startIndex in base.steps.indices {
+      let startPosition = base.steps[startIndex].position
+      let segment = config.segments[startPosition].sorted { $0.key < $1.key }
+      for (segLength, node) in segment {
+        let endPosition = startPosition + segLength
+        guard endPosition <= config.keys.count else { continue }
+        let endIndex: Int
+        if let found = base.steps.firstIndex(where: { $0.position == endPosition }) {
+          endIndex = found
+        } else if endPosition == config.keys.count {
+          endIndex = base.steps.count
+        } else {
+          continue
+        }
+        guard endIndex > startIndex else { continue }
+        let prefixSteps = Array(base.steps[..<startIndex])
+        let suffixSteps = Array(base.steps[endIndex...])
+        let prefixGrams = Array(base.grams[..<startIndex])
+        let suffixGrams = Array(base.grams[endIndex...])
+        for order in node.grams.indices where node.grams[order].isUnigram {
+          if endIndex == startIndex + 1, order == Int(base.steps[startIndex].gramOrder),
+             segLength == base.steps[startIndex].segLength { continue }
+          let steps = prefixSteps + [
+            Homa.PathStep(position: startPosition, segLength: segLength, gramOrder: Int32(order)),
+          ] + suffixSteps
+          let grams = prefixGrams + [
+            Homa.GramInPath(gram: node.grams[order], isExplicit: false),
+          ] + suffixGrams
+          consider(steps, grams)
+          if neighbors.count >= budget { return neighbors }
+        }
+      }
+    }
+
+    // 將多字詞 step 拆成逐鍵單元 step（每格取最高分 unigram）。
+    for (index, step) in base.steps.enumerated() where step.segLength > 1 {
+      var replacementSteps = [Homa.PathStep]()
+      var replacementGrams = [Homa.GramInPath]()
+      var possible = true
+      for position in step.position ..< (step.position + step.segLength) {
+        guard let node = config.segments[position][1],
+              let bestOrder = node.grams.indices
+              .filter({ node.grams[$0].isUnigram })
+              .max(by: { node.grams[$0].probability < node.grams[$1].probability })
+        else {
+          possible = false
+          break
+        }
+        replacementSteps.append(
+          .init(position: position, segLength: 1, gramOrder: Int32(bestOrder))
+        )
+        replacementGrams.append(.init(gram: node.grams[bestOrder], isExplicit: false))
+      }
+      guard possible else { continue }
+      let steps = Array(base.steps[..<index]) + replacementSteps + Array(base.steps[(index + 1)...])
+      let grams = Array(base.grams[..<index]) + replacementGrams + Array(base.grams[(index + 1)...])
+      consider(steps, grams)
+      if neighbors.count >= budget { return neighbors }
+    }
+    return neighbors
   }
 }
 

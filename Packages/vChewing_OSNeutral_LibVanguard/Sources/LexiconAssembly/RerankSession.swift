@@ -12,7 +12,7 @@ extension LXAssembly {
   public enum RerankOutcome: Equatable, Sendable {
     /// 偏好關閉；沒有建立 backend，也沒有讀取候選。
     case disabled
-    /// 沒有 eligible 的窗內 unigram 路徑，或候選不足。
+    /// 沒有 eligible 的候選路徑，或候選不足。
     case noEligibleCandidates
     /// 統計首選分差已達 manifest 之 `tau`，未呼叫模型（維持統計首選）。
     case skippedByTau

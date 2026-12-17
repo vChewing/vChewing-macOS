@@ -68,7 +68,8 @@ extension HomaTestsRoot {
       let applied = try assembler.apply(path: candidates[selected], generation: generation)
       #expect(applied.values.joined() == "甲安是城")
       #expect(assembler.assembledSentence.values.joined() == "甲安是城")
-      #expect(assembler.mostRecentPathScore == candidates[expectedIndex].score)
+      #expect(assembler.displayedPathScore == candidates[expectedIndex].score)
+      #expect(assembler.mostRecentPathScore == -4.0)
       #expect(assembler.assemble().values.joined() == "甲安是城")
     }
 

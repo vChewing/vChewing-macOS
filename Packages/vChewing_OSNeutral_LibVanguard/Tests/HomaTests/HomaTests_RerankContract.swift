@@ -11,11 +11,11 @@ import Testing
 // MARK: - HomaTestsRoot.HomaTests_RerankContract
 
 extension HomaTestsRoot {
-  /// P402：窗內 unigram 的 eligibility 與模型分數驗證。
+  /// P402：eligible 候選與模型分數驗證；P412 A4 放寬為含多字詞／n-gram。
   struct HomaTests_RerankContract: HomaTestSuite {
     // MARK: Internal
 
-    @Test("eligible filter keeps only unigram paths")
+    @Test("eligible filter returns structural candidates")
     func testEligibleFilter() throws {
       let assembler = try makeAssembler(rawData: """
       ㄐㄧㄚˇ 甲 -1
@@ -29,8 +29,8 @@ extension HomaTestsRoot {
       #expect(paths.first?.text == assembler.assembledSentence.map(\.value).joined())
     }
 
-    @Test("eligible filter drops n-gram paths while keeping the unigram baseline")
-    func testEligibleFilterExcludesNgramPath() throws {
+    @Test("eligible filter keeps n-gram and multi-key paths")
+    func testEligibleFilterKeepsNgramPath() throws {
       let assembler = try makeAssembler(rawData: """
       ㄐㄧㄚˇ 甲 -1
       ㄧˇ 乙 -1
@@ -40,13 +40,14 @@ extension HomaTestsRoot {
       """)
       assembler.assemble()
       let paths = try #require(assembler.eligibleRerankCandidates(limit: 8))
-      #expect(paths.count == 1)
       #expect(paths.first?.text == "甲乙丙")
+      let multi = try #require(paths.first(where: { $0.text == "甲乙丁" }))
+      #expect(multi.steps.contains(where: { $0.segLength == 2 }))
       #expect(paths.allSatisfy(assembler.isEligibleForRerank))
     }
 
-    @Test("n-gram path is not eligible")
-    func testNgramPathIsNotEligible() throws {
+    @Test("n-gram baseline is eligible under A4")
+    func testNgramBaselineIsEligible() throws {
       let assembler = try makeAssembler(rawData: """
       ㄐㄧㄚˇ 甲 -1
       ㄧˇ 乙 -1
@@ -55,19 +56,29 @@ extension HomaTestsRoot {
       """)
       assembler.assemble()
       let baseline = try #require(assembler.nBest(limit: 1).first)
-      #expect(!assembler.isEligibleForRerank(baseline))
-      #expect(assembler.eligibleRerankCandidates(limit: 8) == nil)
+      #expect(assembler.isEligibleForRerank(baseline))
+      let paths = try #require(assembler.eligibleRerankCandidates(limit: 8))
+      #expect(paths.first?.steps == baseline.steps)
+      #expect(paths.first?.grams == baseline.grams)
     }
 
-    @Test("baseline not eligible skips the whole rerank")
-    func testBaselineNotEligibleSkips() throws {
+    @Test("explicit baseline skips the whole rerank")
+    func testExplicitBaselineSkips() throws {
       let assembler = try makeAssembler(rawData: """
       ㄐㄧㄚˇ 甲 -1
       ㄧˇ 乙 -1
-      ㄅㄧㄥˇ 丙 -3
-      ㄅㄧㄥˇ 丙 -0.5 乙 甲
+      ㄅㄧㄥˇ 丙 -1
       """)
       assembler.assemble()
+      try assembler.overrideCandidate(
+        Homa.CandidatePair(keyArray: ["ㄐㄧㄚˇ"], value: "甲"),
+        at: 0,
+        isExplicitlyOverridden: true
+      )
+      assembler.assemble()
+      let baseline = try #require(assembler.nBest(limit: 1).first)
+      #expect(baseline.grams.contains(where: { $0.isExplicit }))
+      #expect(!assembler.isEligibleForRerank(baseline))
       #expect(assembler.eligibleRerankCandidates() == nil)
     }
 
@@ -80,10 +91,12 @@ extension HomaTestsRoot {
       """)
       let sentence = assembler.assemble()
       let score = assembler.mostRecentPathScore
+      let displayedScore = assembler.displayedPathScore
       let selected = selectedOrders(of: assembler)
       _ = assembler.eligibleRerankCandidates(limit: 8)
       #expect(assembler.assembledSentence == sentence)
       #expect(assembler.mostRecentPathScore == score)
+      #expect(assembler.displayedPathScore == displayedScore)
       #expect(selectedOrders(of: assembler) == selected)
     }
 

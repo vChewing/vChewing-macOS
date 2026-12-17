@@ -43,6 +43,7 @@ extension Homa {
       self.gramQueryCacheOrder = target.gramQueryCacheOrder
       self.pathFinderPlanCache = target.pathFinderPlanCache
       self.mostRecentPathScore = target.mostRecentPathScore
+      self.displayedPathScore = target.displayedPathScore
       self.rerankOverlay = target.rerankOverlay
       self.overlayGeneration = target.overlayGeneration
       self.overlayCursor = target.overlayCursor
@@ -92,6 +93,13 @@ extension Homa {
     /// - Remark: setter 為 `internal`：組句邏輯位於模組內的其它檔案，需要跨檔案寫入；
     ///   對模組外部維持唯讀。
     public internal(set) var mostRecentPathScore: Double = .init(Int32.min)
+
+    /// 最近一次可見組句結果的顯示分數。
+    ///
+    /// 走統計 DP 時與 `mostRecentPathScore` 同值；套用 rerank overlay 時只改此值，
+    /// 不改 `mostRecentPathScore`，以保留統計路徑與 Furious baseline 的參考。
+    /// - Remark: setter 為 `internal`，供組句／rerank 交易模組跨檔案寫入。
+    public internal(set) var displayedPathScore: Double = .init(Int32.min)
 
     /// P404：目前套用的 rerank 路徑。`nil` 表示走原 DP。
     public internal(set) var rerankOverlay: Homa.CandidatePath?
@@ -203,6 +211,7 @@ extension Homa {
       contextFilterActive = true
       contextFilterNeedsRefresh = false
       mostRecentPathScore = Double(Int32.min)
+      displayedPathScore = Double(Int32.min)
     }
 
     /// 在游標位置插入給定的索引鍵（單一讀音，無聲調替代）。
@@ -528,7 +537,7 @@ extension Homa {
     // MARK: Internal
 
     /// 內部編輯世代；`rerankGeneration` 對外唯讀。
-    private(set) var editGeneration: Int = 0
+    var editGeneration: Int = 0
     /// overlay 套用時的游標；游標一動即失效。
     var overlayCursor: Int = 0
 
