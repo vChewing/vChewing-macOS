@@ -2893,6 +2893,94 @@ extension LibVanguardTestsRoot.InputHandlerTests {
     #expect(testHandler.mixedAlphanumericalBuffer.isEmpty)
   }
 
+  /// 注音中英混打下，英數緩衝中的 Shift+2 應就是半形 `@`，不得先遞交英文再插入全形「＠」；
+  /// 後續網域與信箱應在同一段 ASCII 緩衝中完成。
+  @Test("IH-MixedAlnum-079 Shift at stays half-width inside mixed ASCII buffer")
+  func test_IH_MixedAlnum_079_ShiftAtStaysHalfWidthInsideMixedASCIIBuffer() throws {
+    let (testHandler, testSession) = try prepareMixedModeHandler()
+    testHandler.prefs.halfWidthPunctuationEnabled = false
+    defer { testHandler.clear() }
+
+    typeSentence("abc")
+    let shiftAt = KBEvent.KeyEventData(
+      flags: .shift,
+      chars: "@",
+      charsSansModifiers: "2",
+      keyCode: 19
+    ).asEvent
+    #expect(testHandler.triageInput(event: shiftAt))
+    #expect(testHandler.mixedAlphanumericalBuffer == "abc@")
+    #expect(testHandler.generateStateOfInputting().displayedText == "abc@")
+    #expect(testSession.recentCommissions.isEmpty, "不得在中途遞交英文")
+
+    typeSentence("gmail.com")
+    #expect(testHandler.mixedAlphanumericalBuffer == "abc@gmail.com")
+    #expect(testHandler.triageInput(event: KBEvent.KeyEventData.dataEnterReturn.asEvent))
+    #expect(
+      testSession.recentCommissions.joined() == "abc@gmail.com",
+      "實際遞交 `\(testSession.recentCommissions.joined())`"
+    )
+  }
+
+  /// 同一判準適用於所有純 Shift 的 ASCII 標點：英數段未上鎖前不得被中文標點截斷。
+  @Test(
+    "IH-MixedAlnum-080 Other Shift ASCII punctuation stays half-width in mixed buffer",
+    arguments: [
+      (id: "IH-MixedAlnum-080.A", ascii: "~", base: "`", keyCode: UInt16(50)),
+      (id: "IH-MixedAlnum-080.B", ascii: "!", base: "1", keyCode: UInt16(18)),
+      (id: "IH-MixedAlnum-080.C", ascii: "(", base: "9", keyCode: UInt16(25)),
+      (id: "IH-MixedAlnum-080.D", ascii: "+", base: "=", keyCode: UInt16(24)),
+      (id: "IH-MixedAlnum-080.E", ascii: ":", base: ";", keyCode: UInt16(41)),
+      (id: "IH-MixedAlnum-080.F", ascii: "\"", base: "'", keyCode: UInt16(39)),
+      (id: "IH-MixedAlnum-080.G", ascii: "<", base: ",", keyCode: UInt16(43)),
+    ]
+  )
+  func test_IH_MixedAlnum_080_OtherShiftASCIIPunctuationStaysHalfWidth(
+    _ scenario: (id: String, ascii: String, base: String, keyCode: UInt16)
+  ) throws {
+    let (testHandler, testSession) = try prepareMixedModeHandler()
+    testHandler.prefs.halfWidthPunctuationEnabled = false
+    defer { testHandler.clear() }
+
+    typeSentence("abc")
+    let shiftKey = KBEvent.KeyEventData(
+      flags: .shift,
+      chars: scenario.ascii,
+      charsSansModifiers: scenario.base,
+      keyCode: scenario.keyCode
+    ).asEvent
+    #expect(testHandler.triageInput(event: shiftKey))
+    #expect(
+      testHandler.mixedAlphanumericalBuffer == "abc\(scenario.ascii)",
+      "\(scenario.id): 實際緩衝 `\(testHandler.mixedAlphanumericalBuffer)`"
+    )
+    #expect(testSession.recentCommissions.isEmpty)
+    #expect(testHandler.triageInput(event: KBEvent.KeyEventData.dataEnterReturn.asEvent))
+    #expect(
+      testSession.recentCommissions.joined() == "abc\(scenario.ascii)",
+      "\(scenario.id): 實際遞交 `\(testSession.recentCommissions.joined())`"
+    )
+  }
+
+  /// 混打緩衝為空時，Shift+2 仍由既有 CJK 標點管線決定寬度（此處全形標點模式）。
+  @Test("IH-MixedAlnum-081 Shift at with empty buffer still follows CJK punctuation")
+  func test_IH_MixedAlnum_081_ShiftAtWithEmptyBufferStillFollowsCJKPunctuation() throws {
+    let (testHandler, testSession) = try prepareMixedModeHandler()
+    testHandler.prefs.halfWidthPunctuationEnabled = false
+    defer { testHandler.clear() }
+
+    let shiftAt = KBEvent.KeyEventData(
+      flags: .shift,
+      chars: "@",
+      charsSansModifiers: "2",
+      keyCode: 19
+    ).asEvent
+    #expect(testHandler.triageInput(event: shiftAt))
+    #expect(testHandler.mixedAlphanumericalBuffer.isEmpty)
+    #expect(testSession.recentCommissions.isEmpty)
+    #expect(testHandler.generateStateOfInputting().displayedText == "＠")
+  }
+
   // MARK: - Test harness
 
   private struct MixedBufferExitScenario: Sendable {

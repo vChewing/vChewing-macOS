@@ -67,7 +67,11 @@ public struct MixedAlphanumericalTypewriter<Handler: InputHandlerProtocol>: Type
     }
     // 波浪符號鍵（symbol menu physical key）應交還上層分診流程處理。
     // mixed mode 若此時已有可提交內容，先提交全部內容，再放行按鍵事件。
-    if input.isSymbolMenuPhysicalKey {
+    // 純 Shift 的波浪號鍵（`~`）例外：上層分診對其本即不開符號選單，而是落入標點處理，
+    // 故於混打緩衝非空時交由下方 ASCII 標點判準保留半形 `~`（P400）。
+    let isPlainShift = input.isShiftHeld
+      && !input.isOptionHeld && !input.isControlHeld && !input.isCommandHeld
+    if input.isSymbolMenuPhysicalKey, !isPlainShift {
       if !handler.isConsideredEmptyForNow {
         let chineseText = handler.committableDisplayText(sansReading: true)
         let asciiText = handler.mixedAlphanumericalBuffer
@@ -327,16 +331,20 @@ public struct MixedAlphanumericalTypewriter<Handler: InputHandlerProtocol>: Type
     // 若當前鍵（含修飾鍵）在標點詞庫有可用項，
     // 視為 CJK 標點輸入，優先回到既有標點管線處理。
     // 但若目前鍵位本身就是合法注音鍵，則必須讓注音輸入優先。
+    // 混打緩衝非空時，純 Shift 的 ASCII 標點（如 Shift+2 的 `@`、Shift+` 的 `~`）一律
+    // 保留 ASCII 語義，不得以中文標點截斷尚未上鎖為英文的那一段（P400）。
+    // 緩衝為空時仍交既有 CJK 標點管線；Ctrl/Option/Command 組合鍵不在本判準內。
     // Shift+? 在**未啟用英數閂滯開關**時仍強制保留 ASCII 語義（既有之刻意操作）；
     // 該開關啟用且混打緩衝為空者，則交還 CJK 標點管線——問號之半形／全形一律由
-    // 「半形標點模式」偏好決定，不另立選項。緩衝非空者仍保留
-    // ASCII 語義，以免尚未上鎖為英文的那一段被中文標點截斷。
-    // 其餘 Shift 標點（例如 Shift+` 的 ~）仍需維持既有 CJK 標點查詢能力。
+    // 「半形標點模式」偏好決定，不另立選項。
     let punctuationQueryStrings = handler.punctuationQueryStrings(input: input)
     let isShiftQuestionMark = input.isShiftHeld && ["?", "？"].contains(visibleInputText)
     let routesShiftQuestionMarkToCJKPunctuation =
       isLatchedAlnumStateEnabled && handler.mixedAlphanumericalBuffer.isEmpty
-    let matchesCJKPunctuation = !(isShiftQuestionMark && !routesShiftQuestionMarkToCJKPunctuation)
+    let keepsPendingMixedAlnumASCIIPunctuation =
+      isPlainShift && isASCIIPunctuation && !handler.mixedAlphanumericalBuffer.isEmpty
+    let matchesCJKPunctuation = !keepsPendingMixedAlnumASCIIPunctuation
+      && !(isShiftQuestionMark && !routesShiftQuestionMarkToCJKPunctuation)
       && isPunctuationChar
       && !isPhoneticKeyRaw && (punctuationQueryStrings?.contains {
         handler.currentLM.lxQuerier.hasUnigrams(for: [$0])
