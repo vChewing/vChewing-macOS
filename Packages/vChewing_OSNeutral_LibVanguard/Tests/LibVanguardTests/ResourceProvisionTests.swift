@@ -96,7 +96,7 @@ extension LibVanguardTestsRoot {
     @Test("[ResourceProvision] ResourceRootAndBundleSpecificationsAreForwarded")
     func testResourceRootAndBundleSpecificationsAreForwarded() throws {
       // 這組設定是全域名狀態，需整段獨佔：否則並行執行的別支用例會把設定清掉。
-      try ResourceLocator.withTemporarySpecifications {
+      ResourceLocator.withTemporarySpecifications {
         let probeRoot = URL(fileURLWithPath: "/nonexistent-vChewing/resource-root")
         ResourceProvision.specifyResourceRoot(probeRoot)
         #expect(ResourceLocator.resourceRootURL == probeRoot)
