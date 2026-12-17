@@ -295,13 +295,13 @@ extension UserDefRenderableCocoa {
         // 自繪核取方塊：macOS 26／27 之原生 `NSButton`／`NSSwitch` 於進視窗後會為每顆控制項
         // 建立 AttributeGraph 屬性（實測每顆約 34.5K AG），自繪者為 0（見 P387 之量測）。
         let checkBox: NSControl = AKSwitch()
-        (checkBox as? AKSwitch)?.accessibilityLabelText = def.metaData?.shortTitle?.i18n
-        checkBox.bind(
-          .value,
-          to: NSUserDefaultsController.shared,
-          withKeyPath: "values.\(def.rawValue)",
-          options: [.continuouslyUpdatesValue: true]
-        )
+        if let checkBox = checkBox as? AKSwitch {
+          checkBox.accessibilityLabelText = def.metaData?.shortTitle?.i18n
+          // 不在這裡用 `NSUserDefaultsController` 之 `.value` 繫結：那條路只寫
+          // `UserDefaults.standard`，繞過了可注入之 `OSUtils.defaultsStore`（P398）。
+          // 初始值亦自同一儲存後端讀取，如此未寫入之鍵會與 `PrefMgr` 之預設值一致。
+          checkBox.isOn = def.boolValueFromDefaultsStore()
+        }
 
         // 特殊情形開始：部分控件有啟用條件，條件不滿足則變灰。
         checkDef: switch def {
@@ -432,6 +432,7 @@ extension UserDef {
     -> NSView? {
     var renderable = toCocoaRenderable()
     extraOps?(&renderable)
+    renderable.installBoolProxyIfNeeded()
     return renderable.render(fixWidth: fixWidth)
   }
 
@@ -450,6 +451,94 @@ extension UserDefRenderableCocoa {
 
   nonisolated(unsafe) static var parserSlotProxyKey: UInt8 = 0
   nonisolated(unsafe) static var popupProxyKey: UInt8 = 0
+  nonisolated(unsafe) static var boolProxyKey: UInt8 = 0
+
+  /// 須於各面板之 `extraOps` 接完 target/action 後呼叫：那一層保留原動作，
+  /// 但先將開關狀態寫回可注入之儲存後端。
+  public func installBoolProxyIfNeeded() {
+    guard let checkBox = currentControl as? AKSwitch else { return }
+    guard !(checkBox.target is BoolPrefsActionProxy) else { return }
+    let proxy = BoolPrefsActionProxy(
+      userDef: def,
+      originalTarget: checkBox.target,
+      originalAction: checkBox.action,
+      checkBox: checkBox
+    )
+    checkBox.target = proxy
+    checkBox.action = #selector(BoolPrefsActionProxy.toggle(_:))
+    objc_setAssociatedObject(
+      checkBox, &UserDefRenderableCocoa.boolProxyKey, proxy, .OBJC_ASSOCIATION_RETAIN
+    )
+  }
+}
+
+// MARK: - BoolPrefsActionProxy
+
+/// 開關類偏好之寫回代理：先寫可注入之 `OSUtils.defaultsStore`，再轉送既有 target/action。
+///
+/// 何以不用 `NSUserDefaultsController` 之 `.value` 繫結：那條路只寫 `UserDefaults.standard`，
+/// 與 `PrefMgr` 實際讀取之儲存後端不一致時（測試之記憶體容器、可除錯建置所注入之 suite），
+/// 開關看似切換卻不會改變偏好，也不會令依附於該偏好之動作（如副廠核心辭典重載）生效（P398）。
+final class BoolPrefsActionProxy: NSObject {
+  // MARK: Lifecycle
+
+  init(
+    userDef: UserDef,
+    originalTarget: AnyObject?,
+    originalAction: Selector?,
+    checkBox: AKSwitch
+  ) {
+    self.userDef = userDef
+    self.originalTarget = originalTarget
+    self.originalAction = originalAction
+    self.checkBox = checkBox
+    super.init()
+    // 外部改寫（偏好按鈕、JSON 匯入）之被動同步；以 selector 式通知維持 10.9 可編性。
+    NotificationCenter.default.addObserver(
+      self,
+      selector: #selector(defaultsDidChange(_:)),
+      name: UserDefaults.didChangeNotification,
+      object: nil
+    )
+  }
+
+  deinit {
+    NotificationCenter.default.removeObserver(self)
+  }
+
+  // MARK: Internal
+
+  @objc
+  func defaultsDidChange(_: Notification) {
+    checkBox?.isOn = userDef.boolValueFromDefaultsStore()
+  }
+
+  @objc
+  func toggle(_ sender: NSControl) {
+    guard let checkBox = sender as? AKSwitch else { return }
+    OSUtils.defaultsStore.set(checkBox.isOn, forKey: userDef.rawValue)
+    if let originalAction {
+      NSApp.sendAction(originalAction, to: originalTarget, from: sender)
+    }
+  }
+
+  // MARK: Private
+
+  private let userDef: UserDef
+  private weak var originalTarget: AnyObject?
+  private let originalAction: Selector?
+  private weak var checkBox: AKSwitch?
+}
+
+extension UserDef {
+  /// 自可注入之儲存後端讀取布林偏好；未寫入時退回 `boolDefaultValue`。
+  fileprivate func boolValueFromDefaultsStore() -> Bool {
+    switch OSUtils.defaultsStore.object(forKey: rawValue) {
+    case let value as Bool: return value
+    case let value as NSNumber: return value.boolValue
+    default: return boolDefaultValue
+    }
+  }
 }
 
 // MARK: - PopupPrefsActionProxy
