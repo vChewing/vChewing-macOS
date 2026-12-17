@@ -32,6 +32,67 @@ extension LXAssembly {
     case other(String)
   }
 
+  /// 主執行緒取得的唯讀 rerank 輸入快照；背景 compute 只讀此值，不碰組字器。
+  public struct RerankRequestSnapshot: Sendable {
+    // MARK: Lifecycle
+
+    nonisolated public init(
+      generation: Int,
+      epoch: Int,
+      candidates: [Homa.CandidatePath],
+      request: Homa.RerankRequest
+    ) {
+      self.generation = generation
+      self.epoch = epoch
+      self.candidates = candidates
+      self.request = request
+    }
+
+    // MARK: Public
+
+    nonisolated public let generation: Int
+    nonisolated public let epoch: Int
+    nonisolated public let candidates: [Homa.CandidatePath]
+    nonisolated public let request: Homa.RerankRequest
+  }
+
+  /// `prepare` 的結果：不合格時直接收斂成 outcome，合格時才進入背景 compute。
+  public enum RerankPreparation: Sendable {
+    case skip(RerankOutcome)
+    case ready(RerankRequestSnapshot)
+  }
+
+  /// 背景 compute 的純結果；尚未碰觸組字器。
+  public enum RerankComputationResult: Equatable, Sendable {
+    case skippedByTau
+    case selected(Int)
+    case failed(RerankFailure)
+  }
+
+  /// 背景 compute 回傳的不可變結果；只有主執行緒的 `apply` 可以把它寫入組字器。
+  public struct RerankComputation: Sendable {
+    // MARK: Lifecycle
+
+    nonisolated public init(
+      generation: Int,
+      epoch: Int,
+      candidates: [Homa.CandidatePath],
+      result: RerankComputationResult
+    ) {
+      self.generation = generation
+      self.epoch = epoch
+      self.candidates = candidates
+      self.result = result
+    }
+
+    // MARK: Public
+
+    nonisolated public let generation: Int
+    nonisolated public let epoch: Int
+    nonisolated public let candidates: [Homa.CandidatePath]
+    nonisolated public let result: RerankComputationResult
+  }
+
   /// 把「取候選 → 模型排序 → apply」串成一條；`isEnabled` 預設 false。
   ///
   /// backend 採惰性建立：偏好關閉時不呼叫 factory、不載入模型、不啟動子行程。
@@ -78,6 +139,96 @@ extension LXAssembly {
       return !prefs.externalRerankerDisabledClients.contains(bundleIdentifier)
     }
 
+    /// 主執行緒的準備階段：驗證開關、取得候選與 generation，但完全不碰 backend。
+    public func prepare(
+      _ assembler: Homa.Assembler,
+      context: String,
+      clientBundleIdentifier: String? = nil
+    )
+      -> RerankPreparation {
+      guard isEnabled(forClientBundleIdentifier: clientBundleIdentifier) else {
+        return .skip(.disabled)
+      }
+      guard let candidates = assembler.eligibleRerankCandidates(), !candidates.isEmpty else {
+        return .skip(.noEligibleCandidates)
+      }
+      let generation = assembler.rerankGeneration
+      let request = Homa.RerankRequest(
+        context: context,
+        readingChain: candidates[0].readingKeys.flatMap { $0 },
+        candidates: candidates
+      )
+      let snapshot = RerankRequestSnapshot(
+        generation: generation,
+        epoch: holder.epoch,
+        candidates: candidates,
+        request: request
+      )
+      return .ready(snapshot)
+    }
+
+    /// 純背景 compute（同步回傳供測試與呼叫端自行排程）。不碰組字器、不 apply。
+    nonisolated public func compute(_ snapshot: RerankRequestSnapshot) -> RerankComputation {
+      Self.makeComputation(snapshot: snapshot, holder: holder, factory: backendFactory)
+    }
+
+    /// 非同步 compute：只跑 backend，completion 在背景佇列上觸發；apply 由呼叫端回主執行緒做。
+    public func compute(
+      _ snapshot: RerankRequestSnapshot,
+      completion: @escaping (RerankComputation) -> ()
+    ) {
+      let holder = holder
+      let factory = backendFactory
+      let completionBox = ComputationBox(completion)
+      workQueue.async {
+        let computation = Self.makeComputation(
+          snapshot: snapshot,
+          holder: holder,
+          factory: factory
+        )
+        completionBox.value(computation)
+      }
+    }
+
+    /// 主執行緒唯一的寫入點：重驗開關、backend epoch 與 generation 後才把計算結果寫入組字器。
+    @discardableResult
+    public func apply(
+      _ computation: RerankComputation,
+      to assembler: Homa.Assembler,
+      expectedGeneration: Int? = nil,
+      clientBundleIdentifier: String? = nil
+    )
+      -> RerankOutcome {
+      guard isEnabled(forClientBundleIdentifier: clientBundleIdentifier) else {
+        return .disabled
+      }
+      guard computation.epoch == holder.epoch,
+            assembler.rerankGeneration == computation.generation,
+            expectedGeneration == nil || expectedGeneration == computation.generation
+      else {
+        return .failed(.staleGeneration)
+      }
+      switch computation.result {
+      case .skippedByTau:
+        return .skippedByTau
+      case let .selected(selected):
+        guard computation.candidates.indices.contains(selected) else {
+          return .failed(.invalidOutput)
+        }
+        do {
+          _ = try assembler.apply(
+            path: computation.candidates[selected],
+            generation: computation.generation
+          )
+          return .applied(selected: selected)
+        } catch {
+          return .failed(Self.failure(for: error))
+        }
+      case let .failed(failure):
+        return .failed(failure)
+      }
+    }
+
     /// 回傳本次是否真的改動了組字，以及沒有改動的原因。
     ///
     @discardableResult
@@ -86,28 +237,13 @@ extension LXAssembly {
       context: String
     )
       -> RerankOutcome {
-      guard isEnabled else { return .disabled }
-      guard let candidates = assembler.eligibleRerankCandidates(), !candidates.isEmpty else {
-        return .noEligibleCandidates
+      switch prepare(assembler, context: context) {
+      case let .skip(outcome):
+        return outcome
+      case let .ready(snapshot):
+        let computation = compute(snapshot)
+        return apply(computation, to: assembler, expectedGeneration: snapshot.generation)
       }
-      let generation = assembler.rerankGeneration
-      let request = Homa.RerankRequest(
-        context: context,
-        readingChain: candidates[0].readingKeys.flatMap { $0 },
-        candidates: candidates
-      )
-      let pending = Self.runBackend(
-        holder: holder,
-        factory: backendFactory,
-        request: request,
-        generation: generation
-      )
-      return Self.finish(
-        pending,
-        assembler: assembler,
-        candidates: candidates,
-        generation: generation
-      )
     }
 
     /// 非同步版本：候選快照在主執行緒取得，backend 的阻塞工作交給 GCD，
@@ -117,37 +253,30 @@ extension LXAssembly {
       context: String,
       completion: @escaping (RerankOutcome) -> ()
     ) {
-      guard isEnabled else { completion(.disabled); return }
-      guard let candidates = assembler.eligibleRerankCandidates(), !candidates.isEmpty else {
-        completion(.noEligibleCandidates)
-        return
-      }
-      let generation = assembler.rerankGeneration
-      let request = Homa.RerankRequest(
-        context: context,
-        readingChain: candidates[0].readingKeys.flatMap { $0 },
-        candidates: candidates
-      )
-      let holder = holder
-      let factory = backendFactory
-      let box = AssemblerBox(assembler)
-      let completionBox = CompletionBox(completion)
-      workQueue.async {
-        let pending = Self.runBackend(
-          holder: holder,
-          factory: factory,
-          request: request,
-          generation: generation
-        )
-        DispatchQueue.main.async {
-          mainSync {
-            let outcome = Self.finish(
-              pending,
-              assembler: box.value,
-              candidates: candidates,
-              generation: generation
-            )
-            completionBox.value(outcome)
+      switch prepare(assembler, context: context) {
+      case let .skip(outcome):
+        completion(outcome)
+      case let .ready(snapshot):
+        let holder = holder
+        let factory = backendFactory
+        let box = AssemblerBox(assembler)
+        let completionBox = CompletionBox(completion)
+        let sessionBox = SessionBox(self)
+        workQueue.async {
+          let computation = Self.makeComputation(
+            snapshot: snapshot,
+            holder: holder,
+            factory: factory
+          )
+          DispatchQueue.main.async {
+            mainSync {
+              let outcome = sessionBox.value.apply(
+                computation,
+                to: box.value,
+                expectedGeneration: snapshot.generation
+              )
+              completionBox.value(outcome)
+            }
           }
         }
       }
@@ -159,10 +288,16 @@ extension LXAssembly {
 
     // MARK: Private
 
-    private enum PendingOutcome {
-      case skippedByTau
-      case applied(selected: Int)
-      case failed(RerankFailure)
+    private final class ComputationBox: @unchecked Sendable {
+      // MARK: Lifecycle
+
+      nonisolated init(_ value: @escaping (RerankComputation) -> ()) {
+        self.value = value
+      }
+
+      // MARK: Internal
+
+      nonisolated(unsafe) let value: (RerankComputation) -> ()
     }
 
     private final class CompletionBox: @unchecked Sendable {
@@ -175,6 +310,18 @@ extension LXAssembly {
       // MARK: Internal
 
       nonisolated(unsafe) let value: (RerankOutcome) -> ()
+    }
+
+    private final class SessionBox: @unchecked Sendable {
+      // MARK: Lifecycle
+
+      nonisolated init(_ value: RerankSession) {
+        self.value = value
+      }
+
+      // MARK: Internal
+
+      nonisolated let value: RerankSession
     }
 
     private final class AssemblerBox: @unchecked Sendable {
@@ -206,6 +353,13 @@ extension LXAssembly {
         lock.lock()
         defer { lock.unlock() }
         return isPreparedStorage
+      }
+
+      /// 每次 `clear()` 遞增；讓 free 前取得的 compute 結果不能在 free 後 apply。
+      nonisolated var epoch: Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return epochStorage
       }
 
       /// 取得或建立 backend，但尚未 `prepare`；供讀取融合策略與 tau 預跳過。
@@ -240,6 +394,7 @@ extension LXAssembly {
       nonisolated func clear() {
         lock.lock()
         defer { lock.unlock() }
+        epochStorage &+= 1
         storage?.free()
         storage = nil
         isPreparedStorage = false
@@ -249,6 +404,7 @@ extension LXAssembly {
 
       nonisolated(unsafe) private var storage: RerankBackend?
       nonisolated(unsafe) private var isPreparedStorage = false
+      nonisolated(unsafe) private var epochStorage = 0
       private let lock = NSLock()
     }
 
@@ -257,56 +413,43 @@ extension LXAssembly {
     private let workQueue = DispatchQueue(label: "org.vchewing.rerank.session")
     private var prefs: any PrefMgrProtocol
 
-    nonisolated private static func runBackend(
+    nonisolated private static func makeComputation(
+      snapshot: RerankRequestSnapshot,
       holder: BackendHolder,
-      factory: BackendFactory,
-      request: Homa.RerankRequest,
-      generation: Int
+      factory: BackendFactory
     )
-      -> PendingOutcome {
+      -> RerankComputation {
+      func make(_ result: RerankComputationResult) -> RerankComputation {
+        RerankComputation(
+          generation: snapshot.generation,
+          epoch: snapshot.epoch,
+          candidates: snapshot.candidates,
+          result: result
+        )
+      }
+      guard holder.epoch == snapshot.epoch else {
+        return make(.failed(.staleGeneration))
+      }
       do {
         let policy = try holder.backend(factory: factory).policy
-        let hostScores = request.candidates.map(\.score)
+        let hostScores = snapshot.candidates.map(\.score)
         if policy.shouldSkipByTau(hostScores: hostScores) {
-          return .skippedByTau
+          return make(.skippedByTau)
         }
         let backend = try holder.preparedBackend(factory: factory)
-        let job = try backend.take(request, generation: generation)
+        let job = try backend.take(snapshot.request, generation: snapshot.generation)
         let result = try backend.run(job)
-        let scores = try request.validatedScores(try backend.apply(result, to: job))
+        let scores = try snapshot.request.validatedScores(try backend.apply(result, to: job))
         guard let selected = policy.selectedIndex(
           hostScores: hostScores,
           modelScores: scores
         )
         else {
-          return .failed(.rejected)
+          return make(.failed(.rejected))
         }
-        return .applied(selected: selected)
+        return make(.selected(selected))
       } catch {
-        return .failed(failure(for: error))
-      }
-    }
-
-    nonisolated private static func finish(
-      _ pending: PendingOutcome,
-      assembler: Homa.Assembler,
-      candidates: [Homa.CandidatePath],
-      generation: Int
-    )
-      -> RerankOutcome {
-      switch pending {
-      case .skippedByTau:
-        return .skippedByTau
-      case let .applied(selected):
-        guard candidates.indices.contains(selected) else { return .failed(.invalidOutput) }
-        do {
-          _ = try assembler.apply(path: candidates[selected], generation: generation)
-          return .applied(selected: selected)
-        } catch {
-          return .failed(failure(for: error))
-        }
-      case let .failed(failure):
-        return .failed(failure)
+        return make(.failed(failure(for: error)))
       }
     }
 

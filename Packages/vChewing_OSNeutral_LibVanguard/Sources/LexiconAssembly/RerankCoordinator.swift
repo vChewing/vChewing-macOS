@@ -7,23 +7,38 @@ import Homa
 import SwiftExtension
 
 extension LXAssembly {
+  /// commit barrier 的結果；逾時即 fail-open，不阻止 Enter 插入。
+  public enum RerankCommitBarrierResult: Equatable, Sendable {
+    case idle
+    case completed(RerankOutcome)
+    case timedOut
+  }
+
   /// P409 的接線骨架：把「按鍵後排程」與「真正 rerank」之間的非同步邊界固定下來。
   ///
   /// 這一層刻意不接生產路徑：沒有 `InputSession`、沒有偏好觀察、沒有 UI。
   /// 它只保證三件事——debounce、generation 守門、fail-open；真正的 backend 仍由
   /// `RerankSession` 注入。若日後接線，commit 端只讀 `assembler.assembledSentence`。
+  ///
+  /// P415 起改為 single-flight：同一時間只有一個 compute 在途，期間的新排程只留最新一筆；
+  /// 在途結果回到主執行緒時再驗 token 與 generation，過期者丟棄而不 apply。
   public final class RerankCoordinator {
     // MARK: Lifecycle
 
     public init(
       session: RerankSession,
-      debounceNanoseconds: UInt64 = 40_000_000
+      debounceNanoseconds: UInt64 = 40_000_000,
+      clientBundleIdentifier: String? = nil
     ) {
       self.session = session
       self.debounceNanoseconds = debounceNanoseconds
+      self.clientBundleIdentifier = clientBundleIdentifier
     }
 
     // MARK: Public
+
+    /// commit barrier 的硬上限；P416 僅在乾淨 `.ofInputting` 的 Enter 呼叫。
+    public static let commitBarrierTimeout: TimeInterval = 0.15
 
     /// 最後一次「排程後仍有效」的結果；被取消或 generation 已過期的不寫入。
     public private(set) var lastOutcome: RerankOutcome?
@@ -31,10 +46,18 @@ extension LXAssembly {
     public private(set) var scheduledCount = 0
     /// 真正跑完 session 並寫回 `lastOutcome` 的次數。
     public private(set) var completedCount = 0
-    /// 因為 generation 已過期而丟棄的次數（排程前或 session 回來後）。
+    /// 因為 generation 已過期而丟棄的次數（排程前、session 回來後，或 barrier 逾時）。
     public private(set) var staleDropCount = 0
 
-    /// 排程一次；同一時間只有最後一次排程會存活。
+    /// 客體 bundle identifier；`nil` 表示未知用戶端，仍受全域開關限制。
+    public var clientBundleIdentifier: String?
+    /// 硬閘門：Secure Input、狂打模式、全域關或 per-app 關閉時回 false。
+    public var gate: () -> Bool = { true }
+
+    /// 目前是否有唯一一筆 compute 在途；供測試與診斷使用。
+    public var hasInFlightJob: Bool { inFlightJob != nil }
+
+    /// 排程一次；debounce 到期且 gate 仍開時，才把最新排程交給 session。
     public func schedule(
       _ assembler: Homa.Assembler,
       context: String
@@ -42,38 +65,222 @@ extension LXAssembly {
       scheduledCount += 1
       scheduleToken &+= 1
       let token = scheduleToken
-      let generation = assembler.rerankGeneration
+      pendingSchedule = nil
+      guard gate() else { return }
+      pendingSchedule = PendingSchedule(
+        token: token,
+        assembler: assembler,
+        context: context,
+        generation: assembler.rerankGeneration,
+        ready: false
+      )
       let delay = Double(debounceNanoseconds) / 1_000_000_000
       DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
         mainSync {
-          guard let self, self.scheduleToken == token else { return }
-          guard assembler.rerankGeneration == generation else {
-            self.staleDropCount += 1
-            return
-          }
-          self.session.rerank(assembler, context: context) { [weak self] outcome in
+          self?.timerFired(token: token)
+        }
+      }
+    }
+
+    /// 取消尚未送出的排程；在途 compute 的結果因 token 改變而不會 apply。
+    public func cancel() {
+      scheduleToken &+= 1
+      pendingSchedule = nil
+    }
+
+    /// 在 Enter 插入前等待目前唯一的在途 compute，最多 0.15 秒。
+    ///
+    /// 這個方法必須在主執行緒呼叫。它不會新排程；成功時直接在主執行緒套用結果，
+    /// 逾時則使目前排程失效並 fail-open。
+    @discardableResult
+    public func commitBarrier(
+      _ assembler: Homa.Assembler,
+      timeout: TimeInterval = RerankCoordinator.commitBarrierTimeout
+    )
+      -> RerankCommitBarrierResult {
+      guard gate() else { return .idle }
+      guard let job = inFlightJob,
+            job.token == scheduleToken,
+            job.assembler === assembler,
+            job.generation == assembler.rerankGeneration
+      else {
+        return .idle
+      }
+      let limit = min(max(timeout, 0), Self.commitBarrierTimeout)
+      let waited = job.semaphore.wait(timeout: .now() + limit)
+      guard case .success = waited else {
+        scheduleToken &+= 1
+        pendingSchedule = nil
+        return .timedOut
+      }
+      guard let outcome = finishJob(token: job.token, allowNext: false) else {
+        return .idle
+      }
+      return .completed(outcome)
+    }
+
+    // MARK: Private
+
+    private struct PendingSchedule {
+      let token: Int
+      let assembler: Homa.Assembler
+      let context: String
+      let generation: Int
+      var ready: Bool
+    }
+
+    private final class InFlightJob: @unchecked Sendable {
+      // MARK: Lifecycle
+
+      nonisolated init(
+        token: Int,
+        assembler: Homa.Assembler,
+        generation: Int,
+        clientBundleIdentifier: String?
+      ) {
+        self.token = token
+        self.assembler = assembler
+        self.generation = generation
+        self.clientBundleIdentifier = clientBundleIdentifier
+      }
+
+      // MARK: Internal
+
+      nonisolated(unsafe) let assembler: Homa.Assembler
+      let token: Int
+      let generation: Int
+      let clientBundleIdentifier: String?
+      let semaphore = DispatchSemaphore(value: 0)
+
+      nonisolated func store(_ computation: RerankComputation) {
+        lock.lock()
+        computationStorage = computation
+        lock.unlock()
+      }
+
+      nonisolated func computation() -> RerankComputation? {
+        lock.lock()
+        defer { lock.unlock() }
+        return computationStorage
+      }
+
+      // MARK: Private
+
+      nonisolated(unsafe) private var computationStorage: RerankComputation?
+      private let lock = NSLock()
+    }
+
+    private final class CoordinatorBox: @unchecked Sendable {
+      // MARK: Lifecycle
+
+      nonisolated init(_ value: RerankCoordinator) {
+        self.value = value
+      }
+
+      // MARK: Internal
+
+      nonisolated let value: RerankCoordinator
+    }
+
+    private let session: RerankSession
+    private let debounceNanoseconds: UInt64
+    private var scheduleToken = 0
+    private var pendingSchedule: PendingSchedule?
+    private var inFlightJob: InFlightJob?
+
+    private func timerFired(token: Int) {
+      guard scheduleToken == token,
+            var pending = pendingSchedule,
+            pending.token == token
+      else { return }
+      guard gate() else {
+        scheduleToken &+= 1
+        pendingSchedule = nil
+        return
+      }
+      pending.ready = true
+      pendingSchedule = pending
+      startNextIfIdle()
+    }
+
+    private func startNextIfIdle() {
+      guard inFlightJob == nil,
+            let pending = pendingSchedule,
+            pending.ready
+      else { return }
+      guard pending.token == scheduleToken else {
+        pendingSchedule = nil
+        return
+      }
+      guard gate() else {
+        scheduleToken &+= 1
+        pendingSchedule = nil
+        return
+      }
+      guard pending.assembler.rerankGeneration == pending.generation else {
+        pendingSchedule = nil
+        staleDropCount += 1
+        return
+      }
+      pendingSchedule = nil
+      switch session.prepare(
+        pending.assembler,
+        context: pending.context,
+        clientBundleIdentifier: clientBundleIdentifier
+      ) {
+      case let .skip(outcome):
+        lastOutcome = outcome
+        completedCount += 1
+        startNextIfIdle()
+      case let .ready(snapshot):
+        let job = InFlightJob(
+          token: pending.token,
+          assembler: pending.assembler,
+          generation: pending.generation,
+          clientBundleIdentifier: clientBundleIdentifier
+        )
+        inFlightJob = job
+        let box = CoordinatorBox(self)
+        session.compute(snapshot) { computation in
+          job.store(computation)
+          job.semaphore.signal()
+          DispatchQueue.main.async {
             mainSync {
-              guard let self, self.scheduleToken == token else { return }
-              guard assembler.rerankGeneration == generation else {
-                self.staleDropCount += 1
-                return
-              }
-              self.lastOutcome = outcome
-              self.completedCount += 1
+              _ = box.value.finishJob(token: job.token, allowNext: true)
             }
           }
         }
       }
     }
 
-    public func cancel() {
-      scheduleToken &+= 1
+    /// 主執行緒定案點；回傳 nil 代表這個 token 已經不在途（重複呼叫或已被 barrier 處理）。
+    @discardableResult
+    private func finishJob(token: Int, allowNext: Bool) -> RerankOutcome? {
+      guard let job = inFlightJob, job.token == token else { return nil }
+      inFlightJob = nil
+      var outcome: RerankOutcome?
+      if scheduleToken == job.token,
+         gate(),
+         job.assembler.rerankGeneration == job.generation,
+         let computation = job.computation() {
+        outcome = session.apply(
+          computation,
+          to: job.assembler,
+          expectedGeneration: job.generation,
+          clientBundleIdentifier: job.clientBundleIdentifier
+        )
+        lastOutcome = outcome
+        completedCount += 1
+      } else {
+        staleDropCount += 1
+      }
+      if allowNext {
+        startNextIfIdle()
+      } else {
+        scheduleToken &+= 1
+        pendingSchedule = nil
+      }
+      return outcome ?? .failed(.staleGeneration)
     }
-
-    // MARK: Private
-
-    private let session: RerankSession
-    private let debounceNanoseconds: UInt64
-    private var scheduleToken = 0
   }
 }

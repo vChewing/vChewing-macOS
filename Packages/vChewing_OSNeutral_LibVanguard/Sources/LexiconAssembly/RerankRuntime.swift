@@ -1,0 +1,128 @@
+// (c) 2025 and onwards The vChewing Project (LGPL v3.0 License or later).
+// ====================
+// This code is released under the SPDX-License-Identifier: `LGPL-3.0-or-later`.
+
+import Foundation
+import Shared
+
+extension LXAssembly {
+  /// 每個輸入法行程唯一的 rerank runtime：共用一個 session（也就是共用同一個 backend 子行程），
+  /// 由各輸入工作階段各自持有 coordinator 來排程；manifest 變更、關閉與結束時一律走 `free()`。
+  public final class RerankRuntime {
+    // MARK: Lifecycle
+
+    /// 以偏好設定的 manifest 路徑建立預設 runtime；路徑為空時 backend 惰性失敗，不啟動子行程。
+    public init(prefs: any PrefMgrProtocol = PrefMgr.sharedSansDidSetOps) {
+      let box = ManifestPathBox(path: prefs.externalRerankerManifestPath)
+      self.prefs = prefs
+      self.manifestPathBox = box
+      self.session = RerankSession(
+        backendFactory: {
+          let path = box.path
+          guard !path.isEmpty else { throw RerankBackendError.disabled }
+          #if !os(Windows)
+            return try ProcessRerankBackend(manifestURL: URL(fileURLWithPath: path))
+          #else
+            throw RerankBackendError.disabled
+          #endif
+        },
+        prefs: prefs
+      )
+    }
+
+    /// 測試與替換 backend 用；仍共用同一個 runtime 生命週期與 free 語意。
+    public init(
+      backendFactory: @escaping RerankSession.BackendFactory,
+      prefs: any PrefMgrProtocol = PrefMgr.sharedSansDidSetOps
+    ) {
+      let box = ManifestPathBox(path: prefs.externalRerankerManifestPath)
+      self.prefs = prefs
+      self.manifestPathBox = box
+      self.session = RerankSession(backendFactory: backendFactory, prefs: prefs)
+    }
+
+    // MARK: Public
+
+    /// 每個行程唯一的共享 runtime；P416 起由輸入工作階段取用。
+    public static let shared = RerankRuntime()
+
+    public var isEnabled: Bool {
+      get { session.isEnabled }
+      set { session.isEnabled = newValue }
+    }
+
+    public var isPrepared: Bool { session.isPrepared }
+
+    /// 建立一個輸入工作階段的 coordinator；所有 coordinator 共用同一個 session／backend。
+    public func makeCoordinator(
+      debounceNanoseconds: UInt64 = 40_000_000,
+      clientBundleIdentifier: String? = nil
+    )
+      -> RerankCoordinator {
+      RerankCoordinator(
+        session: session,
+        debounceNanoseconds: debounceNanoseconds,
+        clientBundleIdentifier: clientBundleIdentifier
+      )
+    }
+
+    /// 設定頁變更 manifest 後呼叫：更新路徑並立刻 free 舊子行程與在途 backend。
+    public func reloadManifest() {
+      updateManifestPath(prefs.externalRerankerManifestPath)
+    }
+
+    /// 更新 manifest 路徑並 free；下一個合格的 rerank 才會重新建立 backend。
+    public func updateManifestPath(_ path: String) {
+      manifestPathBox.set(path)
+      session.free()
+    }
+
+    /// manifest 檔變更（例如模型參數更新）時 free 舊子行程。
+    public func manifestDidChange() {
+      session.free()
+    }
+
+    /// 關閉或工作階段結束時 free 共享子行程；不影響之後重新啟用。
+    public func free() {
+      session.free()
+    }
+
+    /// 行程結束時的別名；與 `free()` 相同語意。
+    public func shutdown() {
+      session.free()
+    }
+
+    // MARK: Private
+
+    private final class ManifestPathBox: @unchecked Sendable {
+      // MARK: Lifecycle
+
+      nonisolated init(path: String) {
+        self.pathStorage = path
+      }
+
+      // MARK: Internal
+
+      nonisolated var path: String {
+        lock.lock()
+        defer { lock.unlock() }
+        return pathStorage
+      }
+
+      nonisolated func set(_ path: String) {
+        lock.lock()
+        pathStorage = path
+        lock.unlock()
+      }
+
+      // MARK: Private
+
+      nonisolated(unsafe) private var pathStorage: String
+      private let lock = NSLock()
+    }
+
+    private let manifestPathBox: ManifestPathBox
+    private let prefs: any PrefMgrProtocol
+    private let session: RerankSession
+  }
+}
