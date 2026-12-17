@@ -8,7 +8,7 @@ import Homa
 extension LXAssembly {
   /// 宿主端融合策略：weight 以宿主 log10 分數為單位乘上模型分數；margin 為覆蓋統計首選
   /// 所需之嚴格增益；tau 為統計首選分差達標時略過模型呼叫之門檻（`0` 表示不啟用）。
-  public nonisolated struct RerankPolicy: Equatable, Sendable {
+  public struct RerankPolicy: Equatable, Sendable {
     // MARK: Lifecycle
 
     nonisolated public init(
