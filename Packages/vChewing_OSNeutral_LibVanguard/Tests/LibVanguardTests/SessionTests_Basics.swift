@@ -384,6 +384,111 @@ extension LibVanguardTestsRoot.InputHandlerTests {
       #expect(boundary.boundaries.contains(1))
     }
 
+    @Test("P414 PCB overflow commits stay pending until final commit")
+    func pcbOverflowContextTransaction() throws {
+      let originalHardened = testHandler.prefs.securityHardenedCompositionBuffer
+      let originalAssembler = testHandler.assembler
+      defer {
+        testHandler.prefs.securityHardenedCompositionBuffer = originalHardened
+        testHandler.assembler = originalAssembler
+        testSession.clearRerankContext()
+      }
+      testHandler.prefs.securityHardenedCompositionBuffer = true
+      #expect(testSession.clientMitigationLevel >= 2)
+
+      let grams = [
+        Homa.Gram(keyArray: ["ㄉㄜ˙"], current: "的", probability: -1),
+        Homa.Gram(keyArray: ["ㄉㄜ˙"], current: "得", probability: -2),
+      ]
+      let assembler = Homa.Assembler(gramQuerier: { _ in grams })
+      for _ in 0 ..< 22 {
+        try assembler.insertKey(["ㄉㄜ˙"])
+      }
+      assembler.assemble()
+      let generation = assembler.rerankGeneration
+      let paths = try #require(assembler.eligibleRerankCandidates(limit: 8))
+      let target = try #require(paths.dropFirst().first)
+      try assembler.apply(path: target, generation: generation)
+      #expect(assembler.rerankOverlay != nil)
+      testHandler.assembler = assembler
+      testSession.clearRerankContext()
+
+      let overflow = testHandler.commitOverflownComposition
+      #expect(!overflow.isEmpty)
+      #expect(assembler.rerankOverlay == nil)
+      #expect(assembler.rerankGeneration != generation)
+      #expect(assembler.length <= 20)
+      #expect(testSession.rerankContext.isEmpty)
+
+      testSession.commitIntermediate(text: overflow)
+      #expect(testSession.rerankContext.isEmpty)
+      testSession.commit(text: "")
+      #expect(testSession.rerankContext == overflow)
+
+      testSession.clearRerankContext()
+      testSession.commitIntermediate(text: "甲")
+      testSession.commit(text: "終")
+      #expect(testSession.rerankContext == "甲終")
+    }
+
+    @Test("P414 overflow requires PCB and keeps the overlay when skipped")
+    func pcbOverflowRequiresMitigation() throws {
+      let originalHardened = testHandler.prefs.securityHardenedCompositionBuffer
+      let originalAssembler = testHandler.assembler
+      defer {
+        testHandler.prefs.securityHardenedCompositionBuffer = originalHardened
+        testHandler.assembler = originalAssembler
+        testSession.clearRerankContext()
+      }
+      testHandler.prefs.securityHardenedCompositionBuffer = false
+      #expect(testSession.clientMitigationLevel < 2)
+
+      let gram = Homa.Gram(keyArray: ["ㄉㄜ˙"], current: "的", probability: -1)
+      let assembler = Homa.Assembler(gramQuerier: { _ in [gram] })
+      for _ in 0 ..< 22 {
+        try assembler.insertKey(["ㄉㄜ˙"])
+      }
+      assembler.assemble()
+      let generation = assembler.rerankGeneration
+      testHandler.assembler = assembler
+      testSession.clearRerankContext()
+      testSession.commitIntermediate(text: "前文")
+
+      #expect(testHandler.commitOverflownComposition.isEmpty)
+      #expect(assembler.length == 22)
+      #expect(assembler.rerankGeneration == generation)
+      #expect(testSession.rerankContext.isEmpty)
+    }
+
+    @Test("P414 abort, deactivation and clear discard pending rerank context")
+    func pendingRerankContextLifecycle() {
+      testSession.clearRerankContext()
+      testSession.commitIntermediate(text: "甲")
+      testSession.switchState(IMEState.ofAbortion())
+      #expect(testSession.rerankContext.isEmpty)
+      testSession.commit(text: "乙")
+      #expect(testSession.rerankContext == "乙")
+
+      testSession.clearRerankContext()
+      testSession.commitIntermediate(text: "丙")
+      testSession.performServerDeactivation()
+      #expect(testSession.rerankContext.isEmpty)
+      testSession.commit(text: "丁")
+      #expect(testSession.rerankContext == "丁")
+
+      testSession.clearRerankContext()
+      testSession.commitIntermediate(text: "戊")
+      testSession.discardPendingRerankContext()
+      testSession.commit(text: "")
+      #expect(testSession.rerankContext.isEmpty)
+
+      testSession.clearRerankContext()
+      testSession.commitIntermediate(text: "己")
+      testSession.commitComposition()
+      testSession.commit(text: "")
+      #expect(testSession.rerankContext.isEmpty)
+    }
+
     // MARK: - 卡匣資料輔助
 
     func withSynchronousLXUserData(_ body: () -> ()) {

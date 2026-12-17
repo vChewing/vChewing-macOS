@@ -102,7 +102,26 @@ extension SessionProtocol {
   /// 遞交組字區內容。
   /// 注意：必須在 IMK 的 commitComposition 函式當中也間接或者直接執行這個處理。
   public func commit(text: String, clearDisplayBeforeCommit: Bool) {
-    guard !text.isEmpty else { return }
+    performCommit(
+      text: text,
+      clearDisplayBeforeCommit: clearDisplayBeforeCommit,
+      isIntermediate: false
+    )
+  }
+
+  public func commitIntermediate(text: String) {
+    performCommit(text: text, clearDisplayBeforeCommit: true, isIntermediate: true)
+  }
+
+  private func performCommit(
+    text: String,
+    clearDisplayBeforeCommit: Bool,
+    isIntermediate: Bool
+  ) {
+    guard !text.isEmpty else {
+      if !isIntermediate { recordRerankCommittedText("", isIntermediate: false) }
+      return
+    }
     // WeChat 相容所需。
     if clearDisplayBeforeCommit {
       clearInlineDisplay()
@@ -125,7 +144,7 @@ extension SessionProtocol {
       }
     }
 
-    appendRerankContext(buffer)
+    recordRerankCommittedText(buffer, isIntermediate: isIntermediate)
     asyncOnMain(bypassAsync: !isServingIMEItself || OSUtils.isRunningUnitTests) {
       doCommit(buffer)
     }

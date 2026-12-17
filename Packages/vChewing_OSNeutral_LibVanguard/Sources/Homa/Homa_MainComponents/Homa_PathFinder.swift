@@ -50,7 +50,9 @@ extension Homa.Assembler {
         actual: generation
       )
     }
-    guard validatedRerankScore(for: path) != nil else {
+    guard let baseline = nBest(limit: 1).first,
+          isEligibleForRerank(path, baseline: baseline)
+    else {
       throw Homa.RerankApplyError.ineligiblePath
     }
 
@@ -123,13 +125,17 @@ extension Homa.Assembler {
   public func eligibleRerankCandidates(limit: Int = 8) -> [Homa.CandidatePath]? {
     guard limit > 0 else { return nil }
     let paths = nBest(limit: max(limit, 8))
-    guard let baseline = paths.first, isEligibleForRerank(baseline) else { return nil }
+    guard let baseline = paths.first,
+          isEligibleForRerank(baseline, baseline: baseline)
+    else { return nil }
 
     var collected = [Homa.CandidatePath]()
     var seen = Set<String>()
     let baselineKey = rerankCandidateKey(baseline)
     func append(_ path: Homa.CandidatePath) {
-      guard collected.count < max(limit * 8, 64), isEligibleForRerank(path) else { return }
+      guard collected.count < max(limit * 8, 64),
+            isEligibleForRerank(path, baseline: baseline)
+      else { return }
       guard seen.insert(rerankCandidateKey(path)).inserted else { return }
       collected.append(path)
     }
@@ -165,7 +171,18 @@ extension Homa.Assembler {
   /// 逐格核對：座標連續鋪滿、節點與元圖來源正確、保護 span 完整保留、explicit 僅在受保護範圍內、分數與路徑一致。
   /// 對外供量測與測試直接檢查單一路徑；正常接線仍經 `eligibleRerankCandidates`。
   public func isEligibleForRerank(_ path: Homa.CandidatePath) -> Bool {
+    guard let baseline = nBest(limit: 1).first else { return false }
+    return isEligibleForRerank(path, baseline: baseline)
+  }
+
+  /// 以目前統計首選為基準，檢查候選只在游標所在段內變動；段外必須與 baseline 逐段一致。
+  private func isEligibleForRerank(
+    _ path: Homa.CandidatePath,
+    baseline: Homa.CandidatePath
+  )
+    -> Bool {
     validatedRerankScore(for: path) != nil
+      && rerankSegmentAllows(path, baseline: baseline)
   }
 
   /// 以 Homa 正式計分規則重算整條路徑分數；任何座標／來源／保護 span／explicit 不合格即回 `nil`。
@@ -271,6 +288,73 @@ extension Homa.Assembler {
         span.position <= stepStart && stepEnd <= span.endPosition
       }
       guard covered else { return false }
+    }
+    return true
+  }
+
+  /// 游標所在段：優先取「以游標為終點」的段；游標在最左側時取第一段。
+  private func activeRerankSegmentRange() -> Range<Int>? {
+    guard !config.keys.isEmpty else { return nil }
+    let boundary = Homa.SegmentBoundary.resolve(config: config)
+    if let endingAtCursor = boundary.ranges.first(where: { $0.upperBound == config.cursor }) {
+      return endingAtCursor
+    }
+    return boundary.ranges.first(where: { $0.contains(config.cursor) })
+  }
+
+  private func rerankStepsDoNotCross(
+    _ range: Range<Int>,
+    steps: [Homa.PathStep]
+  )
+    -> Bool {
+    for step in steps {
+      let start = step.position
+      let end = step.position + step.segLength
+      if start < range.lowerBound, end > range.lowerBound { return false }
+      if start < range.upperBound, end > range.upperBound { return false }
+    }
+    return true
+  }
+
+  /// P414：候選只能改動游標所在段；段外切段、字值與讀音都必須釘住 baseline。
+  private func rerankSegmentAllows(
+    _ path: Homa.CandidatePath,
+    baseline: Homa.CandidatePath
+  )
+    -> Bool {
+    guard let range = activeRerankSegmentRange(),
+          rerankStepsDoNotCross(range, steps: baseline.steps),
+          rerankStepsDoNotCross(range, steps: path.steps)
+    else { return false }
+    let baselinePrefix = zip(baseline.steps, baseline.grams).filter {
+      $0.0.position + $0.0.segLength <= range.lowerBound
+    }
+    let candidatePrefix = zip(path.steps, path.grams).filter {
+      $0.0.position + $0.0.segLength <= range.lowerBound
+    }
+    guard baselinePrefix.count == candidatePrefix.count else { return false }
+    for (lhs, rhs) in zip(baselinePrefix, candidatePrefix) {
+      guard lhs.0.position == rhs.0.position,
+            lhs.0.segLength == rhs.0.segLength,
+            lhs.0.gramOrder == rhs.0.gramOrder,
+            lhs.1.value == rhs.1.value,
+            lhs.1.keyArray == rhs.1.keyArray
+      else { return false }
+    }
+    let baselineSuffix = zip(baseline.steps, baseline.grams).filter {
+      $0.0.position >= range.upperBound
+    }
+    let candidateSuffix = zip(path.steps, path.grams).filter {
+      $0.0.position >= range.upperBound
+    }
+    guard baselineSuffix.count == candidateSuffix.count else { return false }
+    for (lhs, rhs) in zip(baselineSuffix, candidateSuffix) {
+      guard lhs.0.position == rhs.0.position,
+            lhs.0.segLength == rhs.0.segLength,
+            lhs.0.gramOrder == rhs.0.gramOrder,
+            lhs.1.value == rhs.1.value,
+            lhs.1.keyArray == rhs.1.keyArray
+      else { return false }
     }
     return true
   }

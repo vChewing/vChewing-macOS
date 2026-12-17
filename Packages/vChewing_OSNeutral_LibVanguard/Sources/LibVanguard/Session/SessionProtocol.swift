@@ -47,6 +47,8 @@ public protocol SessionProtocol: AnyObject, CtlCandidateDelegate,
   var rerankContext: String { get }
   func clearRerankContext()
   func appendRerankContext(_ text: String)
+  /// P414：記入一次遞交文字；`isIntermediate` 為 PCB 溢出之中間遞交。
+  func recordRerankCommittedText(_ text: String, isIntermediate: Bool)
   /// 最近一個被 set 的 marked text。
   var recentMarkedText: (text: NSAttributedString?, selectionRange: NSRange?) { get set }
   /// 當前選字窗是否為縱向。（縱排輸入時，只會啟用縱排選字窗。）
@@ -192,6 +194,11 @@ extension SessionProtocol {
         this.lastAppliedKeyboardLayout = targetLayout
       }
     }
+  }
+
+  public func recordRerankCommittedText(_ text: String, isIntermediate: Bool) {
+    guard !isIntermediate else { return }
+    appendRerankContext(text)
   }
 
   public func callError(_ logMessage: String) {

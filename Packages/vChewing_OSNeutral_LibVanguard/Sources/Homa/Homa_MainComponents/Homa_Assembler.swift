@@ -537,6 +537,14 @@ extension Homa {
       config.restoreFromNodeOverrideStatusMirror(mirror)
     }
 
+    /// 作廢目前的 rerank overlay；不改句、不改分數，只讓下一次 `assemble()` 走 DP。
+    public func invalidateRerankOverlay() {
+      editGeneration &+= 1
+      rerankOverlay = nil
+      overlayGeneration = 0
+      overlayCursor = 0
+    }
+
     // MARK: Internal
 
     /// 內部編輯世代；`rerankGeneration` 對外唯讀。
@@ -560,14 +568,6 @@ extension Homa {
     internal var contextFilterActive = true
     /// 是否需要在下次 assignNodes 先做一次無過濾之全量重建。
     internal var contextFilterNeedsRefresh = false
-
-    /// 作廢目前的 rerank overlay；不改句、不改分數，只讓下一次 `assemble()` 走 DP。
-    func invalidateRerankOverlay() {
-      editGeneration &+= 1
-      rerankOverlay = nil
-      overlayGeneration = 0
-      overlayCursor = 0
-    }
 
     // MARK: Private
 

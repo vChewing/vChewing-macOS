@@ -54,6 +54,10 @@ public protocol SessionCoreProtocol: AnyObject & CtlCandidateDelegate {
 
   func toggleCandidateUIVisibility(_ newValue: Bool, refresh: Bool)
   func commit(text: String, clearDisplayBeforeCommit: Bool)
+  /// P414：組字中因為 PCB 溢出而產生的中間遞交；不得直接寫入 rerank 前文。
+  func commitIntermediate(text: String)
+  /// P414：丟棄尚未結算的中間遞交；abort／clear／失活時呼叫。
+  func discardPendingRerankContext()
   func showTooltip(
     _ string: String?,
     colorState: TooltipColorState,
@@ -103,7 +107,8 @@ extension SessionCoreProtocol {
     let next = getMitigatedState(newState)
     state = next
     switch next.type {
-    case .ofDeactivated: break // macOS 不再處理 deactivated 狀態。
+    case .ofDeactivated:
+      discardPendingRerankContext()
     case .ofAbortion, .ofCommitting, .ofEmpty:
       if next.type == .ofCommitting {
         commit(text: next.textToCommit)
@@ -112,6 +117,8 @@ extension SessionCoreProtocol {
           sansReading: previous.type != .ofInputting
         )
         commit(text: textToCommit)
+      } else {
+        discardPendingRerankContext()
       }
       inputHandler?.clear()
       if state.type != .ofEmpty {
@@ -120,7 +127,7 @@ extension SessionCoreProtocol {
         state = .ofEmpty(isProvisional: state.data.isProvisional)
       }
     case .ofInputting:
-      commit(text: next.textToCommit, clearDisplayBeforeCommit: true)
+      commitIntermediate(text: next.textToCommit)
     case .ofMarking: break
     case .ofAssociates, .ofCandidates, .ofSymbolTable:
       showTooltip(nil)
@@ -221,6 +228,12 @@ extension SessionCoreProtocol {
   public func commit(text: String, clearDisplayBeforeCommit: Bool = false) {
     commit(text: text, clearDisplayBeforeCommit: clearDisplayBeforeCommit)
   }
+
+  public func commitIntermediate(text: String) {
+    commit(text: text, clearDisplayBeforeCommit: true)
+  }
+
+  public func discardPendingRerankContext() {}
 
   public func showTooltip(
     _ string: String?,

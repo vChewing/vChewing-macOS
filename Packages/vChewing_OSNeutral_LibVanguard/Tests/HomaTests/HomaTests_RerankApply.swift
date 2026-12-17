@@ -105,12 +105,20 @@ extension HomaTestsRoot {
     /// 乾操控（鞏固範圍試算）必須完整還原 overlay、分數與世代。
     @Test("Dry-run consolidation restores the overlay state")
     func testDryRunRestoresOverlayState() throws {
-      let assembler = try makeAssembler()
+      let assembler = try makeAssembler(rawData: """
+      ㄉㄧㄥ 丁 -1
+      ㄉㄧㄥ 定 -2
+      ㄐㄧㄚˇ 甲 -1
+      ㄧˇ 乙 -1
+      ㄅㄧㄥˇ 丙 -1
+      ㄅㄧㄥˇ 丁 -2
+      ㄅㄧㄥˇ 戊 -3
+      """, keys: ["ㄉㄧㄥ", "ㄐㄧㄚˇ", "ㄧˇ", "ㄅㄧㄥˇ"])
       assembler.cursor = 1
       assembler.assemble()
       let generation = assembler.rerankGeneration
       let paths = try #require(assembler.eligibleRerankCandidates(limit: 8))
-      let target = try #require(paths.first(where: { $0.text == "丁甲乙丁" }))
+      let target = try #require(paths.first(where: { $0.text == "定甲乙丙" }))
       try assembler.apply(path: target, generation: generation)
 
       let sentence = assembler.assembledSentence
@@ -288,6 +296,38 @@ extension HomaTestsRoot {
       assembler.clear()
       #expect(assembler.protectedSpans.isEmpty)
       #expect(!copy.protectedSpans.isEmpty)
+    }
+
+    /// P414：候選只能改動游標所在段，段外切段／字值與跨段 step 都必須被拒。
+    @Test("Rerank candidates stay inside the cursor segment")
+    func testCursorSegmentScope() throws {
+      let assembler = try makeAssembler(rawData: """
+      ㄉㄧㄥ 丁 -1
+      ㄉㄧㄥ 定 -2
+      ㄐㄧㄚˇ 甲 -1
+      ㄧˇ 乙 -1
+      ㄅㄧㄥˇ 丙 -1
+      ㄅㄧㄥˇ 丁 -2
+      ㄅㄧㄥˇ 戊 -3
+      ㄐㄧㄚˇ-ㄧˇ 甲丁 -10
+      """, keys: ["ㄉㄧㄥ", "ㄐㄧㄚˇ", "ㄧˇ", "ㄅㄧㄥˇ"])
+      assembler.assemble()
+      let globalPaths = try #require(assembler.eligibleRerankCandidates(limit: 16))
+      let inside = try #require(globalPaths.first(where: { $0.text == "定甲乙丙" }))
+      let outside = try #require(globalPaths.first(where: { $0.text == "丁甲乙丁" }))
+      let crossing = try #require(globalPaths.first {
+        $0.steps.contains { $0.position == 1 && $0.segLength == 2 }
+      })
+
+      assembler.cursor = 2
+      let scoped = try #require(assembler.eligibleRerankCandidates(limit: 16))
+      #expect(scoped.contains { $0.text == "定甲乙丙" })
+      #expect(!scoped.contains { $0.text == "丁甲乙丁" })
+      #expect(!scoped.contains { $0.steps.contains { $0.position == 1 && $0.segLength == 2 } })
+      #expect(assembler.isEligibleForRerank(inside))
+      #expect(!assembler.isEligibleForRerank(outside))
+      #expect(!assembler.isEligibleForRerank(crossing))
+      #expect(assembler.assemble().values.joined() == "丁甲乙丙")
     }
 
     // MARK: Private

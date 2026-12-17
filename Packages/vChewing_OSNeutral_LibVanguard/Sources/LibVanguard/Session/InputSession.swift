@@ -126,6 +126,7 @@ public final class InputSession: SessionProtocol, Sendable {
   public var rerankContext: String {
     guard !isSecureEventInputEnabledProvider() else {
       rerankContextBuffer.removeAll(keepingCapacity: true)
+      pendingRerankCompositionText.removeAll(keepingCapacity: true)
       return ""
     }
     return rerankContextBuffer
@@ -199,6 +200,30 @@ public final class InputSession: SessionProtocol, Sendable {
 
   public func clearRerankContext() {
     rerankContextBuffer.removeAll(keepingCapacity: true)
+    pendingRerankCompositionText.removeAll(keepingCapacity: true)
+  }
+
+  /// P414：丟棄尚未結算的 PCB 溢出遞交，但保留既有的前文。
+  public func discardPendingRerankContext() {
+    pendingRerankCompositionText.removeAll(keepingCapacity: true)
+  }
+
+  /// P414：記入一次遞交文字。組字中的溢出遞交先暫存，等最終遞交才一次寫入前文。
+  public func recordRerankCommittedText(_ text: String, isIntermediate: Bool) {
+    guard !isSecureEventInputEnabledProvider() else {
+      clearRerankContext()
+      return
+    }
+    if isIntermediate {
+      guard !text.isEmpty else { return }
+      pendingRerankCompositionText.append(text)
+      let overflow = pendingRerankCompositionText.count - 256
+      if overflow > 0 { pendingRerankCompositionText.removeFirst(overflow) }
+      return
+    }
+    let committed = pendingRerankCompositionText + text
+    pendingRerankCompositionText.removeAll(keepingCapacity: true)
+    appendRerankContext(committed)
   }
 
   public func appendRerankContext(_ text: String) {
@@ -326,6 +351,7 @@ public final class InputSession: SessionProtocol, Sendable {
   /// 這時需要在 commitComposition 這一關做一些收尾處理。
   /// - Parameter sender: 呼叫了該函式的客體（無須使用）。
   public func commitComposition() {
+    discardPendingRerankContext()
     resetInputHandler()
     clearInlineDisplay()
   }
@@ -347,6 +373,8 @@ public final class InputSession: SessionProtocol, Sendable {
 
   /// P403：本會話已送出之前文。只收本輸入法實際 commit 的文字，上限 256 graphemes。
   private var rerankContextBuffer = ""
+  /// P414：本次組字尚未結算的 PCB 溢出遞交文字。
+  private var pendingRerankCompositionText = ""
 
   /// 依 `host` 改綁所有動作依賴（含偏好設定與辭典副本）。
   private func adoptHostDefaults() {
