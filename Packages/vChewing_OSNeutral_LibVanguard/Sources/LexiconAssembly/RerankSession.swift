@@ -18,6 +18,8 @@ extension LXAssembly {
     case skippedByTau
     /// 已套用；`selected` 是宿主融合模型分數後選定的候選索引。
     case applied(selected: Int)
+    /// 診斷模式：模型已選定候選，但依 P416 只記錄結果、不改動組字器。
+    case diagnosed(selected: Int)
     /// 任何一步失敗；組字器維持原狀。
     case failed(RerankFailure)
   }
@@ -224,6 +226,43 @@ extension LXAssembly {
         } catch {
           return .failed(Self.failure(for: error))
         }
+      case let .failed(failure):
+        return .failed(failure)
+      }
+    }
+
+    /// P416 診斷模式：重驗開關、epoch、generation 與候選資格，但不把結果寫入組字器。
+    ///
+    /// 這是 S4 上線前的第一版接線：主執行緒仍只做快照與套用決策，背景 compute 不碰組字器；
+    /// 與 `apply` 的差別只在最後不回寫，因此關閉或閘門關時的行為與未接線完全相同。
+    @discardableResult
+    public func diagnose(
+      _ computation: RerankComputation,
+      to assembler: Homa.Assembler,
+      expectedGeneration: Int? = nil,
+      clientBundleIdentifier: String? = nil
+    )
+      -> RerankOutcome {
+      guard isEnabled(forClientBundleIdentifier: clientBundleIdentifier) else {
+        return .disabled
+      }
+      guard computation.epoch == holder.epoch,
+            assembler.rerankGeneration == computation.generation,
+            expectedGeneration == nil || expectedGeneration == computation.generation
+      else {
+        return .failed(.staleGeneration)
+      }
+      switch computation.result {
+      case .skippedByTau:
+        return .skippedByTau
+      case let .selected(selected):
+        guard computation.candidates.indices.contains(selected) else {
+          return .failed(.invalidOutput)
+        }
+        guard assembler.isEligibleForRerank(computation.candidates[selected]) else {
+          return .failed(.rejected)
+        }
+        return .diagnosed(selected: selected)
       case let .failed(failure):
         return .failed(failure)
       }

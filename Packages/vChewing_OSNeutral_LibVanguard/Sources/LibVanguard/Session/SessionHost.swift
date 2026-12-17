@@ -3,6 +3,7 @@
 // This code is released under the SPDX-License-Identifier: `LGPL-3.0-or-later`.
 
 import Foundation
+import LexiconAssembly
 import SwiftExtension
 
 // MARK: - SessionHost
@@ -116,6 +117,8 @@ public final class SessionHost {
   public var ui: () -> (any SessionUIProtocol)? = { nil }
   /// 目前使用的偏好設定實例。
   public var prefs: () -> any PrefMgrProtocol = { PrefMgr.sharedSansDidSetOps }
+  /// P416：行程內共享的 rerank runtime（每個 IME 只養一隻子行程）。
+  public var rerankRuntime: () -> LXAssembly.RerankRuntime = { .shared }
 
   // MARK: - Lexicon 動作依賴
 

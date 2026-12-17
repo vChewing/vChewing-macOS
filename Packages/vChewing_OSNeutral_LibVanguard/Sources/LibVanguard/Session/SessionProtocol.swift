@@ -49,6 +49,12 @@ public protocol SessionProtocol: AnyObject, CtlCandidateDelegate,
   func appendRerankContext(_ text: String)
   /// P414：記入一次遞交文字；`isIntermediate` 為 PCB 溢出之中間遞交。
   func recordRerankCommittedText(_ text: String, isIntermediate: Bool)
+  /// P416：取消待排程／在途 rerank；activation／deactivation 與關閉時呼叫。
+  func resetRerankScheduling()
+  /// P416：乾淨 `.ofInputting` 的 Enter 在 triage 前有界等待目前算圖。
+  func rerankPrepareForEnter(_ event: KBEvent)
+  /// P416：按鍵 triage 成功後，於合格狀態排程一次診斷用 rerank。
+  func rerankScheduleAfterTriage()
   /// 最近一個被 set 的 marked text。
   var recentMarkedText: (text: NSAttributedString?, selectionRange: NSRange?) { get set }
   /// 當前選字窗是否為縱向。（縱排輸入時，只會啟用縱排選字窗。）
@@ -201,12 +207,17 @@ extension SessionProtocol {
     appendRerankContext(text)
   }
 
+  public func resetRerankScheduling() {}
+  public func rerankPrepareForEnter(_ event: KBEvent) {}
+  public func rerankScheduleAfterTriage() {}
+
   public func callError(_ logMessage: String) {
     vCLog(logMessage)
     buzzer?()
   }
 
   public func performServerDeactivation() {
+    resetRerankScheduling()
     clearRerankContext()
     guard Self.current?.id != id else { return }
     isActivated = false
@@ -227,6 +238,7 @@ extension SessionProtocol {
   }
 
   public func performServerActivation() {
+    resetRerankScheduling()
     clearRerankContext()
     // 延遲 0.05s 執行打字模式提示，以避免 flickering、避免被緊跟著 Server Activation 執行
     // 的 setValue 連續技打斷（所有操作都在 MainActor 上，不會有時序錯亂）。

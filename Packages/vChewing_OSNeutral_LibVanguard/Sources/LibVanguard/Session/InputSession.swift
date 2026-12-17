@@ -3,6 +3,7 @@
 // This code is released under the SPDX-License-Identifier: `LGPL-3.0-or-later`.
 
 import Foundation
+import LexiconAssembly
 import SwiftExtension
 
 #if canImport(Carbon)
@@ -100,6 +101,9 @@ public final class InputSession: SessionProtocol, Sendable {
   /// 輸入調度模組的副本。
   public var inputHandler: Handler?
 
+  /// P416：本 session 的 rerank 排程器；首次合格排程時才建立（關閉時保持 nil）。
+  public internal(set) var rerankCoordinator: LXAssembly.RerankCoordinator?
+
   /// 最近一個被 set 的 marked text。
   public var recentMarkedText: (text: NSAttributedString?, selectionRange: NSRange?) = (nil, nil)
 
@@ -159,6 +163,9 @@ public final class InputSession: SessionProtocol, Sendable {
   public var state: State = .ofEmpty() {
     didSet {
       guard oldValue.type != state.type else { return }
+      // 狀態型別變更即跨過一次可重排邊界：作廢 overlay 並讓在途 rerank 過期。
+      inputHandler?.assembler.invalidateRerankOverlay()
+      rerankCoordinator?.cancel()
       if prefs.isDebugModeEnabled {
         var stateDescription = state.type.rawValue
         if state.type == .ofCommitting { stateDescription += "(\(state.textToCommit))" }
@@ -326,6 +333,7 @@ public final class InputSession: SessionProtocol, Sendable {
   /// 不過好像因為 IMK 的 Bug 而並不會被執行。
   public func inputControllerWillClose() {
     // 防止尚未完成拼寫的注音內容被遞交出去。
+    rerankCoordinator?.cancel()
     resetInputHandler()
   }
 
@@ -351,6 +359,7 @@ public final class InputSession: SessionProtocol, Sendable {
   /// 這時需要在 commitComposition 這一關做一些收尾處理。
   /// - Parameter sender: 呼叫了該函式的客體（無須使用）。
   public func commitComposition() {
+    rerankCoordinator?.cancel()
     discardPendingRerankContext()
     resetInputHandler()
     clearInlineDisplay()
@@ -365,6 +374,11 @@ public final class InputSession: SessionProtocol, Sendable {
     #else
       false
     #endif
+  }
+
+  /// P416：尚未結算的 PCB 溢出遞交是否存在；供挑選客體／自記前文的診斷路徑。
+  var hasPendingRerankCompositionText: Bool {
+    !pendingRerankCompositionText.isEmpty
   }
 
   // MARK: Private

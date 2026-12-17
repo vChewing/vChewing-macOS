@@ -207,8 +207,16 @@ extension SessionProtocol {
       toggleCandidateUIVisibility(true, refresh: true)
     }
 
+    // P416：乾淨 `.ofInputting` 的 Enter 才能做有界等待；其餘按鍵不等模型。
+    if event.type == .keyDown {
+      rerankPrepareForEnter(eventToDeal)
+    }
+
     /// 直接交給 commonEventHandler 來處理。
     let result = inputHandler.triageInput(event: eventToDeal)
+    if result {
+      rerankScheduleAfterTriage()
+    }
     if !result {
       // 除非是 .ofMarking 狀態，否則讓某些不用去抓的按鍵起到「取消工具提示」的作用。
       if [.ofEmpty].contains(state.type) { ui?.tooltipUI?.hide() }

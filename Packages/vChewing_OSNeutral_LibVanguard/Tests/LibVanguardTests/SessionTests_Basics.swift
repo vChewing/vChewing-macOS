@@ -12,7 +12,7 @@ import SwiftExtension
 import Tekkon
 import Testing
 
-// MARK: - SessionTests
+// MARK: - LibVanguardTestsRoot.InputHandlerTests.Session
 
 extension LibVanguardTestsRoot.InputHandlerTests {
   /// Session 層的跨平台單元測試群。
@@ -489,6 +489,165 @@ extension LibVanguardTestsRoot.InputHandlerTests {
       #expect(testSession.rerankContext.isEmpty)
     }
 
+    // MARK: - P416 接線輔助
+
+    /// 建立四個同讀音「ㄉㄜ˙」的組字，確保有多候選可供診斷模式辨識。
+    @discardableResult
+    func prepareSessionRerankFixture() throws -> Homa.Assembler {
+      let grams = [
+        Homa.Gram(keyArray: ["ㄉㄜ˙"], current: "的", probability: -1),
+        Homa.Gram(keyArray: ["ㄉㄜ˙"], current: "得", probability: -2),
+      ]
+      let assembler = Homa.Assembler(gramQuerier: { _ in grams })
+      for _ in 0 ..< 4 {
+        try assembler.insertKey(["ㄉㄜ˙"])
+      }
+      assembler.assemble()
+      testHandler.assembler = assembler
+      testSession.switchState(testHandler.generateStateOfInputting())
+      return assembler
+    }
+
+    @Test("P416 diagnostic rerank records the model choice without changing the sentence")
+    func p416DiagnosticRerankDoesNotApply() async throws {
+      let env = testEnv!
+      let backend = P416RerankBackend(selectingIndex: 1)
+      let runtime = LXAssembly.RerankRuntime(backendFactory: { backend }, prefs: env.prefs)
+      env.host.rerankRuntime = { runtime }
+      env.prefs.useExternalReranker = true
+      defer {
+        testSession.resetRerankScheduling()
+        testSession.clearRerankContext()
+        env.prefs.useExternalReranker = false
+        runtime.free()
+      }
+
+      let assembler = try prepareSessionRerankFixture()
+      let baseline = assembler.assembledSentence.values.joined()
+      #expect((assembler.eligibleRerankCandidates()?.count ?? 0) >= 2)
+
+      testSession.rerankScheduleAfterTriage()
+      let coordinator = try #require(testSession.rerankCoordinator)
+      #expect(coordinator.scheduledCount == 1)
+      #expect(coordinator.isDiagnosticMode)
+      for _ in 0 ..< 400 {
+        if coordinator.completedCount == 1 { break }
+        try await Task.sleep(nanoseconds: 10_000_000)
+      }
+
+      #expect(coordinator.completedCount == 1)
+      #expect(coordinator.lastOutcome == .diagnosed(selected: 1))
+      #expect(backend.runCount == 1)
+      #expect(backend.lastContext != nil)
+      #expect(assembler.assembledSentence.values.joined() == baseline)
+      #expect(assembler.rerankOverlay == nil)
+    }
+
+    @Test("P416 closed, per-app and Secure Input gates never schedule or read context")
+    func p416HardGatesBlockScheduling() throws {
+      let env = testEnv!
+      let backend = P416RerankBackend(selectingIndex: 1)
+      let runtime = LXAssembly.RerankRuntime(backendFactory: { backend }, prefs: env.prefs)
+      env.host.rerankRuntime = { runtime }
+      defer {
+        testSession.resetRerankScheduling()
+        testSession.isSecureEventInputEnabledProvider = { false }
+        env.prefs.useExternalReranker = false
+        env.prefs.externalRerankerDisabledClients = []
+        runtime.free()
+      }
+
+      _ = try prepareSessionRerankFixture()
+      testClientProxy.clientContextText = "客體前文"
+      testClientProxy.markedRangeStorage = NSRange(location: 4, length: 0)
+
+      env.prefs.useExternalReranker = false
+      testSession.rerankScheduleAfterTriage()
+      #expect(testSession.rerankCoordinator == nil)
+      #expect(testClientProxy.contextQueryCount == 0)
+
+      env.prefs.useExternalReranker = true
+      env.prefs.externalRerankerDisabledClients = [testSession.clientBundleIdentifier]
+      testSession.rerankScheduleAfterTriage()
+      #expect(testSession.rerankCoordinator == nil)
+
+      env.prefs.externalRerankerDisabledClients = []
+      testSession.isSecureEventInputEnabledProvider = { true }
+      testSession.rerankScheduleAfterTriage()
+      #expect(testSession.rerankCoordinator == nil)
+      #expect(testClientProxy.contextQueryCount == 0)
+
+      testSession.isSecureEventInputEnabledProvider = { false }
+      testSession.rerankScheduleAfterTriage()
+      #expect(testSession.rerankCoordinator != nil)
+      #expect(testSession.rerankCoordinator?.scheduledCount == 1)
+    }
+
+    @Test("P416 clean Enter waits at most the commit barrier and commits fail-open")
+    func p416EnterBarrierIsBounded() async throws {
+      let env = testEnv!
+      let gate = DispatchSemaphore(value: 0)
+      let backend = P416RerankBackend(selectingIndex: 1, runGate: gate)
+      let runtime = LXAssembly.RerankRuntime(backendFactory: { backend }, prefs: env.prefs)
+      env.host.rerankRuntime = { runtime }
+      env.prefs.useExternalReranker = true
+      defer {
+        gate.signal()
+        testSession.resetRerankScheduling()
+        env.prefs.useExternalReranker = false
+        runtime.free()
+      }
+
+      let assembler = try prepareSessionRerankFixture()
+      let baseline = assembler.assembledSentence.values.joined()
+      testSession.rerankScheduleAfterTriage()
+      let coordinator = try #require(testSession.rerankCoordinator)
+      for _ in 0 ..< 100 {
+        if backend.runCount == 1 { break }
+        try await Task.sleep(nanoseconds: 5_000_000)
+      }
+      #expect(backend.runCount == 1)
+      #expect(coordinator.hasInFlightJob)
+
+      let start = Date()
+      press(.dataEnterReturn)
+      let elapsed = Date().timeIntervalSince(start)
+      #expect(elapsed < 0.5, "Enter barrier must stay bounded; elapsed = \(elapsed)")
+      #expect(testClientProxy.toString() == baseline)
+      #expect(testSession.state.type == .ofEmpty)
+      #expect(coordinator.lastOutcome == nil)
+
+      gate.signal()
+      try await Task.sleep(nanoseconds: 80_000_000)
+      #expect(coordinator.lastOutcome == nil)
+      #expect(assembler.rerankOverlay == nil)
+    }
+
+    @Test("P416 client context is preferred and PCB overflow uses the self-recorded buffer")
+    func p416RerankContextSelection() {
+      testSession.clearRerankContext()
+      defer {
+        testSession.clearRerankContext()
+        testSession.discardPendingRerankContext()
+        testClientProxy.clientContextText = nil
+        testClientProxy.markedRangeStorage = NSRange(location: NSNotFound, length: 0)
+      }
+
+      testClientProxy.clientContextText = "客體前文"
+      testClientProxy.markedRangeStorage = NSRange(location: 4, length: 0)
+      #expect(testSession.rerankContextForScheduling() == "客體前文")
+
+      testSession.commitIntermediate(text: "溢出片段")
+      testClientProxy.clientContextText = "客體前文溢出片段"
+      #expect(testSession.rerankContextForScheduling() == "")
+      testSession.commit(text: "最終")
+      #expect(testSession.rerankContextForScheduling() == "客體前文")
+
+      testClientProxy.clientContextText = nil
+      testClientProxy.markedRangeStorage = NSRange(location: 4, length: 0)
+      #expect(testSession.rerankContextForScheduling() == "溢出片段最終")
+    }
+
     // MARK: - 卡匣資料輔助
 
     func withSynchronousLXUserData(_ body: () -> ()) {
@@ -527,4 +686,79 @@ extension LibVanguardTestsRoot.InputHandlerTests {
       #expect(testSession.state.candidates.map(\.value).contains(value))
     }
   }
+}
+
+// MARK: - P416RerankBackend
+
+/// P416 Session 接線測試用的可控 backend；只記錄次數與 context，不啟動子行程。
+private final class P416RerankBackend: LXAssembly.RerankBackend, @unchecked Sendable {
+  // MARK: Lifecycle
+
+  nonisolated init(selectingIndex: Int = 1, runGate: DispatchSemaphore? = nil) {
+    self.selectingIndex = selectingIndex
+    self.runGate = runGate
+  }
+
+  // MARK: Internal
+
+  nonisolated let policy = LXAssembly.RerankPolicy(
+    weight: 1.8,
+    margin: 0,
+    tau: 0,
+    scoreBase: "log10"
+  )
+
+  nonisolated var runCount: Int {
+    lock.lock()
+    defer { lock.unlock() }
+    return runCountStorage
+  }
+
+  nonisolated var lastContext: String? {
+    lock.lock()
+    defer { lock.unlock() }
+    return lastContextStorage
+  }
+
+  nonisolated func prepare() throws {}
+
+  nonisolated func take(
+    _ request: Homa.RerankRequest,
+    generation: Int
+  ) throws
+    -> LXAssembly.RerankJob {
+    LXAssembly.RerankJob(request: request, generation: generation)
+  }
+
+  nonisolated func run(_ job: LXAssembly.RerankJob) throws -> LXAssembly.RerankResult {
+    lock.lock()
+    runCountStorage += 1
+    lastContextStorage = job.request.context
+    let count = job.request.candidates.count
+    let index = min(selectingIndex, max(count - 1, 0))
+    var scores = Array(repeating: 0.0, count: count)
+    if count > 0 { scores[index] = 10 }
+    lock.unlock()
+    runGate?.wait()
+    return LXAssembly.RerankResult(generation: job.generation, scores: scores)
+  }
+
+  nonisolated func apply(
+    _ result: LXAssembly.RerankResult,
+    to job: LXAssembly.RerankJob
+  ) throws
+    -> [Double] {
+    try job.request.validatedScores(result.scores)
+  }
+
+  nonisolated func cancel() {}
+  nonisolated func free() {}
+
+  // MARK: Private
+
+  nonisolated private let selectingIndex: Int
+  nonisolated private let runGate: DispatchSemaphore?
+  private let lock = NSLock()
+  nonisolated(unsafe) private var runCountStorage = 0
+  nonisolated(unsafe) private var lastContextStorage: String?
 }

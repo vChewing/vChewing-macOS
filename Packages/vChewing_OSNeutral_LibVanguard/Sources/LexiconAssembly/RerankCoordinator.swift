@@ -53,6 +53,8 @@ extension LXAssembly {
     public var clientBundleIdentifier: String?
     /// 硬閘門：Secure Input、狂打模式、全域關或 per-app 關閉時回 false。
     public var gate: () -> Bool = { true }
+    /// P416：為真時只辨識模型選擇、不寫入組字器；P415 的測試與非診斷呼叫預設仍會套用。
+    public var isDiagnosticMode = false
 
     /// 目前是否有唯一一筆 compute 在途；供測試與診斷使用。
     public var hasInFlightJob: Bool { inFlightJob != nil }
@@ -263,12 +265,19 @@ extension LXAssembly {
          gate(),
          job.assembler.rerankGeneration == job.generation,
          let computation = job.computation() {
-        outcome = session.apply(
-          computation,
-          to: job.assembler,
-          expectedGeneration: job.generation,
-          clientBundleIdentifier: job.clientBundleIdentifier
-        )
+        outcome = isDiagnosticMode
+          ? session.diagnose(
+            computation,
+            to: job.assembler,
+            expectedGeneration: job.generation,
+            clientBundleIdentifier: job.clientBundleIdentifier
+          )
+          : session.apply(
+            computation,
+            to: job.assembler,
+            expectedGeneration: job.generation,
+            clientBundleIdentifier: job.clientBundleIdentifier
+          )
         lastOutcome = outcome
         completedCount += 1
       } else {
