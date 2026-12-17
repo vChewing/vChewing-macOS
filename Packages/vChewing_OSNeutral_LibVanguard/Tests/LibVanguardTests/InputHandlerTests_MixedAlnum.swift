@@ -2784,6 +2784,115 @@ extension LibVanguardTestsRoot.InputHandlerTests {
     )
   }
 
+  /// 中英混打下，動態注音排列（如倚天26）之清槽／改寫／重插不得被槽序強制誤傷。
+  /// 重現途徑：混打緩衝觸發注拼槽重建（例如 Option+BkSp 清空整段緩衝）後，槽序強制若仍
+  /// 留在動態排列之注拼槽上，`dtjmk` 之第二音節會被拒收，停在「檔mk」而非「檔案」。
+  @Test("IH-MixedAlnum-076 ETen26 rebuild then dtjmk yields 檔案")
+  func test_IH_MixedAlnum_076_ETen26RebuildThenDTJMKYieldsFileName() throws {
+    let (testHandler, testSession) = try prepareMixedModeHandler()
+    let cleanup = injectTemporaryGrams(testHandler, "ㄉㄤˇ 檔 -1\nㄢˋ 案 -1")
+    defer {
+      cleanup()
+      testHandler.prefs.mixedAlnumJudgeReadingsBySequentialRawKeyOrder = true
+      testHandler.prefs.keyboardParser = KeyboardParser.ofStandard.rawValue
+      testHandler.ensureKeyboardParser()
+      testHandler.clear()
+    }
+    testHandler.prefs.mixedAlnumJudgeReadingsBySequentialRawKeyOrder = true
+    testHandler.prefs.keyboardParser = KeyboardParser.ofETen26.rawValue
+    testHandler.ensureKeyboardParser()
+
+    typeSentence("ge")
+    #expect(testHandler.mixedAlphanumericalBuffer == "ge")
+    #expect(testHandler.composer.value == "ㄐㄧ")
+
+    // Option+BkSp 清空混打緩衝並重建注拼槽；槽序強制不得因此落在動態排列上。
+    #expect(testHandler.triageInput(event: KBEvent.KeyEventData.optionBackspaceEvent.asEvent))
+    #expect(testHandler.mixedAlphanumericalBuffer.isEmpty)
+    #expect(
+      !testHandler.composer.enforceCSVTOrdering,
+      "動態排列之注拼槽重建後不得保留槽序強制"
+    )
+
+    typeSentence("dtjmk")
+    #expect(
+      testHandler.assembler.actualKeys == ["ㄉㄤˇ", "ㄢˋ"],
+      "實際讀音：\(testHandler.assembler.actualKeys)"
+    )
+    #expect(
+      testHandler.committableDisplayText(sansReading: true) == "檔案",
+      "實際組字：\(testHandler.committableDisplayText(sansReading: true))"
+    )
+    #expect(testHandler.mixedAlphanumericalBuffer.isEmpty)
+    #expect(testSession.recentCommissions.isEmpty)
+  }
+
+  /// 混打緩衝重建注拼槽時，複合注音排列的合法讀音應完整重建，且槽序強制不得殘留。
+  @Test("IH-MixedAlnum-077 Compound layouts rebuild composer phonetically", arguments: [
+    (id: "IH-MixedAlnum-077.A", parser: KeyboardParser.ofETen26, keys: "mk", reading: "ㄢˋ"),
+    (id: "IH-MixedAlnum-077.B", parser: KeyboardParser.ofETen26, keys: "dtj", reading: "ㄉㄤˇ"),
+    (id: "IH-MixedAlnum-077.C", parser: KeyboardParser.ofDachen26, keys: "quuu", reading: "ㄆㄧㄚ"),
+    (id: "IH-MixedAlnum-077.D", parser: KeyboardParser.ofHsu, keys: "mk", reading: "ㄇㄤ"),
+    (id: "IH-MixedAlnum-077.E", parser: KeyboardParser.ofHsu, keys: "hf", reading: "ㄛˇ"),
+    (id: "IH-MixedAlnum-077.F", parser: KeyboardParser.ofStarlight, keys: "ba8", reading: "ㄅㄚˇ"),
+    (id: "IH-MixedAlnum-077.G", parser: KeyboardParser.ofAlvinLiu, keys: "qe", reading: "ㄔㄜ"),
+  ])
+  func test_IH_MixedAlnum_077_CompoundLayoutsRebuildComposerPhonetically(
+    _ scenario: (id: String, parser: KeyboardParser, keys: String, reading: String)
+  ) throws {
+    let (testHandler, _) = try prepareMixedModeHandler()
+    defer {
+      testHandler.prefs.mixedAlnumJudgeReadingsBySequentialRawKeyOrder = true
+      testHandler.prefs.keyboardParser = KeyboardParser.ofStandard.rawValue
+      testHandler.ensureKeyboardParser()
+      testHandler.clear()
+    }
+    testHandler.prefs.mixedAlnumJudgeReadingsBySequentialRawKeyOrder = true
+    testHandler.prefs.keyboardParser = scenario.parser.rawValue
+    testHandler.ensureKeyboardParser()
+
+    testHandler.mixedAlphanumericalBuffer = scenario.keys
+    testHandler.syncComposerWithMixedAlphanumericalBuffer()
+
+    #expect(
+      testHandler.composer.value == scenario.reading,
+      "\(scenario.id): 期望 \(scenario.reading)，實際 \(testHandler.composer.value)"
+    )
+    #expect(
+      !testHandler.composer.enforceCSVTOrdering,
+      "\(scenario.id): 動態排列不得留住槽序強制"
+    )
+  }
+
+  /// auto-split 之尾段若為複合注音排列合法編碼，於槽序檢定開啟時仍應被判定為讀音。
+  @Test("IH-MixedAlnum-078 ETen26 auto-split accepts dynamic suffix")
+  func test_IH_MixedAlnum_078_ETen26AutoSplitAcceptsDynamicSuffix() throws {
+    let (testHandler, testSession) = try prepareMixedModeHandler()
+    let cleanup = injectTemporaryGrams(testHandler, "ㄢˋ 案 -1")
+    defer {
+      cleanup()
+      testHandler.prefs.mixedAlnumJudgeReadingsBySequentialRawKeyOrder = true
+      testHandler.prefs.keyboardParser = KeyboardParser.ofStandard.rawValue
+      testHandler.ensureKeyboardParser()
+      testHandler.clear()
+    }
+    testHandler.prefs.mixedAlnumJudgeReadingsBySequentialRawKeyOrder = true
+    testHandler.prefs.keyboardParser = KeyboardParser.ofETen26.rawValue
+    testHandler.ensureKeyboardParser()
+
+    typeSentence("HELLOmk")
+
+    #expect(
+      testSession.recentCommissions.joined() == "HELLO",
+      "ASCII 前綴應先行遞交，實際 \(testSession.recentCommissions)"
+    )
+    #expect(
+      testHandler.assembler.actualKeys == ["ㄢˋ"],
+      "尾段應被辨識為讀音，實際 \(testHandler.assembler.actualKeys)"
+    )
+    #expect(testHandler.mixedAlphanumericalBuffer.isEmpty)
+  }
+
   // MARK: - Test harness
 
   private struct MixedBufferExitScenario: Sendable {

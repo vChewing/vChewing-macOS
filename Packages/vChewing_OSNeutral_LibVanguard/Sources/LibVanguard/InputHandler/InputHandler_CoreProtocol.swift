@@ -537,8 +537,14 @@ extension InputHandlerProtocol {
     // 最長之合法前段）——不設此閘則「以別鍵補滿槽位」之殘段會被就地吸納而看似合法（實測：
     // `us` 之投影成 ㄋㄧ、與 `su` 無從分辨），下游遂把非讀音之緩衝當成讀音素材。停用者
     // 回到舊制，該投影照舊以計數式消化、亂序之鍵就地吸納（聲韻並擊）。
-    rebuiltComposer.enforceCSVTOrdering = prefs.mixedAlnumJudgeReadingsBySequentialRawKeyOrder
+    let judgesByRawKeyOrder = prefs.mixedAlnumJudgeReadingsBySequentialRawKeyOrder
+    let isDynamicLayout = rebuiltComposer.parser.isDynamic
+    rebuiltComposer.enforceCSVTOrdering = judgesByRawKeyOrder && !isDynamicLayout
     rebuiltComposer.receiveSequence(mixedAlphanumericalBuffer, isRomaji: false)
+    if judgesByRawKeyOrder, isDynamicLayout,
+       !rebuiltComposer.isSequentiallyTypedRawKeyOrder(mixedAlphanumericalBuffer) {
+      rebuiltComposer.clear()
+    }
     if !rebuiltComposer.isPronounceable {
       rebuiltComposer.clear()
     }

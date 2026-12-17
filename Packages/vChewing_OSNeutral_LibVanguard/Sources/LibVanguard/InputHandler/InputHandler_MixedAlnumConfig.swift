@@ -219,7 +219,8 @@ extension InputHandlerProtocol {
     // `canonicalTonelessZhuyinReading(ofBuffer:)` 之註）：停用者回到舊制、亂序之鍵被就地吸納。
     var trialComposer = composer
     trialComposer.clear()
-    trialComposer.enforceCSVTOrdering = prefs.mixedAlnumJudgeReadingsBySequentialRawKeyOrder
+    trialComposer.enforceCSVTOrdering =
+      prefs.mixedAlnumJudgeReadingsBySequentialRawKeyOrder && !trialComposer.parser.isDynamic
     trialComposer.receiveSequence(buffer, isRomaji: false)
     let occupied = [
       trialComposer.consonant.value, trialComposer.semivowel.value, trialComposer.vowel.value,
@@ -242,9 +243,15 @@ extension InputHandlerProtocol {
   public func canonicalTonelessZhuyinReading(ofBuffer buffer: String) -> String? {
     var trialComposer = composer
     trialComposer.clear()
-    trialComposer.enforceCSVTOrdering = prefs.mixedAlnumJudgeReadingsBySequentialRawKeyOrder
+    let judgesByRawKeyOrder = prefs.mixedAlnumJudgeReadingsBySequentialRawKeyOrder
+    let isDynamicLayout = trialComposer.parser.isDynamic
+    trialComposer.enforceCSVTOrdering = judgesByRawKeyOrder && !isDynamicLayout
     trialComposer.receiveSequence(buffer, isRomaji: false)
     guard trialComposer.isPronounceable, trialComposer.intonation.value.isEmpty else { return nil }
+    if judgesByRawKeyOrder, isDynamicLayout,
+       !trialComposer.isSequentiallyTypedRawKeyOrder(buffer) {
+      return nil
+    }
     let reading = trialComposer.consonant.value + trialComposer.semivowel.value
       + trialComposer.vowel.value
     return reading.isEmpty ? nil : reading

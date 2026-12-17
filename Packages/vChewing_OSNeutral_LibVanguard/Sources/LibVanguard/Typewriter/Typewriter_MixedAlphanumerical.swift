@@ -821,16 +821,23 @@ public struct MixedAlphanumericalTypewriter<Handler: InputHandlerProtocol>: Type
     // 坍縮到同一個 reading key（例如「zj/4」被糾正為「ㄈㄥˋ」而與「z/4」相同），
     // 導致 dedup 誤刪較長的合法 suffix，使 ASCII prefix 被錯誤拉長。
     trialComposer.phonabetCombinationCorrectionEnabled = false
-    // 啟用 CSVT 順序強制，逐字檢查 receiveKey 返回值。
-    // 若任何字元被 CSVT 拒絕，整個 suffix 候選直接作廢（return nil），
+    // 靜態排列啟用 CSVT 順序強制，逐字檢查 receiveKey 返回值。
+    // 若任何字元被拒絕，整個 suffix 候選直接作廢（return nil），
     // 避免半成品 composer（如僅有 vowel）被 trailing space 誤判為合法。
-    trialComposer.enforceCSVTOrdering = true
+    // 動態排列之合法編碼本即會由引擎內部清槽、改寫或補回槽值，故改以引擎層
+    // `isSequentiallyTypedRawKeyOrder` 檢定整段後綴之鍵序。
+    let isDynamicLayout = trialComposer.parser.isDynamic
+    trialComposer.enforceCSVTOrdering = !isDynamicLayout
     // 使用 UnicodeScalar iteration + receiveKey(fromScalar:) 繞過 Character/String 的 CFString 橋接。
     var scalarIndex = 0
     for scalar in suffixScalars {
       if scalarIndex >= scalarCount { break }
       if !trialComposer.receiveKey(fromScalar: scalar) { return nil }
       scalarIndex += 1
+    }
+    if isDynamicLayout {
+      let consumedSuffix = String(String.UnicodeScalarView(suffixScalars.prefix(scalarCount)))
+      guard trialComposer.isSequentiallyTypedRawKeyOrder(consumedSuffix) else { return nil }
     }
 
     // Space handler 會以「buffer + " "」呼叫 auto-split，此時 space 本身即為無聲調確認。
