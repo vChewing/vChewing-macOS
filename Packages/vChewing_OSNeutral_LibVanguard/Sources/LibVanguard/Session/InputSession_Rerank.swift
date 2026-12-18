@@ -35,6 +35,7 @@ extension InputSession {
           state.hasComposition,
           let inputHandler
     else { return }
+    guard !inputHandler.assembler.isRerankOverlayActive else { return }
     let coordinator = rerankCoordinator ?? makeRerankCoordinator()
     coordinator.clientBundleIdentifier = clientBundleIdentifier
     coordinator.schedule(

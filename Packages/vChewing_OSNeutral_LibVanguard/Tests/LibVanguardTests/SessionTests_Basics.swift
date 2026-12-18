@@ -52,7 +52,6 @@ extension LibVanguardTestsRoot.InputHandlerTests {
       if session.inputMode == .imeModeNULL {
         session.inputMode = .imeModeCHT
       }
-
       self.testLX = lx
       self.testClientProxy = proxy
       self.testUI = ui
@@ -744,6 +743,98 @@ extension LibVanguardTestsRoot.InputHandlerTests {
       testSession.rerankScheduleAfterTriage()
       #expect(testSession.rerankCoordinator != nil)
       #expect(testSession.rerankCoordinator?.scheduledCount == 1)
+    }
+
+    @Test("P425 active rerank overlay blocks rescheduling")
+    func p425ActiveOverlayBlocksRescheduling() throws {
+      let env = testEnv!
+      let backend = P416RerankBackend(selectingIndex: 1)
+      let runtime = LXAssembly.RerankRuntime(backendFactory: { backend }, prefs: env.prefs)
+      env.host.rerankRuntime = { runtime }
+      env.prefs.useExternalReranker = true
+      defer {
+        testSession.resetRerankScheduling()
+        env.prefs.useExternalReranker = false
+        runtime.free()
+      }
+
+      let assembler = try prepareSessionRerankFixture()
+      let paths = try #require(assembler.eligibleRerankCandidates(limit: 16))
+      let target = try #require(paths.dropFirst().first)
+      try assembler.apply(path: target, generation: assembler.rerankGeneration)
+
+      testSession.rerankScheduleAfterTriage()
+      #expect(testSession.rerankCoordinator == nil)
+
+      assembler.invalidateRerankOverlay()
+      testSession.rerankScheduleAfterTriage()
+      let coordinator = try #require(testSession.rerankCoordinator)
+      #expect(coordinator.scheduledCount == 1)
+    }
+
+    @Test("P425 punctuation insertion keeps the applied overlay")
+    func p425PunctuationKeepsOverlay() throws {
+      let assembler = try prepareSessionRerankFixture()
+      let paths = try #require(assembler.eligibleRerankCandidates(limit: 16))
+      let target = try #require(paths.dropFirst().first)
+      try assembler.apply(path: target, generation: assembler.rerankGeneration)
+      testSession.switchState(testHandler.generateStateOfInputting())
+      let previousText = testSession.state.displayedText
+      let previousKeyCount = assembler.keys.count
+      let savedSCPC = testHandler.prefs.useSCPCTypingMode
+      let savedHalfWidthPunctuation = testHandler.prefs.halfWidthPunctuationEnabled
+      testHandler.prefs.useSCPCTypingMode = false
+      testHandler.prefs.halfWidthPunctuationEnabled = false
+      defer {
+        testHandler.prefs.useSCPCTypingMode = savedSCPC
+        testHandler.prefs.halfWidthPunctuationEnabled = savedHalfWidthPunctuation
+      }
+
+      let shiftCommaEvent = KBEvent.KeyEventData(
+        type: .keyDown,
+        flags: .shift,
+        chars: "<",
+        charsSansModifiers: ",",
+        keyCode: mapKeyCodesANSIForTests[","] ?? 43
+      )
+      _ = press(shiftCommaEvent)
+
+      #expect(assembler.keys.count == previousKeyCount + 1)
+      #expect(assembler.isRerankOverlayActive)
+      #expect(assembler.assembledSentence.values.joined().count == previousText.count + 1)
+      #expect(testSession.state.displayedText == assembler.assembledSentence.values.joined())
+    }
+
+    @Test("P425 SCPC punctuation keeps the applied overlay")
+    func p425SCPCPunctuationKeepsOverlay() throws {
+      let assembler = try prepareSessionRerankFixture()
+      let paths = try #require(assembler.eligibleRerankCandidates(limit: 16))
+      let target = try #require(paths.dropFirst().first)
+      try assembler.apply(path: target, generation: assembler.rerankGeneration)
+      testSession.switchState(testHandler.generateStateOfInputting())
+      let previousKeyCount = assembler.keys.count
+      let savedSCPC = testHandler.prefs.useSCPCTypingMode
+      let savedHalfWidthPunctuation = testHandler.prefs.halfWidthPunctuationEnabled
+      testHandler.prefs.useSCPCTypingMode = true
+      testHandler.prefs.halfWidthPunctuationEnabled = false
+      defer {
+        testHandler.prefs.useSCPCTypingMode = savedSCPC
+        testHandler.prefs.halfWidthPunctuationEnabled = savedHalfWidthPunctuation
+      }
+
+      let shiftCommaEvent = KBEvent.KeyEventData(
+        type: .keyDown,
+        flags: .shift,
+        chars: "<",
+        charsSansModifiers: ",",
+        keyCode: mapKeyCodesANSIForTests[","] ?? 43
+      )
+      _ = press(shiftCommaEvent)
+
+      #expect(assembler.keys.count == previousKeyCount + 1)
+      #expect(testSession.state.type == .ofCandidates)
+      #expect(testSession.state.candidates.count >= 2)
+      #expect(assembler.isRerankOverlayActive)
     }
 
     @Test("P416 clean Enter waits at most the commit barrier and commits fail-open")

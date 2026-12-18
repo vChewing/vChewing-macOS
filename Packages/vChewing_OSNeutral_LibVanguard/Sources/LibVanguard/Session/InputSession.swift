@@ -164,8 +164,10 @@ public final class InputSession: SessionProtocol, Sendable {
     didSet {
       guard oldValue.type != state.type else { return }
       // 狀態型別變更即跨過一次可重排邊界：作廢 overlay 並讓在途 rerank 過期。
-      inputHandler?.assembler.invalidateRerankOverlay()
-      rerankCoordinator?.cancel()
+      if !preservesRerankOverlayForNextStateSwitch {
+        inputHandler?.assembler.invalidateRerankOverlay()
+        rerankCoordinator?.cancel()
+      }
       if prefs.isDebugModeEnabled {
         var stateDescription = state.type.rawValue
         if state.type == .ofCommitting { stateDescription += "(\(state.textToCommit))" }
@@ -203,6 +205,18 @@ public final class InputSession: SessionProtocol, Sendable {
         synchronizer4LMPrefs?()
       }
     }
+  }
+
+  /// P425：跨入下一個可見 IMEState（例如標點後的候選窗）時保留 rerank overlay。
+  /// 僅供 `handlePunctuation` 這類已在同一次改動中驗證過 overlay 的情形呼叫。
+  public func switchStatePreservingRerankOverlay(
+    _ newState: IMEState,
+    caller: StaticString,
+    line: Int
+  ) {
+    preservesRerankOverlayForNextStateSwitch = true
+    defer { preservesRerankOverlayForNextStateSwitch = false }
+    switchState(newState, caller: caller, line: line)
   }
 
   public func clearRerankContext() {
@@ -369,10 +383,12 @@ public final class InputSession: SessionProtocol, Sendable {
 
   /// 測試注入點；生產環境直接問 Carbon。Secure Input 為真時不累積、不送出。
   var isSecureEventInputEnabledProvider: () -> Bool = {
+    // 測試與 Debuggable 掛具以合成事件驅動，不應受螢幕鎖定等全域 Secure Input 狀態影響。
+    guard !OSUtils.isRunningUnitTests else { return false }
     #if canImport(Carbon)
-      IsSecureEventInputEnabled()
+      return IsSecureEventInputEnabled()
     #else
-      false
+      return false
     #endif
   }
 
@@ -384,6 +400,9 @@ public final class InputSession: SessionProtocol, Sendable {
   // MARK: Private
 
   private static var _current: InputSession?
+
+  /// P425：在同一次可見改動中切換 IMEState 時，允許保留已套用的 rerank overlay。
+  private var preservesRerankOverlayForNextStateSwitch = false
 
   /// P403：本會話已送出之前文。只收本輸入法實際 commit 的文字，上限 256 graphemes。
   private var rerankContextBuffer = ""

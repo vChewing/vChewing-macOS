@@ -109,6 +109,14 @@ extension Homa {
     /// 目前編輯世代。任何結構性編輯、游標移動、覆寫、清空都會遞增。
     public var rerankGeneration: Int { editGeneration }
 
+    /// 目前是否有仍對應現況的 rerank overlay。
+    public var isRerankOverlayActive: Bool {
+      guard let overlay = rerankOverlay else { return false }
+      return overlayGeneration == editGeneration
+        && overlayCursor == cursor
+        && overlay.steps.count == overlay.grams.count
+    }
+
     /// 最近一次組句結果。
     public var assembledSentence: [GramInPath] {
       get { config.assembledSentence }
@@ -218,6 +226,18 @@ extension Homa {
     /// - Parameter key: 要插入的索引鍵。
     public func insertKey(_ key: String) throws {
       try insertKeys([.singleKey(key)])
+    }
+
+    /// P425：在游標末端追加單一索引鍵，保留已套用的 rerank overlay。
+    ///
+    /// 僅在目前游標位於末端、且 overlay 與現況相符時生效；插入後為新鍵挑選統計最佳元圖，
+    /// 其餘既有路徑維持原樣。非末端追加或 overlay 失效時退回一般插入語義。
+    /// - Parameter key: 要追加的索引鍵。
+    public func insertKeyPreservingRerankOverlay(_ key: String) throws {
+      let oldOverlay = (isRerankOverlayActive && cursor == keys.count) ? rerankOverlay : nil
+      try insertKey(key)
+      guard let oldOverlay else { return }
+      _ = restoreRerankOverlayAfterAppend(oldOverlay)
     }
 
     /// 在游標位置插入給定的索引鍵（含聲調替代）。

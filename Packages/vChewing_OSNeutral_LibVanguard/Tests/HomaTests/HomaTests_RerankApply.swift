@@ -36,6 +36,55 @@ extension HomaTestsRoot {
       })
     }
 
+    /// P425：末端追加單鍵時保留已套用的 rerank overlay，並只為新鍵選字。
+    @Test("Appending a key preserves the applied rerank overlay")
+    func testAppendingKeyPreservesOverlay() throws {
+      let assembler = try makeAssembler(rawData: """
+      ㄉㄧㄥ 丁 -1
+      ㄐㄧㄚˇ 甲 -1
+      ㄧˇ 乙 -1
+      ㄅㄧㄥˇ 丙 -1
+      ㄅㄧㄥˇ 丁 -2
+      ㄋㄧˇ 你 -1
+      """, keys: ["ㄉㄧㄥ", "ㄐㄧㄚˇ", "ㄧˇ", "ㄅㄧㄥˇ"])
+      assembler.assemble()
+      let generation = assembler.rerankGeneration
+      let paths = try #require(assembler.eligibleRerankCandidates(limit: 8))
+      let target = try #require(paths.first(where: { $0.text == "丁甲乙丁" }))
+      try assembler.apply(path: target, generation: generation)
+
+      try assembler.insertKeyPreservingRerankOverlay("ㄋㄧˇ")
+
+      #expect(assembler.isRerankOverlayActive)
+      #expect(assembler.assembledSentence.values.joined() == "丁甲乙丁你")
+      #expect(assembler.rerankOverlay?.text == "丁甲乙丁你")
+      #expect(assembler.rerankOverlay?.steps.last?.position == 4)
+      #expect(assembler.assemble().values.joined() == "丁甲乙丁你")
+    }
+
+    /// P425：非保留式插入仍須作廢 overlay，避免舊路徑跨過新鍵。
+    @Test("Ordinary key insertion invalidates the applied rerank overlay")
+    func testOrdinaryInsertInvalidatesOverlay() throws {
+      let assembler = try makeAssembler(rawData: """
+      ㄉㄧㄥ 丁 -1
+      ㄐㄧㄚˇ 甲 -1
+      ㄧˇ 乙 -1
+      ㄅㄧㄥˇ 丙 -1
+      ㄅㄧㄥˇ 丁 -2
+      ㄋㄧˇ 你 -1
+      """, keys: ["ㄉㄧㄥ", "ㄐㄧㄚˇ", "ㄧˇ", "ㄅㄧㄥˇ"])
+      assembler.assemble()
+      let generation = assembler.rerankGeneration
+      let paths = try #require(assembler.eligibleRerankCandidates(limit: 8))
+      let target = try #require(paths.first(where: { $0.text == "丁甲乙丁" }))
+      try assembler.apply(path: target, generation: generation)
+
+      try assembler.insertKey("ㄋㄧˇ")
+
+      #expect(!assembler.isRerankOverlayActive)
+      #expect(assembler.rerankOverlay == nil)
+    }
+
     /// P417：套用前掛點看到新狀態；掛點拋錯時必須回滾到 baseline，不得洩漏半套結果。
     @Test("Precommit failure rolls back the whole apply")
     func testPrecommitFailureRollsBack() throws {

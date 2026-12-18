@@ -69,6 +69,9 @@ public protocol SessionCoreProtocol: AnyObject & CtlCandidateDelegate {
 
   func switchState(_ newState: IMEState, caller: StaticString, line: Int)
 
+  /// P425：同一次可見改動內切換狀態時保留已套用的 rerank overlay。
+  func switchStatePreservingRerankOverlay(_ newState: IMEState, caller: StaticString, line: Int)
+
   /// 跨模組注入：清除 Trie 查詢快取的回呼閉包。
   /// 由 MainAssembly 注入，LibVanguard 層不直接依賴 LXMgr。
   var trieCacheFlushHandler: (() -> ())? { get set }
@@ -152,6 +155,17 @@ extension SessionCoreProtocol {
       colorState: state.data.tooltipColorState,
       duration: state.tooltipDuration
     )
+  }
+
+  // MARK: switchStatePreservingRerankOverlay
+
+  /// P425：同一次可見改動內切換狀態時保留已套用的 rerank overlay。
+  public func switchStatePreservingRerankOverlay(
+    _ newState: IMEState,
+    caller: StaticString,
+    line: Int
+  ) {
+    switchState(newState, caller: caller, line: line)
   }
 
   // MARK: settleProvisionalStateIfNeeded

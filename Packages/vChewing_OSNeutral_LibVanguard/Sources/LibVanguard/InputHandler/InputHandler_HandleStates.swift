@@ -1162,7 +1162,7 @@ extension InputHandlerProtocol {
       return true
     }
 
-    guard (try? assembler.insertKey(customPunctuation)) != nil else {
+    guard (try? assembler.insertKeyPreservingRerankOverlay(customPunctuation)) != nil else {
       errorCallback?("C0793A6D: 得檢查對應的語言模組的 hasUnigramsFor() 是否有誤判之情形。")
       return true
     }
@@ -1171,14 +1171,15 @@ extension InputHandlerProtocol {
     let textToCommit = commitOverflownComposition
     var inputting = generateStateOfInputting()
     inputting.textToCommit = textToCommit
-    session.switchState(inputting)
+    session.switchStatePreservingRerankOverlay(inputting, caller: #function, line: #line)
 
     // 從這一行之後開始，就是針對逐字選字模式的單獨處理。
     guard prefs.useSCPCTypingMode, isComposerOrCalligrapherEmpty else { return true }
 
     let candidateState = generateStateOfCandidates()
     switch candidateState.candidates.count {
-    case 2...: session.switchState(candidateState)
+    case 2...:
+      session.switchStatePreservingRerankOverlay(candidateState, caller: #function, line: #line)
     case 1:
       clear() // 這句不要砍，因為下文可能會回呼 candidateState。
       if let strToCommit = candidateState.candidates.first?.value, !strToCommit.isEmpty {
