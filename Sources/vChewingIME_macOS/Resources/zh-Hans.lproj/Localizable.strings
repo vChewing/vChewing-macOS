@@ -319,6 +319,17 @@
 "i18n:settings.externalReranker.status.invalid:%@" = "无效的 manifest：%@";
 "i18n:settings.externalReranker.status.unset" = "尚未选择 manifest。";
 "i18n:settings.externalReranker.status.valid:%@:%d" = "%@（最多 %d 个候选）";
+"i18n:settings.externalReranker.manifest.import" = "汇入 manifest…";
+"i18n:settings.externalReranker.model.import" = "汇入模型文件…";
+"i18n:settings.externalReranker.model.choose" = "选择模型文件";
+"i18n:settings.externalReranker.import.hint" = "汇入 manifest.json 与模型文件；重排子行程会从 App 容器内执行。也可将文件拖到按钮上。手动部署：将两个文件放入 Application Support/vChewingImportedDOTFData 后重新启动 App。";
+"i18n:settings.externalReranker.importError.title" = "无法汇入重排文件";
+"i18n:settings.externalReranker.importError.manifestNotFound" = "所选文件夹内没有 manifest.json。";
+"i18n:settings.externalReranker.importError.invalidManifest:%@" = "无效的 manifest：%@";
+"i18n:settings.externalReranker.importError.manifestRequired" = "请先汇入或部署 manifest.json，再汇入模型文件。";
+"i18n:settings.externalReranker.importError.modelNotFound" = "所选模型文件不存在。";
+"i18n:settings.externalReranker.importError.invalidModel:%@" = "无法安装重排模型：%@";
+"i18n:settings.externalReranker.importError.destinationUnavailable" = "App 容器未提供 Application Support 目录。";
 "i18n:Settings.FollowOSSettings" = "依系统设定";
 "i18n:Settings.ImportConfigFromClipboard.ButtonTitle" = "点此从剪贴簿汇入（由配置助手生成的）配置资料";
 "i18n:Settings.ImportConfigFromClipboard.ClipboardEmpty.AlertMessage" = "剪贴簿内没有文字内容，无法汇入配置资料。";

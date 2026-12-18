@@ -44,6 +44,31 @@ struct RerankRuntimeTests {
     #expect(assembler.displayedPathScore == candidates[1].score)
   }
 
+  @Test("Runtime adopts a manually deployed manifest when no path is set")
+  func runtimeImportedManifestFallback() throws {
+    let root = FileManager.default.temporaryDirectory
+      .appendingPathComponent("vchewing-rerank-import-\(UUID().uuidString)", isDirectory: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let manifestURL = try #require(
+      LXAssembly.RerankRuntime.importedRerankerManifestURL(baseURL: root)
+    )
+    try FileManager.default.createDirectory(
+      at: manifestURL.deletingLastPathComponent(),
+      withIntermediateDirectories: true
+    )
+    try Data("{}".utf8).write(to: manifestURL)
+
+    #expect(
+      LXAssembly.RerankRuntime.resolvedManifestPath("", baseURL: root) == manifestURL.path
+    )
+    #expect(
+      LXAssembly.RerankRuntime.resolvedManifestPath("/explicit/manifest.json", baseURL: root)
+        == "/explicit/manifest.json"
+    )
+    try FileManager.default.removeItem(at: manifestURL)
+    #expect(LXAssembly.RerankRuntime.resolvedManifestPath("", baseURL: root).isEmpty)
+  }
+
   @Test("Runtime reads candidate limit from manifest")
   func runtimeCandidateLimit() throws {
     let prefs = makeEnabledPrefs()

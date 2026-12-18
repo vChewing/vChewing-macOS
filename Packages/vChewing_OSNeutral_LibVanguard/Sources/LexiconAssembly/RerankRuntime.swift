@@ -13,8 +13,9 @@ extension LXAssembly {
     // MARK: Lifecycle
 
     /// 以偏好設定的 manifest 路徑建立預設 runtime；路徑為空時 backend 惰性失敗，不啟動子行程。
+    /// 若偏好未指定 manifest、但固定的匯入目錄已有 manifest，則自動採用它（手動部署後重啟生效）。
     public init(prefs: any PrefMgrProtocol = PrefMgr.sharedSansDidSetOps) {
-      let box = ManifestPathBox(path: prefs.externalRerankerManifestPath)
+      let box = ManifestPathBox(path: Self.resolvedManifestPath(prefs.externalRerankerManifestPath))
       self.prefs = prefs
       self.manifestPathBox = box
       self.session = RerankSession(
@@ -43,7 +44,7 @@ extension LXAssembly {
       backendFactory: @escaping RerankSession.BackendFactory,
       prefs: any PrefMgrProtocol = PrefMgr.sharedSansDidSetOps
     ) {
-      let box = ManifestPathBox(path: prefs.externalRerankerManifestPath)
+      let box = ManifestPathBox(path: Self.resolvedManifestPath(prefs.externalRerankerManifestPath))
       self.prefs = prefs
       self.manifestPathBox = box
       self.session = RerankSession(backendFactory: backendFactory, prefs: prefs)
@@ -55,6 +56,11 @@ extension LXAssembly {
     /// 每個行程唯一的共享 runtime；P416 起由輸入工作階段取用。
     public static let shared = RerankRuntime()
 
+    /// 固定的 DOTF 匯入目錄名稱（Application Support 之下）。
+    nonisolated public static let importedRerankerDirectoryName = "vChewingImportedDOTFData"
+    nonisolated public static let importedRerankerManifestName = "manifest.json"
+    nonisolated public static let importedRerankerModelName = "model.bin"
+
     public var isEnabled: Bool {
       get { session.isEnabled }
       set { session.isEnabled = newValue }
@@ -64,6 +70,40 @@ extension LXAssembly {
 
     /// 目前送交模型的候選數上限；由 manifest 的 `max_candidates` 決定，預設 8。
     public var candidateLimit: Int { session.candidateLimit }
+
+    /// 傳回固定的 DOTF 匯入目錄；`baseURL` 僅供測試指定父目錄。
+    nonisolated public static func importedRerankerDirectoryURL(
+      baseURL: URL? = nil,
+      fileManager: FileManager = .default
+    )
+      -> URL? {
+      let parentURL: URL
+      if let baseURL {
+        parentURL = baseURL
+      } else {
+        guard let applicationSupport = try? fileManager.url(
+          for: .applicationSupportDirectory,
+          in: .userDomainMask,
+          appropriateFor: nil,
+          create: true
+        ) else { return nil }
+        parentURL = applicationSupport
+      }
+      return parentURL.appendingPathComponent(
+        importedRerankerDirectoryName,
+        isDirectory: true
+      )
+    }
+
+    /// 傳回固定匯入目錄內的 manifest URL。
+    nonisolated public static func importedRerankerManifestURL(
+      baseURL: URL? = nil,
+      fileManager: FileManager = .default
+    )
+      -> URL? {
+      importedRerankerDirectoryURL(baseURL: baseURL, fileManager: fileManager)?
+        .appendingPathComponent(importedRerankerManifestName, isDirectory: false)
+    }
 
     /// 建立一個輸入工作階段的 coordinator；所有 coordinator 共用同一個 session／backend。
     public func makeCoordinator(
@@ -99,7 +139,7 @@ extension LXAssembly {
 
     /// 設定頁變更 manifest 後呼叫：更新路徑並立刻 free 舊子行程與在途 backend。
     public func reloadManifest() {
-      updateManifestPath(prefs.externalRerankerManifestPath)
+      updateManifestPath(Self.resolvedManifestPath(prefs.externalRerankerManifestPath))
     }
 
     /// 更新 manifest 路徑並 free；下一個合格的 rerank 才會重新建立 backend。
@@ -123,6 +163,25 @@ extension LXAssembly {
     /// 行程結束時的別名；與 `free()` 相同語意。
     public func shutdown() {
       session.free()
+    }
+
+    // MARK: Internal
+
+    /// 明確指定的路徑優先；沒有指定時，若手動匯入的 manifest 存在則採用它。
+    nonisolated static func resolvedManifestPath(
+      _ explicitPath: String,
+      baseURL: URL? = nil,
+      fileManager: FileManager = .default
+    )
+      -> String {
+      guard explicitPath.isEmpty else { return explicitPath }
+      guard let importedURL = importedRerankerManifestURL(
+        baseURL: baseURL,
+        fileManager: fileManager
+      ),
+        fileManager.fileExists(atPath: importedURL.path)
+      else { return "" }
+      return importedURL.path
     }
 
     // MARK: Private

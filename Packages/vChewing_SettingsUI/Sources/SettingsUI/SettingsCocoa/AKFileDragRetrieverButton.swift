@@ -54,6 +54,8 @@ final class AKFileDragRetrieverButton: AKButton {
   var allowsDirectories = false
   /// 允許拖放可執行的二進位檔案。App 選擇器需要此選項，因為其允許項目包含 app bundle 內的執行檔。
   var allowsExecutableFiles = false
+  /// 允許拖放任意檔案（仍不接受資料夾，除非 `allowsDirectories` 為真）。
+  var allowsAnyFile = false
 
   override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
     checkExtension(sender) ? .copy : NSDragOperation()
@@ -89,6 +91,7 @@ final class AKFileDragRetrieverButton: AKButton {
     if isDirectory.boolValue {
       return allowsDirectories
     }
+    if allowsAnyFile { return true }
     guard allowsExecutableFiles else { return false }
     return FileManager.default.isExecutableFile(atPath: path)
   }

@@ -168,17 +168,46 @@
             RerankSettingsSupport.rerankerPreferenceDidChange()
           }
           VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 3) {
-              PathControl(path: $externalRerankerManifestPath) { pathControl in
-                pathControl.placeholderString = "i18n:settings.externalReranker.manifest.label".i18n
+            HStack(spacing: 6) {
+              Button("i18n:settings.externalReranker.manifest.import".i18n) {
+                isShowingRerankerManifestImporter = true
               }
-              Button("…") {
-                RerankSettingsSupport.chooseManifest { manifestURL in
-                  externalRerankerManifestPath = manifestURL.path
+              .onDrop(of: [.fileURL], isTargeted: nil) { providers in
+                handleRerankerDrop(providers: providers, isModel: false)
+              }
+              .fileImporter(
+                isPresented: $isShowingRerankerManifestImporter,
+                allowedContentTypes: [.json],
+                allowsMultipleSelection: false
+              ) { result in
+                if case let .success(urls) = result, let url = urls.first {
+                  importRerankerManifest(from: url)
+                }
+              }
+              Button("i18n:settings.externalReranker.model.import".i18n) {
+                isShowingRerankerModelImporter = true
+              }
+              .onDrop(of: [.fileURL], isTargeted: nil) { providers in
+                handleRerankerDrop(providers: providers, isModel: true)
+              }
+              .fileImporter(
+                isPresented: $isShowingRerankerModelImporter,
+                allowedContentTypes: [.data],
+                allowsMultipleSelection: false
+              ) { result in
+                if case let .success(urls) = result, let url = urls.first {
+                  importRerankerModel(from: url)
                 }
               }
             }
-            Text(RerankSettingsSupport.manifestValidationMessage(for: externalRerankerManifestPath))
+            Text(
+              RerankSettingsSupport.manifestValidationMessage(
+                for: RerankSettingsSupport.displayedManifestPath(externalRerankerManifestPath)
+              )
+            )
+            .id(rerankerValidationRevision)
+            .settingsDescription()
+            Text("i18n:settings.externalReranker.import.hint".i18n)
               .settingsDescription()
           }
           VStack(alignment: .leading, spacing: 6) {
@@ -219,7 +248,12 @@
             }
           }
         }.onAppear {
+          RerankSettingsSupport.adoptDefaultImportedManifestIfNeeded()
+          if externalRerankerManifestPath.isEmpty {
+            externalRerankerManifestPath = PrefMgr.shared.externalRerankerManifestPath
+          }
           externalRerankerDisabledClients = PrefMgr.shared.externalRerankerDisabledClients
+          rerankerValidationRevision &+= 1
         }
         .onChange(of: externalRerankerManifestPath) { newPath in
           RerankSettingsSupport.manifestPathDidChange(newPath)
@@ -310,6 +344,12 @@
     @State
     private var isShowingRerankerClientImporter = false
     @State
+    private var isShowingRerankerManifestImporter = false
+    @State
+    private var isShowingRerankerModelImporter = false
+    @State
+    private var rerankerValidationRevision = 0
+    @State
     private var externalRerankerDisabledClients: [String] =
       UserDef.kExternalRerankerDisabledClients.dataType.defaultValue as? [String] ?? []
     @State
@@ -340,6 +380,22 @@
 
     private var fdrUserDataDefault: String { SettingsUIHost.shared.dataFolderPath(true) }
 
+    nonisolated private static func parseFileURL(from item: NSSecureCoding?) -> URL? {
+      if let data = item as? Data {
+        return URL(dataRepresentation: data, relativeTo: nil)
+      }
+      if let url = item as? URL {
+        return url
+      }
+      if let url = item as? NSURL {
+        return url as URL
+      }
+      if let string = item as? String {
+        return URL(string: string)
+      }
+      return nil
+    }
+
     /// 檢查是否需要顯示合併提示，若是則觸發 SwiftUI alert。
     private func maybePromptMergeInSwiftUI(oldPath: String) {
       let newPath = SettingsUIHost.shared.dataFolderPath(false)
@@ -351,6 +407,59 @@
       }
       pendingMergeOldPath = oldPath
       isShowingMergeAlert = true
+    }
+
+    private func handleRerankerDrop(providers: [NSItemProvider], isModel: Bool) -> Bool {
+      let acceptableProviders = providers.filter {
+        $0.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier)
+      }
+      guard let provider = acceptableProviders.first else { return false }
+      provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { item, _ in
+        guard let droppedURL = Self.parseFileURL(from: item) else { return }
+        DispatchQueue.main.async {
+          if isModel {
+            importRerankerModel(from: droppedURL)
+          } else {
+            importRerankerManifest(from: droppedURL)
+          }
+        }
+      }
+      return true
+    }
+
+    private func importRerankerManifest(from url: URL) {
+      do {
+        let manifestURL = try RerankSettingsSupport.importManifest(from: url)
+        applyImportedRerankerManifest(manifestURL)
+        DispatchQueue.main.async {
+          isShowingRerankerModelImporter = true
+        }
+      } catch {
+        presentRerankerImportError(error)
+      }
+    }
+
+    private func importRerankerModel(from url: URL) {
+      do {
+        let manifestURL = try RerankSettingsSupport.importModel(from: url)
+        applyImportedRerankerManifest(manifestURL)
+      } catch {
+        presentRerankerImportError(error)
+      }
+    }
+
+    private func applyImportedRerankerManifest(_ manifestURL: URL) {
+      PrefMgr.shared.externalRerankerManifestPath = manifestURL.path
+      externalRerankerManifestPath = manifestURL.path
+      RerankSettingsSupport.manifestPathDidChange(manifestURL.path)
+      rerankerValidationRevision &+= 1
+    }
+
+    private func presentRerankerImportError(_ error: Error) {
+      IMEApp.buzz()
+      importAlertTitle = "i18n:settings.externalReranker.importError.title".i18n
+      importAlertMessage = error.localizedDescription
+      isShowingImportAlert = true
     }
 
     private func task4ImportingKeyKeyUserDict(_ url: URL? = nil) {

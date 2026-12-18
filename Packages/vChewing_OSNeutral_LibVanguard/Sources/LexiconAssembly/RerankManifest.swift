@@ -120,8 +120,8 @@ extension LXAssembly {
         && lhs.modelVersion == rhs.modelVersion
     }
 
-    /// 驗證 manifest 與實際檔案；`rootURL` 是 manifest 所在資料夾。
-    nonisolated public func validate(rootURL: URL) throws {
+    /// 驗證 manifest 的純量欄位；不檢查模型檔是否存在或其 CRC。
+    nonisolated public func validatePolicy() throws {
       guard schema == Self.schemaName else {
         throw RerankManifestError.unsupportedSchema(schema)
       }
@@ -147,6 +147,11 @@ extension LXAssembly {
       guard !modelCRC32.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
         throw RerankManifestError.invalidModelCRC
       }
+    }
+
+    /// 驗證 manifest 與實際檔案；`rootURL` 是 manifest 所在資料夾。
+    nonisolated public func validate(rootURL: URL) throws {
+      try validatePolicy()
       let modelURL = rootURL.appendingPathComponent(model)
       guard FileManager.default.fileExists(atPath: modelURL.path) else {
         throw RerankManifestError.modelNotFound(model)

@@ -13,7 +13,7 @@ extension SettingsPanesCocoa {
 
     override public func loadView() {
       prepareUserDictionaryFolderPathControl(pctUserDictionaryFolder)
-      prepareRerankerManifestPathControl(pctRerankerManifest)
+      RerankSettingsSupport.adoptDefaultImportedManifestIfNeeded()
       lblRerankerStatus.isEditable = false
       lblRerankerStatus.isBordered = false
       lblRerankerStatus.drawsBackground = false
@@ -43,13 +43,12 @@ extension SettingsPanesCocoa {
     // MARK: Internal
 
     let pctUserDictionaryFolder: NSPathControl = .init()
-    let pctRerankerManifest: NSPathControl = .init()
     let lblRerankerStatus: NSTextField = .init()
     let stackRerankerDisabledClients: NSStackView = .init()
     let dragRetrieverKimo: AKFileDragRetrieverButton = .init()
     lazy var btnRerankerManifest: AKFileDragRetrieverButton = {
       let button = AKFileDragRetrieverButton(
-        verbatim: "...",
+        "i18n:settings.externalReranker.manifest.import",
         target: self,
         action: #selector(self.chooseRerankerManifest(_:))
       )
@@ -57,6 +56,19 @@ extension SettingsPanesCocoa {
       button.allowsDirectories = true
       button.postDragHandler = { [weak self] url in
         self?.acceptRerankerManifestURL(url)
+      }
+      return button
+    }()
+
+    lazy var btnRerankerModel: AKFileDragRetrieverButton = {
+      let button = AKFileDragRetrieverButton(
+        "i18n:settings.externalReranker.model.import",
+        target: self,
+        action: #selector(self.chooseRerankerModel(_:))
+      )
+      button.allowsAnyFile = true
+      button.postDragHandler = { [weak self] url in
+        self?.acceptRerankerModelURL(url)
       }
       return button
     }()
@@ -261,32 +273,10 @@ extension SettingsPanesCocoa {
       pathCtl.toolTip = "i18n:ClientManager.DragTargetInstruction".i18n
     }
 
-    func prepareRerankerManifestPathControl(_ pathCtl: NSPathControl) {
-      if let cell = pathCtl.cell as? NSPathCell {
-        cell.lineBreakMode = .byTruncatingTail
-        cell.truncatesLastVisibleLine = true
-      }
-      pathCtl.allowsExpansionToolTips = true
-      pathCtl.translatesAutoresizingMaskIntoConstraints = false
-      pathCtl.font = NSFont(name: "Arial Narrow", size: NSFont.smallSystemFontSize)
-        ?? NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
-      pathCtl.cell?.controlSize = .small
-      pathCtl.backgroundColor = .controlBackgroundColor
-      pathCtl.setContentHuggingPriority(.defaultLow, for: .horizontal)
-      pathCtl.setContentHuggingPriority(.defaultHigh, for: .vertical)
-      pathCtl.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-      _ = pathCtl.makeSimpleConstraint(.height, relation: .equal, value: NSFont.smallSystemFontSize * 2)
-      _ = pathCtl.makeSimpleConstraint(.width, relation: .equal, value: contentWidth - 90)
-      if #available(macOS 10.10, *) {
-        pathCtl.placeholderString = "i18n:settings.externalReranker.manifest.label".i18n
-      }
-    }
-
     func updateRerankerControls() {
-      let manifestPath = PrefMgr.shared.externalRerankerManifestPath
-      pctRerankerManifest.url = manifestPath.isEmpty
-        ? nil
-        : URL(fileURLWithPath: manifestPath)
+      let manifestPath = RerankSettingsSupport.displayedManifestPath(
+        PrefMgr.shared.externalRerankerManifestPath
+      )
       lblRerankerStatus.stringValue = RerankSettingsSupport.manifestValidationMessage(
         for: manifestPath
       )
@@ -327,10 +317,41 @@ extension SettingsPanesCocoa {
         SettingsPanesCocoa.warnAboutComDlg32Inavailability()
         return
       }
-      RerankSettingsSupport.chooseManifest(
-        on: CtlSettingsCocoa.shared?.window
-      ) { [weak self] manifestURL in
-        self?.acceptRerankerManifest(manifestURL)
+      let panel = NSOpenPanel()
+      panel.title = "i18n:settings.externalReranker.manifest.choose".i18n
+      panel.showsResizeIndicator = true
+      panel.showsHiddenFiles = true
+      panel.canChooseFiles = true
+      panel.canChooseDirectories = true
+      panel.allowsMultipleSelection = false
+      if #available(macOS 11, *) {
+        panel.allowedContentTypes = [.json]
+      } else {
+        panel.allowedFileTypes = ["json"]
+      }
+      panel.beginSheetModal(at: CtlSettingsCocoa.shared?.window) { [weak self] result in
+        guard result == NSApplication.ModalResponse.OK, let url = panel.url else { return }
+        self?.acceptRerankerManifestURL(url)
+      }
+    }
+
+    @IBAction
+    func chooseRerankerModel(_: Any) {
+      // macOS 10.12 與更早版本（ComDlg32 不可用）：不開面板，改由按鈕接受拖曳。
+      guard #available(macOS 10.13, *) else {
+        SettingsPanesCocoa.warnAboutComDlg32Inavailability()
+        return
+      }
+      let panel = NSOpenPanel()
+      panel.title = "i18n:settings.externalReranker.model.choose".i18n
+      panel.showsResizeIndicator = true
+      panel.showsHiddenFiles = true
+      panel.canChooseFiles = true
+      panel.canChooseDirectories = false
+      panel.allowsMultipleSelection = false
+      panel.beginSheetModal(at: CtlSettingsCocoa.shared?.window) { [weak self] result in
+        guard result == NSApplication.ModalResponse.OK, let url = panel.url else { return }
+        self?.acceptRerankerModelURL(url)
       }
     }
 
@@ -452,9 +473,11 @@ extension SettingsPanesCocoa {
           renderable.currentControl?.action = #selector(self.rerankerPreferenceDidChange(_:))
         }
         NSStackView.build(.horizontal) {
-          self.pctRerankerManifest
           self.btnRerankerManifest
+          self.btnRerankerModel
         }
+        "i18n:settings.externalReranker.import.hint"
+          .makeNSLabel(descriptive: true, fixWidth: contentWidth)
         self.lblRerankerStatus
         NSStackView.build(.vertical) {
           "i18n:UserDef.kExternalRerankerDisabledClients.description"
@@ -473,31 +496,38 @@ extension SettingsPanesCocoa {
     }
 
     private func acceptRerankerManifestURL(_ url: URL) {
-      if RerankSettingsSupport.isDirectory(url) {
-        acceptRerankerManifestFolder(url)
-        return
-      }
-      guard #available(macOS 10.13, *) else {
-        SettingsPanesCocoa.warnAboutComDlg32Inavailability()
-        return
-      }
-      RerankSettingsSupport.authorizeManifestFolder(
-        for: url,
-        on: CtlSettingsCocoa.shared?.window
-      ) { [weak self] manifestURL in
-        self?.acceptRerankerManifest(manifestURL)
+      do {
+        let manifestURL = try RerankSettingsSupport.importManifest(from: url)
+        acceptRerankerManifest(manifestURL)
+        if #available(macOS 10.13, *) {
+          chooseRerankerModel(url)
+        }
+      } catch {
+        presentRerankerImportError(error)
       }
     }
 
-    private func acceptRerankerManifestFolder(_ url: URL) {
-      let manifestURL = RerankSettingsSupport.saveManifestBookmarks(forFolder: url)
-      acceptRerankerManifest(manifestURL)
+    private func acceptRerankerModelURL(_ url: URL) {
+      do {
+        let manifestURL = try RerankSettingsSupport.importModel(from: url)
+        acceptRerankerManifest(manifestURL)
+      } catch {
+        presentRerankerImportError(error)
+      }
     }
 
     private func acceptRerankerManifest(_ manifestURL: URL) {
       PrefMgr.shared.externalRerankerManifestPath = manifestURL.path
       RerankSettingsSupport.manifestPathDidChange(manifestURL.path)
       updateRerankerControls()
+    }
+
+    private func presentRerankerImportError(_ error: Error) {
+      IMEApp.buzz()
+      CtlSettingsCocoa.shared?.window.callAlert(
+        title: "i18n:settings.externalReranker.importError.title".i18n,
+        text: error.localizedDescription
+      )
     }
 
     private func addDisabledRerankerClients(from urls: [URL]) {
