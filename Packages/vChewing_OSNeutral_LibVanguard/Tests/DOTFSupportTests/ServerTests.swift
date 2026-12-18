@@ -219,6 +219,15 @@ struct ServerTests {
   }
 
   @Test
+  func testSampleManifestCalibration() throws {
+    let manifest = try sampleManifest()
+    #expect(manifest.weight == 2.5)
+    #expect(manifest.margin == 3.0)
+    #expect(manifest.tau == 1.5)
+    #expect(manifest.maxCandidates == 16)
+  }
+
+  @Test
   func testManifestValidationRejectsInvalidValues() throws {
     let sample = try sampleManifest()
     try validateManifest(sample)

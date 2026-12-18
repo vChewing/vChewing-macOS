@@ -167,6 +167,32 @@ struct RerankSessionTests {
     #expect(assembler.assembledSentence == before)
   }
 
+  @Test("Calibrated policy accepts the two target corrections and rejects weak false positives")
+  func calibratedPolicy() {
+    let policy = LXAssembly.RerankPolicy(weight: 2.5, margin: 3.0, tau: 1.5, scoreBase: "log10")
+    // 這支箭也擊碎了：箭的 statistical score 較低，但 model 明顯勝出；weight 2.5 足以反轉。
+    #expect(policy.selectedIndex(
+      hostScores: [-28.896, -28.960, -29.028],
+      modelScores: [-16.380, -13.792, -13.762]
+    ) == 2)
+    // 神之心與被改寫的歷史的編年史：之心是第二順位結構候選，model 明顯勝出。
+    #expect(policy.shouldSkipByTau(hostScores: [-45.255, -45.355, -49.768]) == false)
+    #expect(policy.selectedIndex(
+      hostScores: [-45.255, -45.355, -49.768],
+      modelScores: [-28.353, -27.474, -24.632]
+    ) == 2)
+    // 實機上目標句的宿主差距約 1.0–1.1，tau 1.5 仍須放行，不能因舊門檻而跳過。
+    #expect(policy.shouldSkipByTau(hostScores: [-45.255, -46.305, -49.768]) == false)
+    // 這是一個測試→側室：host 幾乎平手、model 偏好錯誤候選，margin 3.0 應保留 baseline。
+    #expect(policy.shouldSkipByTau(hostScores: [-14.550, -14.552, -14.703]) == false)
+    #expect(policy.selectedIndex(
+      hostScores: [-14.550, -14.552, -14.703],
+      modelScores: [-10.389, -10.572, -9.482]
+    ) == 0)
+    // 宿主差距超過 tau 時不叫用模型。
+    #expect(policy.shouldSkipByTau(hostScores: [-16.795, -20.037, -20.060]))
+  }
+
   @Test("Backend timeout fails open")
   func timeoutFailsOpen() throws {
     let backend = FakeRerankBackend(mode: .failure(.timeout))
