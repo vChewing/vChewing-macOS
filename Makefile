@@ -550,11 +550,14 @@ archive: universal-build
 	done
 
 debug: lexiconModern
-	@echo "Building reranker (Debug)..."
+	@# The helper is always built with release optimization: RerankerServer's
+	@# 80ms inference deadline fails open to all-zero scores when a debug build
+	@# cannot finish in time.
+	@echo "Building reranker (Release helper for Debug)..."
 	@swift build --package-path Packages/vChewing_OSNeutral_LibVanguard \
-		--scratch-path $(RERANKER_DEBUG_SCRATCH) --configuration debug --product reranker
+		--scratch-path $(RERANKER_DEBUG_SCRATCH) --configuration release --product reranker
 	@mkdir -p .build/out/Products/Debug
-	@cp -f $(RERANKER_DEBUG_SCRATCH)/out/Products/Debug/reranker .build/out/Products/Debug/reranker
+	@cp -f $(RERANKER_DEBUG_SCRATCH)/out/Products/Release/reranker .build/out/Products/Debug/reranker
 	@echo "Building and assembling app bundles (Debug)..."
 	swift package --allow-writing-to-package-directory bundle-apps -- --debug
 
