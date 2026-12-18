@@ -147,7 +147,10 @@ enum RerankSettingsSupport {
       fileManager: fileManager
     )
     let manifestName = LXAssembly.RerankRuntime.importedRerankerManifestName
-    let modelName = LXAssembly.RerankRuntime.importedRerankerModelName
+    // 靈犀模型由 `.onnx` 副檔名判型，匯入時必須保留該副檔名。
+    let modelName = sourceURL.pathExtension.lowercased() == "onnx"
+      ? "model.onnx"
+      : LXAssembly.RerankRuntime.importedRerankerModelName
     let destinationManifestURL = directoryURL.appendingPathComponent(manifestName)
     let destinationModelURL = directoryURL.appendingPathComponent(modelName)
     guard fileManager.fileExists(atPath: destinationManifestURL.path) else {

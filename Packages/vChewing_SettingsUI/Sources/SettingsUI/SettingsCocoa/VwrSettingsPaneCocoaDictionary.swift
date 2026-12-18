@@ -463,8 +463,7 @@ extension SettingsPanesCocoa {
     // MARK: Private
 
     private var rerankerSettingsSection: NSView? {
-      if #unavailable(macOS 12.0) { return nil }
-      return NSStackView.buildSection(width: contentWidth) {
+      NSStackView.buildSection(width: contentWidth) {
         UserDef.kUseExternalReranker.renderCocoa(
           fixWidth: contentWidth,
           prefUITab: .tabDictionary

@@ -209,6 +209,36 @@ struct RerankSettingsSupportTests {
   }
 
   @Test
+  func testImportONNXModelPreservesExtension() throws {
+    let root = try Self.makeTemporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: root) }
+
+    let sourceFolder = root.appendingPathComponent("source", isDirectory: true)
+    try FileManager.default.createDirectory(at: sourceFolder, withIntermediateDirectories: true)
+    try Data(Self.manifestJSON().utf8)
+      .write(to: sourceFolder.appendingPathComponent("manifest.json"))
+    let sourceModel = root.appendingPathComponent("Lingxi.ONNX")
+    try Data((0 ..< 4_096).map { UInt8($0 % 251) }).write(to: sourceModel)
+
+    let destinationBase = root.appendingPathComponent("container", isDirectory: true)
+    _ = try RerankSettingsSupport.importManifest(
+      from: sourceFolder,
+      destinationBaseURL: destinationBase
+    )
+    let importedManifestURL = try RerankSettingsSupport.importModel(
+      from: sourceModel,
+      destinationBaseURL: destinationBase
+    )
+
+    let manifest = try LXAssembly.RerankManifest.load(from: importedManifestURL)
+    #expect(manifest.model == "model.onnx")
+    #expect(manifest.modelCRC32 == (try LXAssembly.RerankManifest.crc32(of: sourceModel)))
+    let modelURL = importedManifestURL.deletingLastPathComponent()
+      .appendingPathComponent(manifest.model)
+    #expect(try Data(contentsOf: modelURL) == Data(contentsOf: sourceModel))
+  }
+
+  @Test
   func testImportModelRequiresManifestAndExistingFile() throws {
     let root = try Self.makeTemporaryDirectory()
     defer { try? FileManager.default.removeItem(at: root) }
