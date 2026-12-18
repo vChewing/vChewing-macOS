@@ -313,9 +313,9 @@
 "i18n:settings.externalReranker.disabledClients.remove" = "移除";
 "i18n:settings.externalReranker.manifest.choose" = "选择 manifest.json 或所在文件夹";
 "i18n:settings.externalReranker.manifest.authorizeFolder" = "授权 manifest 所在文件夹";
-"i18n:settings.externalReranker.manifest.authorizeFolderMessage" = "外部重排模型需要读取 manifest.json 旁的模型与执行档。请选择其所在文件夹。";
+"i18n:settings.externalReranker.manifest.authorizeFolderMessage" = "候选字重排模型需要读取 manifest.json 旁的模型文件。请选择其所在文件夹。";
 "i18n:settings.externalReranker.manifest.label" = "Manifest 文件";
-"i18n:settings.externalReranker.reset" = "重设外部重排设置";
+"i18n:settings.externalReranker.reset" = "重设重排设置";
 "i18n:settings.externalReranker.status.invalid:%@" = "无效的 manifest：%@";
 "i18n:settings.externalReranker.status.unset" = "尚未选择 manifest。";
 "i18n:settings.externalReranker.status.valid:%@:%d" = "%@（最多 %d 个候选）";
@@ -518,10 +518,10 @@
 "i18n:UserDef.kEnforceSingleLineCandidateWindowLayout4SCPC.shortTitle" = "对逐字选字模式强制单行选字窗布局";
 "i18n:UserDef.kEscToCleanInputBuffer.description" = "若取消勾选，则 ESC 键会先尝试清除未组成的读音/字根；\n如果没有未组成的读音/字根的话，则会递交当前组字区的内容。";
 "i18n:UserDef.kEscToCleanInputBuffer.shortTitle" = "敲 ESC 键以清空整个组字缓冲区";
-"i18n:UserDef.kExternalRerankerDisabledClients.description" = "以下 App 的 bundle identifier 将不使用外部候选字重排模型；即使全局开启，这些 App 中也不会启用。";
-"i18n:UserDef.kExternalRerankerDisabledClients.shortTitle" = "停用外部候选字重排模型的 App";
-"i18n:UserDef.kExternalRerankerManifestPath.description" = "指定外部候选字重排模型所用 manifest JSON 文件的路径。manifest 须与当前使用中的核心辞典相符，并提供可执行程序与模型文件。";
-"i18n:UserDef.kExternalRerankerManifestPath.shortTitle" = "外部候选字重排模型的 manifest 路径";
+"i18n:UserDef.kExternalRerankerDisabledClients.description" = "以下 App 的 bundle identifier 将不使用候选字重排模型；即使全局开启，这些 App 中也不会启用。";
+"i18n:UserDef.kExternalRerankerDisabledClients.shortTitle" = "停用候选字重排模型的 App";
+"i18n:UserDef.kExternalRerankerManifestPath.description" = "指定候选字重排模型所用 manifest JSON 文件的路径。manifest 须与当前使用中的核心辞典相符，并指定模型文件；重排引擎已内置于唯音。";
+"i18n:UserDef.kExternalRerankerManifestPath.shortTitle" = "候选字重排模型的 manifest 路径";
 "i18n:UserDef.kFetchSuggestionsFromPerceptionOverrideModel.description" = "启用后，渐退记忆（POM）模组会观察您的选字行为以累积临时记忆，并在敲字时自动以这些记忆提供建议（套用至组句结果、或置顶于候选窗）；既有的记忆亦会以统计方式参与组句。记忆记录会随时间逐渐衰减失效，您亦可随时借由输入法选单清除全部记忆。关闭本选项可停止此类自动建议、新的记忆学习、以及既有的记忆以统计方式参与组句的行为。";
 "i18n:UserDef.kFetchSuggestionsFromPerceptionOverrideModel.shortTitle" = "启用渐退记忆的学习与自动建议";
 "i18n:UserDef.kFilterFactoryKanjisOfNonCurrentInputMode.description" = "启用时，仅存在于相反输入模式（如在简体模式下出现的繁体特有字）的单一汉字候选将从选字窗中移除。倚天中文系统支援的汉字与 CNS 全字库汉字不受影响。注意：过滤范围仅限万国码 1.0.1 所支援的汉字（即倚天中文系统收字范围）；较新版本万国码才引入的字元不在覆盖范围内。";
@@ -681,8 +681,8 @@
 "i18n:UserDef.kUseAftermarketCoreLexicon.description" = "启用后，会优先使用部署于应用程式支援资料夹的副厂核心辞典；输入法内建的原厂核心辞典仍会载入，仅在副厂核心辞典缺少该类词表时补位。\n副厂核心辞典可由 vChewing-VanguardLexicon 之 make install 部署，或其他输入法辞典提供者所建置的 TextMap 手动置于： `~/Library/Containers/org.atelierInmu.inputmethod.vChewing/Data/Library/Application Support/vChewingFactoryData/VanguardFactoryDict4Typing.txtMap`。\n另：若您自行编译输入法且关闭 App Sandbox，该目录为 `~/Library/Application Support/vChewingFactoryData/VanguardFactoryDict4Typing.txtMap`。";
 "i18n:UserDef.kUseAftermarketCoreLexicon.shortTitle" = "尽量使用副厂核心辞典";
 "i18n:UserDef.kUseDynamicCandidateWindowOrigin.shortTitle" = "根据当前位置的字词长度，自动调整选字窗的位置";
-"i18n:UserDef.kUseExternalReranker.description" = "启用后，输入法会在选字前，把当前候选字词与光标前文（可能包含宿主文档中并非由本输入法产生的文字）交给使用者自行指定的本机外部重排程序，由该程序重排或择优候选。唯音不内置或下载模型，也不经网络传送资料；模型、manifest 与程序须由使用者自行提供。使用者自行对接的 MCP 服务或外部程序之信息安全与隐私政策，不属于唯音输入法的管理范围。关闭时的行为与未启用完全相同。此功能预设关闭。";
-"i18n:UserDef.kUseExternalReranker.shortTitle" = "使用外部候选字重排模型";
+"i18n:UserDef.kUseExternalReranker.description" = "启用后，输入法会在选字前，把当前候选字词与光标前文（可能包含宿主文档中并非由本输入法产生的文字）交给唯音内置的候选字重排引擎，由该引擎重排或择优候选。唯音不内置或下载模型，也不经网络传送资料；模型文件与 manifest 须由使用者自行提供。关闭时的行为与未启用完全相同。此功能预设关闭。";
+"i18n:UserDef.kUseExternalReranker.shortTitle" = "使用候选字重排模型";
 "i18n:UserDef.kUseFixedCandidateOrderOnSelection.description" = "这将阻止渐退记忆模组影响候选字词的陈列顺序。";
 "i18n:UserDef.kUseFixedCandidateOrderOnSelection.shortTitle" = "以固定顺序来陈列选字窗内的候选字";
 "i18n:UserDef.kUseHorizontalCandidateList.description" = "选择您所偏好的选字窗布局。";

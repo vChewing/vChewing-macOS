@@ -14,7 +14,7 @@ public struct RerankManifest: Codable, Equatable, Sendable {
     schema: String, weight: Double, margin: Double, tau: Double,
     contextRunes: Int, maxCandidates: Int, minSyllables: Int,
     maxSyllables: Int, scoreBase: String, identifier: String,
-    entrypoint: String, model: String, modelCRC32: String,
+    model: String, modelCRC32: String,
     modelVersion: String
   ) {
     self.schema = schema
@@ -27,7 +27,6 @@ public struct RerankManifest: Codable, Equatable, Sendable {
     self.maxSyllables = maxSyllables
     self.scoreBase = scoreBase
     self.identifier = identifier
-    self.entrypoint = entrypoint
     self.model = model
     self.modelCRC32 = modelCRC32
     self.modelVersion = modelVersion
@@ -45,7 +44,6 @@ public struct RerankManifest: Codable, Equatable, Sendable {
   public var maxSyllables: Int
   public var scoreBase: String
   public var identifier: String
-  public var entrypoint: String
   public var model: String
   public var modelCRC32: String
   public var modelVersion: String
@@ -59,7 +57,7 @@ public struct RerankManifest: Codable, Equatable, Sendable {
     case minSyllables = "min_syllables"
     case maxSyllables = "max_syllables"
     case scoreBase = "score_base"
-    case identifier, entrypoint, model
+    case identifier, model
     case modelCRC32 = "model_crc32"
     case modelVersion = "model_version"
   }
@@ -96,9 +94,8 @@ func validateManifest(_ m: RerankManifest) throws {
     m.modelCRC32.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
     throw makeError("identifier, model_version, and model_crc32 are required")
   }
-  if m.entrypoint.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
-    m.model.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-    throw makeError("entrypoint and model are required")
+  if m.model.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+    throw makeError("model is required")
   }
 }
 

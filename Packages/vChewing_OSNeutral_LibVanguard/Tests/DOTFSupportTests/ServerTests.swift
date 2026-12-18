@@ -235,7 +235,6 @@ struct ServerTests {
       { (m: inout RerankManifest) in m.scoreBase = "binary" },
       { (m: inout RerankManifest) in m.identifier = "" },
       { (m: inout RerankManifest) in m.modelVersion = "" },
-      { (m: inout RerankManifest) in m.entrypoint = "" },
     ] {
       var m = sample
       mutate(&m)

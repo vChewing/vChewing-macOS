@@ -84,6 +84,7 @@
       let fixture = try Fixture(script: Fixture.identityScript(generation: 7))
       let backend = try LXAssembly.ProcessRerankBackend(
         manifestURL: fixture.manifestURL,
+        executableURL: fixture.executableURL,
         requireSignature: false,
         timeout: 0.5
       )
@@ -100,6 +101,7 @@
       let fixture = try Fixture(script: Fixture.identityScript(generation: 7, scores: [0, 1]))
       let backend = try LXAssembly.ProcessRerankBackend(
         manifestURL: fixture.manifestURL,
+        executableURL: fixture.executableURL,
         requireSignature: false,
         timeout: 0.5
       )
@@ -116,6 +118,7 @@
       let fixture = try Fixture(script: Fixture.identityScript(generation: 7))
       let backend = try LXAssembly.ProcessRerankBackend(
         manifestURL: fixture.manifestURL,
+        executableURL: fixture.executableURL,
         requireSignature: false,
         timeout: 0.5
       )
@@ -144,6 +147,7 @@
       let fixture = try Fixture(script: Fixture.identityScript(generation: 7))
       let backend = try LXAssembly.ProcessRerankBackend(
         manifestURL: fixture.manifestURL,
+        executableURL: fixture.executableURL,
         requireSignature: false,
         timeout: 0.5
       )
@@ -163,6 +167,7 @@
       let fixture = try Fixture(script: Fixture.invalidScript)
       let backend = try LXAssembly.ProcessRerankBackend(
         manifestURL: fixture.manifestURL,
+        executableURL: fixture.executableURL,
         requireSignature: false,
         timeout: 0.5
       )
@@ -179,6 +184,7 @@
       let fixture = try Fixture(script: Fixture.crashScript)
       let backend = try LXAssembly.ProcessRerankBackend(
         manifestURL: fixture.manifestURL,
+        executableURL: fixture.executableURL,
         requireSignature: false,
         timeout: 0.5
       )
@@ -195,6 +201,7 @@
       let fixture = try Fixture(script: Fixture.missingToolScript)
       let backend = try LXAssembly.ProcessRerankBackend(
         manifestURL: fixture.manifestURL,
+        executableURL: fixture.executableURL,
         requireSignature: false,
         timeout: 0.5
       )
@@ -209,6 +216,7 @@
       let fixture = try Fixture(script: Fixture.timeoutScript)
       let backend = try LXAssembly.ProcessRerankBackend(
         manifestURL: fixture.manifestURL,
+        executableURL: fixture.executableURL,
         requireSignature: false,
         timeout: 0.05,
         maxConsecutiveFailures: 3
@@ -226,6 +234,19 @@
       }
       backend.free()
     }
+
+    @Test("Process backend requires an executable helper")
+    func testProcessMissingHelper() throws {
+      let fixture = try Fixture(script: Fixture.identityScript(generation: 7))
+      let missingURL = fixture.root.appendingPathComponent("missing-helper")
+      #expect(throws: LXAssembly.RerankBackendError.processFailedToStart) {
+        _ = try LXAssembly.ProcessRerankBackend(
+          manifestURL: fixture.manifestURL,
+          executableURL: missingURL,
+          requireSignature: false
+        )
+      }
+    }
   }
 
   // MARK: - Fixture
@@ -239,11 +260,11 @@
       try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
       self.modelURL = root.appendingPathComponent("model.bin")
       try Data("model-bytes".utf8).write(to: modelURL)
-      let entrypointURL = root.appendingPathComponent("rerank.sh")
-      try script.write(to: entrypointURL, atomically: true, encoding: .utf8)
+      self.executableURL = root.appendingPathComponent("rerank.sh")
+      try script.write(to: executableURL, atomically: true, encoding: .utf8)
       try FileManager.default.setAttributes(
         [.posixPermissions: 0o755],
-        ofItemAtPath: entrypointURL.path
+        ofItemAtPath: executableURL.path
       )
       let modelCRC = try LXAssembly.RerankManifest.crc32(of: modelURL)
       let object: [String: Any] = [
@@ -257,7 +278,6 @@
         "max_syllables": 32,
         "score_base": scoreBase,
         "identifier": "org.vchewing.rerank.test",
-        "entrypoint": "rerank.sh",
         "model": "model.bin",
         "model_crc32": modelCRC,
         "model_version": "test-1",
@@ -334,6 +354,7 @@
     let root: URL
     let manifestURL: URL
     let modelURL: URL
+    let executableURL: URL
 
     static func identityScript(generation: Int, scores: [Double] = [0, 1, 2]) -> String {
       let scoreList = scores.map { String($0) }.joined(separator: ",")

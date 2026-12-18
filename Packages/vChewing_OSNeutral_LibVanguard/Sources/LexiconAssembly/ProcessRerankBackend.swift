@@ -20,6 +20,7 @@
 
       nonisolated public init(
         manifestURL: URL,
+        executableURL: URL,
         requireSignature: Bool = true,
         timeout: TimeInterval = 0.1,
         warmupTimeout: TimeInterval = 2.0,
@@ -29,12 +30,15 @@
         let manifest = try RerankManifest.load(from: manifestURL)
         let rootURL = manifestURL.deletingLastPathComponent()
         try manifest.validate(rootURL: rootURL)
-        let entrypointURL = rootURL.appendingPathComponent(manifest.entrypoint)
-        if requireSignature { try Self.verifyCodeSignature(entrypointURL) }
-        if let executableValidator { try executableValidator(entrypointURL) }
+        guard FileManager.default.isExecutableFile(atPath: executableURL.path) else {
+          throw RerankBackendError.processFailedToStart
+        }
+        if requireSignature { try Self.verifyCodeSignature(executableURL) }
+        if let executableValidator { try executableValidator(executableURL) }
         self.manifest = manifest
         self.rootURL = rootURL
-        self.entrypointURL = entrypointURL
+        self.manifestURL = manifestURL
+        self.executableURL = executableURL
         self.timeout = timeout
         self.warmupTimeout = warmupTimeout
         self.maxConsecutiveFailures = max(1, maxConsecutiveFailures)
@@ -184,7 +188,8 @@
       nonisolated private static let mcpProtocolVersion = "2025-06-18"
 
       private let rootURL: URL
-      private let entrypointURL: URL
+      private let manifestURL: URL
+      private let executableURL: URL
       private let timeout: TimeInterval
       private let warmupTimeout: TimeInterval
       private let maxConsecutiveFailures: Int
@@ -289,8 +294,11 @@
         terminate()
 
         let process = Process()
-        process.launchPath = entrypointURL.path
+        process.launchPath = executableURL.path
         process.currentDirectoryPath = rootURL.path
+        var environment = ProcessInfo.processInfo.environment
+        environment["DOTF_MANIFEST"] = manifestURL.path
+        process.environment = environment
         let stdinPipe = Pipe()
         let stdoutPipe = Pipe()
         process.standardInput = stdinPipe

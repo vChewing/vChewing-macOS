@@ -40,7 +40,7 @@ enum RerankSettingsSupport {
   /// 儲存 manifest 所在資料夾與 manifest 自身的 security-scoped bookmarks。
   ///
   /// App Sandbox 只會授與使用者透過開啟面板選取的項目；manifest 驗證與 rerank
-  /// 子行程還需要存取同資料夾的模型與執行檔，因此必須選取資料夾。
+  /// 子行程還需要存取同資料夾的模型檔，因此必須選取資料夾。
   static func saveManifestBookmarks(
     forFolder folderURL: URL,
     saver: (URL) -> () = { BookmarkManager.shared.saveBookmark(for: $0) },
@@ -59,7 +59,7 @@ enum RerankSettingsSupport {
   /// 選擇 manifest.json，或直接選擇 manifest 所在資料夾。
   ///
   /// 選檔時會在第二個面板要求授權 manifest 所在資料夾，讓 App Sandbox 能讀取
-  /// 同資料夾的模型與執行檔。取消任一步驟都不會呼叫 completion。
+  /// 同資料夾的模型檔。取消任一步驟都不會呼叫 completion。
   static func chooseManifest(
     on window: NSWindow? = NSApp.keyWindow,
     completion: @escaping (URL) -> ()

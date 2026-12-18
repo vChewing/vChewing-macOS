@@ -313,9 +313,9 @@
 "i18n:settings.externalReranker.disabledClients.remove" = "削除";
 "i18n:settings.externalReranker.manifest.choose" = "manifest.json またはそのフォルダを選択";
 "i18n:settings.externalReranker.manifest.authorizeFolder" = "manifest のあるフォルダを承認";
-"i18n:settings.externalReranker.manifest.authorizeFolderMessage" = "再ランクには manifest.json と同じフォルダにあるモデルと実行ファイルが必要です。そのフォルダを選択してください。";
+"i18n:settings.externalReranker.manifest.authorizeFolderMessage" = "再ランクには manifest.json と同じフォルダにあるモデルファイルが必要です。そのフォルダを選択してください。";
 "i18n:settings.externalReranker.manifest.label" = "manifest";
-"i18n:settings.externalReranker.reset" = "外部再ランク設定をリセット";
+"i18n:settings.externalReranker.reset" = "再ランク設定をリセット";
 "i18n:settings.externalReranker.status.invalid:%@" = "無効な manifest：%@";
 "i18n:settings.externalReranker.status.unset" = "manifest が選択されていません。";
 "i18n:settings.externalReranker.status.valid:%@:%d" = "%@（最大 %d 候補）";
@@ -518,10 +518,10 @@
 "i18n:UserDef.kEnforceSingleLineCandidateWindowLayout4SCPC.shortTitle" = "全候補入力モードで候補陳列ウィンドウを常に１つ行で表示";
 "i18n:UserDef.kEscToCleanInputBuffer.description" = "未チェックの場合、ESC キーはまず未完成の音読/筆画を消す。\n未完成の音読/筆画がない場合、全緩衝列をそのまま送り出す。";
 "i18n:UserDef.kEscToCleanInputBuffer.shortTitle" = "ESC キーで入力緩衝列を消す";
-"i18n:UserDef.kExternalRerankerDisabledClients.description" = "外部再ランクモデルを使わないアプリの bundle identifier です。全体で有効にしていても、ここに挙げたアプリでは無効になります。";
-"i18n:UserDef.kExternalRerankerDisabledClients.shortTitle" = "外部再ランクモデルを無効にするアプリ";
-"i18n:UserDef.kExternalRerankerManifestPath.description" = "ローカル外部再ランクプログラムを記述する manifest JSON ファイルへのパス。manifest は現在の核心辞書と一致し、実行ファイルとモデルを指定している必要があります。";
-"i18n:UserDef.kExternalRerankerManifestPath.shortTitle" = "外部再ランクモデルの manifest パス";
+"i18n:UserDef.kExternalRerankerDisabledClients.description" = "再ランクモデルを使わないアプリの bundle identifier です。全体で有効にしていても、ここに挙げたアプリでは無効になります。";
+"i18n:UserDef.kExternalRerankerDisabledClients.shortTitle" = "再ランクモデルを無効にするアプリ";
+"i18n:UserDef.kExternalRerankerManifestPath.description" = "ローカル再ランクモデルを記述する manifest JSON ファイルへのパス。manifest は現在の核心辞書と一致し、モデルファイルを指定している必要があります。再ランクエンジンは vChewing に内蔵されています。";
+"i18n:UserDef.kExternalRerankerManifestPath.shortTitle" = "再ランクモデルの manifest パス";
 "i18n:UserDef.kFetchSuggestionsFromPerceptionOverrideModel.description" = "有効にすると、漸退記憶（POM）モジュールが候補選択を観察して一時記憶を蓄積し、入力中にその記憶から候補を自動的に提案します（組句結果への適用、または候補ウィンドウ先頭への表示）。既存の記憶も統計的に組句へ参加します。記憶は時間の経過とともに徐々に減衰して効力を失います。入力アプリのメニューからいつでも全記録を消去することもできます。このオプションをオフにすると、このような自動提案と新しい記憶の学習、および既存の記憶の統計的な組句への参加は停止します。";
 "i18n:UserDef.kFetchSuggestionsFromPerceptionOverrideModel.shortTitle" = "漸退記憶の学習と自動提案を有効化";
 "i18n:UserDef.kFilterFactoryKanjisOfNonCurrentInputMode.description" = "有効にすると、逆のスクリプトモードにのみ存在する単漢字候補（例：繁体字モードでの簡体字専用文字）が候補ウィンドウから削除されます。倚天中文システム対応の漢字とCNS全字庫漢字は影響を受けません。注意：フィルタ範囲は Unicode 1.0.1（倚天中文システムの収字範囲）に限定されます。それ以降の Unicode バージョンで追加された文字は対象外です。";
@@ -681,8 +681,8 @@
 "i18n:UserDef.kUseAftermarketCoreLexicon.description" = "有効にすると、アプリケーションサポート内に配置された外部供給の核心辞書を優先して用いる。内蔵核心辞書も引き続き読み込まれ、外部供給側に無い種別の語彙表だけを補う。\n外部供給の核心辞書は vChewing-VanguardLexicon の make install で配置するか、他の入力メソッドの辞書提供者がビルドした TextMap を次のパスに手動で置く： `~/Library/Containers/org.atelierInmu.inputmethod.vChewing/Data/Library/Application Support/vChewingFactoryData/VanguardFactoryDict4Typing.txtMap`。\nなお、入力メソッドを自分用にビルドし、App Sandbox を無効にしている場合、そのディレクトリは `~/Library/Application Support/vChewingFactoryData/VanguardFactoryDict4Typing.txtMap` となる。";
 "i18n:UserDef.kUseAftermarketCoreLexicon.shortTitle" = "なるべく外部供給の核心辞書を利用";
 "i18n:UserDef.kUseDynamicCandidateWindowOrigin.shortTitle" = "カーソル所在位置の単語の長さによって候補陳列ウィンドウの位置を調整";
-"i18n:UserDef.kUseExternalReranker.description" = "有効にすると、入力メソッドは候補選択の前に、現在の変換候補とカーソルより前の文脈（この入力メソッドが生成したものではない、書類内の既存の文字を含むことがあります）を、利用者が用意したローカルの外部再ランクプログラムへ渡し、そのプログラムに候補の並べ替えや選択を行わせます。vChewing はモデルを同梱・ダウンロードせず、ネットワーク経由でデータを送信しません。モデル、manifest、プログラムは利用者が用意する必要があります。利用者が接続した MCP サービスや外部プログラムの情報セキュリティおよびプライバシー方針は、vChewing の管理範囲外です。無効時の挙動は再ランク未導入時と完全に同じです。本機能は既定で無効です。";
-"i18n:UserDef.kUseExternalReranker.shortTitle" = "外部候補再ランクモデルを使う";
+"i18n:UserDef.kUseExternalReranker.description" = "有効にすると、入力メソッドは候補選択の前に、現在の変換候補とカーソルより前の文脈（この入力メソッドが生成したものではない、書類内の既存の文字を含むことがあります）を、vChewing に内蔵された候補再ランクエンジンへ渡し、そのエンジンに候補の並べ替えや選択を行わせます。vChewing はモデルを同梱・ダウンロードせず、ネットワーク経由でデータを送信しません。モデルファイルと manifest は利用者が用意する必要があります。無効時の挙動は再ランク未導入時と完全に同じです。本機能は既定で無効です。";
+"i18n:UserDef.kUseExternalReranker.shortTitle" = "候補再ランクモデルを使う";
 "i18n:UserDef.kUseFixedCandidateOrderOnSelection.description" = "これで臨時記憶モジュールは候補陳列の順番に影響を与えなくなる。";
 "i18n:UserDef.kUseFixedCandidateOrderOnSelection.shortTitle" = "候補文字を固定順番で陳列する";
 "i18n:UserDef.kUseHorizontalCandidateList.description" = "入力候補陳列の仕様をご指定ください。";

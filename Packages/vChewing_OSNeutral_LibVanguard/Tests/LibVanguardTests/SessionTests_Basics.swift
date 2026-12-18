@@ -820,6 +820,7 @@ extension LibVanguardTestsRoot.InputHandlerTests {
         let runtime = LXAssembly.RerankRuntime(backendFactory: {
           try LXAssembly.ProcessRerankBackend(
             manifestURL: fixture.manifestURL,
+            executableURL: fixture.executableURL,
             requireSignature: false,
             timeout: 0.5
           )
@@ -991,11 +992,11 @@ private final class P416RerankBackend: LXAssembly.RerankBackend, @unchecked Send
       try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
       let modelURL = root.appendingPathComponent("model.bin")
       try Data("model-bytes".utf8).write(to: modelURL)
-      let entrypointURL = root.appendingPathComponent("rerank.sh")
-      try Self.script.write(to: entrypointURL, atomically: true, encoding: .utf8)
+      self.executableURL = root.appendingPathComponent("rerank.sh")
+      try Self.script.write(to: executableURL, atomically: true, encoding: .utf8)
       try FileManager.default.setAttributes(
         [.posixPermissions: 0o755],
-        ofItemAtPath: entrypointURL.path
+        ofItemAtPath: executableURL.path
       )
       let manifest: [String: Any] = [
         "schema": LXAssembly.RerankManifest.schemaName,
@@ -1008,7 +1009,6 @@ private final class P416RerankBackend: LXAssembly.RerankBackend, @unchecked Send
         "max_syllables": 32,
         "score_base": "log10",
         "identifier": "org.vchewing.rerank.p418",
-        "entrypoint": "rerank.sh",
         "model": "model.bin",
         "model_crc32": try LXAssembly.RerankManifest.crc32(of: modelURL),
         "model_version": "test-1",
@@ -1022,6 +1022,7 @@ private final class P416RerankBackend: LXAssembly.RerankBackend, @unchecked Send
 
     let root: URL
     let manifestURL: URL
+    let executableURL: URL
 
     func remove() {
       try? FileManager.default.removeItem(at: root)

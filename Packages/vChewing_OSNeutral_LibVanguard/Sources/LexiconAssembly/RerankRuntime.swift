@@ -21,8 +21,14 @@ extension LXAssembly {
         backendFactory: {
           let path = box.path
           guard !path.isEmpty else { throw RerankBackendError.disabled }
-          #if !os(Windows)
-            return try ProcessRerankBackend(manifestURL: URL(fileURLWithPath: path))
+          #if os(macOS)
+            guard let executableURL = Self.bundledRerankerExecutableURL() else {
+              throw RerankBackendError.processFailedToStart
+            }
+            return try ProcessRerankBackend(
+              manifestURL: URL(fileURLWithPath: path),
+              executableURL: executableURL
+            )
           #else
             throw RerankBackendError.disabled
           #endif
@@ -144,5 +150,20 @@ extension LXAssembly {
     private let manifestPathBox: ManifestPathBox
     private let prefs: any PrefMgrProtocol
     private let session: RerankSession
+
+    nonisolated private static func bundledRerankerExecutableURL() -> URL? {
+      #if os(macOS)
+        let candidateURLs: [URL] = [
+          Bundle.main.url(forAuxiliaryExecutable: "reranker"),
+          Bundle.main.bundleURL
+            .appendingPathComponent("Contents", isDirectory: true)
+            .appendingPathComponent("MacOS", isDirectory: true)
+            .appendingPathComponent("reranker", isDirectory: false),
+        ].compactMap { $0 }
+        return candidateURLs.first { FileManager.default.isExecutableFile(atPath: $0.path) }
+      #else
+        return nil
+      #endif
+    }
   }
 }

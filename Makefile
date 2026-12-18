@@ -167,6 +167,10 @@ LEGACY_PLATFORM_VERSION_FLAG = $(if $(LEGACY_SDK_VERSION),-Xlinker -platform_ver
 LEGACY_X86_DIR ?= $(LEGACY_SCRATCH_ROOT)/x86_64-apple-macosx/$(LEGACY_CONFIG)
 LEGACY_ARM_DIR ?= $(LEGACY_SCRATCH_ROOT)/arm64-apple-macosx/$(LEGACY_CONFIG)
 LEGACY_PRODUCTS_DIR ?= $(LEGACY_X86_DIR)
+LEGACY_RERANKER_X86_SCRATCH ?= .build/.legacy-reranker-x86_64
+LEGACY_RERANKER_ARM_SCRATCH ?= .build/.legacy-reranker-arm64
+LEGACY_RERANKER_X86_DIR ?= $(LEGACY_RERANKER_X86_SCRATCH)/x86_64-apple-macosx/$(LEGACY_CONFIG)
+LEGACY_RERANKER_ARM_DIR ?= $(LEGACY_RERANKER_ARM_SCRATCH)/arm64-apple-macosx/$(LEGACY_CONFIG)
 
 .PHONY: debugLegacy releaseLegacy cleanLegacy bundleLegacy lexiconLegacy archiveLegacy
 
@@ -183,6 +187,18 @@ debugLegacy:
 		-Xcc -target -Xcc "$(LEGACY_X86_TRIPLE)" \
 		$(call LEGACY_PLATFORM_VERSION_FLAG,$(patsubst x86_64-apple-macosx%,%,$(LEGACY_X86_TRIPLE))) \
 		-Xlinker -force_load -Xlinker "$(LEGACY_ARCLITE)"; \
+	echo "Building reranker with Swift 5.10 ($(LEGACY_CONFIG), $(LEGACY_X86_TRIPLE))…"; \
+	"$(LEGACY_TOOLCHAIN)/usr/bin/swift" build \
+		--package-path "Packages/vChewing_OSNeutral_LibVanguard" \
+		--scratch-path "$(LEGACY_RERANKER_X86_SCRATCH)" \
+		--configuration "$(LEGACY_CONFIG)" \
+		--product reranker \
+		--triple "$(LEGACY_X86_TRIPLE)" \
+		-Xswiftc -target -Xswiftc "$(LEGACY_X86_TRIPLE)" \
+		-Xcc -target -Xcc "$(LEGACY_X86_TRIPLE)" \
+		$(call LEGACY_PLATFORM_VERSION_FLAG,$(patsubst x86_64-apple-macosx%,%,$(LEGACY_X86_TRIPLE))) \
+		-Xlinker -force_load -Xlinker "$(LEGACY_ARCLITE)"; \
+	cp -f "$(LEGACY_RERANKER_X86_DIR)/reranker" "$(LEGACY_X86_DIR)/reranker"; \
 	$(MAKE) bundleLegacy LEGACY_CONFIG=debug
 
 # release：兩個 slice 各自建置後 lipo 成 universal 產物（Apple silicon 亦得跑）。
@@ -207,6 +223,17 @@ releaseLegacy:
 		-Xcc -target -Xcc "$(LEGACY_X86_TRIPLE)" \
 		$(call LEGACY_PLATFORM_VERSION_FLAG,$(patsubst x86_64-apple-macosx%,%,$(LEGACY_X86_TRIPLE))) \
 		-Xlinker -force_load -Xlinker "$(LEGACY_ARCLITE)"; \
+	echo "Building reranker with Swift 5.10 ($(LEGACY_CONFIG), $(LEGACY_X86_TRIPLE))…"; \
+	"$(LEGACY_TOOLCHAIN)/usr/bin/swift" build \
+		--package-path "Packages/vChewing_OSNeutral_LibVanguard" \
+		--scratch-path "$(LEGACY_RERANKER_X86_SCRATCH)" \
+		--configuration "$(LEGACY_CONFIG)" \
+		--product reranker \
+		--triple "$(LEGACY_X86_TRIPLE)" \
+		-Xswiftc -target -Xswiftc "$(LEGACY_X86_TRIPLE)" \
+		-Xcc -target -Xcc "$(LEGACY_X86_TRIPLE)" \
+		$(call LEGACY_PLATFORM_VERSION_FLAG,$(patsubst x86_64-apple-macosx%,%,$(LEGACY_X86_TRIPLE))) \
+		-Xlinker -force_load -Xlinker "$(LEGACY_ARCLITE)"; \
 	echo "Building vChewingIME at the repo root with Swift 5.10 ($(LEGACY_CONFIG), $(LEGACY_ARM_TRIPLE))…"; \
 	"$(LEGACY_TOOLCHAIN)/usr/bin/swift" build $(LEGACY_BUILD_FLAGS) \
 		--configuration "$(LEGACY_CONFIG)" \
@@ -214,6 +241,17 @@ releaseLegacy:
 		-Xswiftc -target -Xswiftc "$(LEGACY_ARM_TRIPLE)" \
 		-Xcc -target -Xcc "$(LEGACY_ARM_TRIPLE)" \
 		$(call LEGACY_PLATFORM_VERSION_FLAG,$(patsubst arm64-apple-macosx%,%,$(LEGACY_ARM_TRIPLE))); \
+	echo "Building reranker with Swift 5.10 ($(LEGACY_CONFIG), $(LEGACY_ARM_TRIPLE))…"; \
+	"$(LEGACY_TOOLCHAIN)/usr/bin/swift" build \
+		--package-path "Packages/vChewing_OSNeutral_LibVanguard" \
+		--scratch-path "$(LEGACY_RERANKER_ARM_SCRATCH)" \
+		--configuration "$(LEGACY_CONFIG)" \
+		--product reranker \
+		--triple "$(LEGACY_ARM_TRIPLE)" \
+		-Xswiftc -target -Xswiftc "$(LEGACY_ARM_TRIPLE)" \
+		-Xcc -target -Xcc "$(LEGACY_ARM_TRIPLE)" \
+		$(call LEGACY_PLATFORM_VERSION_FLAG,$(patsubst arm64-apple-macosx%,%,$(LEGACY_ARM_TRIPLE))); \
+	lipo -create "$(LEGACY_RERANKER_ARM_DIR)/reranker" "$(LEGACY_RERANKER_X86_DIR)/reranker" -output "$(LEGACY_X86_DIR)/reranker"; \
 	for exe in vChewing vChewingInstallerLegacy; do \
 		echo "Merging $$exe into a universal binary…"; \
 		lipo -create "$(LEGACY_ARM_DIR)/$$exe" "$(LEGACY_X86_DIR)/$$exe" -output "$(LEGACY_X86_DIR)/$$exe.universal"; \
@@ -301,7 +339,7 @@ archiveLegacy: releaseLegacy
 	done
 
 cleanLegacy:
-	@rm -rf "$(LEGACY_SCRATCH_ROOT)" ./Build/Products/Legacy
+	@rm -rf "$(LEGACY_SCRATCH_ROOT)" .build/.legacy-reranker-* ./Build/Products/Legacy
 
 # ── 現代側語料庫資產產製（帶外一次、兩架構共用）────────────────────
 
@@ -336,6 +374,9 @@ UNIVERSAL_DIR := .build/universal-release
 ARM64_DIR     := .build/arm64-apple-macosx/release
 X86_64_DIR    := .build/x86_64-apple-macosx/release
 NEXUS_DIR     := .build/out/Products/release
+RERANKER_ARM64_SCRATCH := .build/reranker-arm64
+RERANKER_X86_64_SCRATCH := .build/reranker-x86_64
+RERANKER_DEBUG_SCRATCH := .build/reranker-debug
 # Active macOS SDK version, used to re-stamp LC_BUILD_VERSION.sdk on the universal executables.
 # SwiftPM otherwise records the deployment target as the sdk, which makes macOS Tahoe treat the
 # IME as a legacy app and disables the Liquid Glass appearance; bundle-apps re-signs afterward.
@@ -346,6 +387,7 @@ universal-build: lexiconModern
 	@rm -f $(ARM64_DIR)/vChewing $(ARM64_DIR)/vChewingInstaller
 	@rm -f $(X86_64_DIR)/vChewing $(X86_64_DIR)/vChewingInstaller
 	@rm -f $(NEXUS_DIR)/vChewing $(NEXUS_DIR)/vChewingInstaller
+	@rm -f $(UNIVERSAL_DIR)/reranker
 	@# Dynamic products (`Product.library(type: .dynamic)`) are architecture-specific, so
 	@# stale copies must go as well — a leftover dylib would otherwise be lipo'd and embedded.
 	@rm -f $(ARM64_DIR)/*.dylib $(X86_64_DIR)/*.dylib
@@ -394,12 +436,21 @@ universal-build: lexiconModern
 			cp -f "$$dylib" $(X86_64_DIR)/; \
 		fi; \
 	done
+	@echo "Building reranker (arm64, Release)..."
+	@swift build --package-path Packages/vChewing_OSNeutral_LibVanguard \
+		--scratch-path $(RERANKER_ARM64_SCRATCH) --configuration release --arch arm64 --product reranker
+	@echo "Building reranker (x86_64, Release)..."
+	@swift build --package-path Packages/vChewing_OSNeutral_LibVanguard \
+		--scratch-path $(RERANKER_X86_64_SCRATCH) --configuration release --arch x86_64 --product reranker
 	@echo "Creating universal binaries..."
 	@mkdir -p $(UNIVERSAL_DIR)
 	@lipo -create $(ARM64_DIR)/vChewing $(X86_64_DIR)/vChewing \
 		-output $(UNIVERSAL_DIR)/vChewing
 	@lipo -create $(ARM64_DIR)/vChewingInstaller $(X86_64_DIR)/vChewingInstaller \
 		-output $(UNIVERSAL_DIR)/vChewingInstaller
+	@lipo -create $(RERANKER_ARM64_SCRATCH)/out/Products/Release/reranker \
+		$(RERANKER_X86_64_SCRATCH)/out/Products/Release/reranker \
+		-output $(UNIVERSAL_DIR)/reranker
 	@# Dynamic products need their own per-arch lipo: the bundles below are arch-independent,
 	@# the executables are handled above, and neither loop would carry a `.dylib` across.
 	@for dylib in $(ARM64_DIR)/*.dylib; do \
@@ -423,7 +474,7 @@ universal-build: lexiconModern
 	@# Re-stamp LC_BUILD_VERSION so the sdk field reflects the real macOS SDK (e.g. 27.0) while
 	@# preserving the deployment target as minos. SwiftPM writes the deployment target into sdk,
 	@# which disables Liquid Glass on macOS Tahoe; bundle-apps re-signs the assembled apps afterward.
-	@for bin in vChewing vChewingInstaller; do \
+	@for bin in vChewing vChewingInstaller reranker; do \
 		minos=$$(otool -l -arch arm64 $(UNIVERSAL_DIR)/$$bin 2>/dev/null | awk '/LC_BUILD_VERSION/{f=1} f && /minos/{print $$2; exit}'); \
 		vtool -set-build-version macos $$minos $(MACOS_SDK_VER) \
 			-output $(UNIVERSAL_DIR)/$$bin.tmp $(UNIVERSAL_DIR)/$$bin && \
@@ -496,6 +547,11 @@ archive: universal-build
 	done
 
 debug: lexiconModern
+	@echo "Building reranker (Debug)..."
+	@swift build --package-path Packages/vChewing_OSNeutral_LibVanguard \
+		--scratch-path $(RERANKER_DEBUG_SCRATCH) --configuration debug --product reranker
+	@mkdir -p .build/out/Products/Debug
+	@cp -f $(RERANKER_DEBUG_SCRATCH)/out/Products/Debug/reranker .build/out/Products/Debug/reranker
 	@echo "Building and assembling app bundles (Debug)..."
 	swift package --allow-writing-to-package-directory bundle-apps -- --debug
 

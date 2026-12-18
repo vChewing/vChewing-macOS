@@ -67,7 +67,7 @@ func buildDraftManifest(targetPath: String, baseDir: String) throws -> RerankMan
     contextRunes: 64, maxCandidates: 8,
     minSyllables: 1, maxSyllables: 64,
     scoreBase: "log10", identifier: "",
-    entrypoint: "bin/reranker", model: rel,
+    model: rel,
     modelCRC32: String(format: "%08x", CRC32.checksum(data: raw)), modelVersion: "1"
   )
   let bytes = [UInt8](raw.prefix(8))

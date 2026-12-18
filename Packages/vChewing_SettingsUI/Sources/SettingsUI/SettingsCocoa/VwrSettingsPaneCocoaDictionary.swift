@@ -191,33 +191,7 @@ extension SettingsPanesCocoa {
               renderable.currentControl?.action = #selector(self.lxmgrConnectCoreDB(_:))
             }
         }?.boxed()
-        NSStackView.buildSection(width: contentWidth) {
-          UserDef.kUseExternalReranker.renderCocoa(
-            fixWidth: contentWidth,
-            prefUITab: .tabDictionary
-          ) { renderable in
-            renderable.currentControl?.target = self
-            renderable.currentControl?.action = #selector(self.rerankerPreferenceDidChange(_:))
-          }
-          NSStackView.build(.horizontal) {
-            self.pctRerankerManifest
-            self.btnRerankerManifest
-          }
-          self.lblRerankerStatus
-          NSStackView.build(.vertical) {
-            "i18n:UserDef.kExternalRerankerDisabledClients.description"
-              .makeNSLabel(descriptive: true, fixWidth: contentWidth)
-            self.stackRerankerDisabledClients
-          }
-          NSStackView.build(.horizontal, spacing: 4) {
-            self.btnRerankerAddClient
-            AKButton(
-              "i18n:settings.externalReranker.reset",
-              target: self,
-              action: #selector(self.resetExternalRerankerSettings(_:))
-            )
-          }
-        }?.boxed()
+        self.rerankerSettingsSection
         NSStackView.buildSection(width: contentWidth) {
           NSStackView.build(.vertical) {
             NSStackView.build(.horizontal) {
@@ -466,6 +440,37 @@ extension SettingsPanesCocoa {
     }
 
     // MARK: Private
+
+    private var rerankerSettingsSection: NSView? {
+      if #unavailable(macOS 12.0) { return nil }
+      return NSStackView.buildSection(width: contentWidth) {
+        UserDef.kUseExternalReranker.renderCocoa(
+          fixWidth: contentWidth,
+          prefUITab: .tabDictionary
+        ) { renderable in
+          renderable.currentControl?.target = self
+          renderable.currentControl?.action = #selector(self.rerankerPreferenceDidChange(_:))
+        }
+        NSStackView.build(.horizontal) {
+          self.pctRerankerManifest
+          self.btnRerankerManifest
+        }
+        self.lblRerankerStatus
+        NSStackView.build(.vertical) {
+          "i18n:UserDef.kExternalRerankerDisabledClients.description"
+            .makeNSLabel(descriptive: true, fixWidth: contentWidth)
+          self.stackRerankerDisabledClients
+        }
+        NSStackView.build(.horizontal, spacing: 4) {
+          self.btnRerankerAddClient
+          AKButton(
+            "i18n:settings.externalReranker.reset",
+            target: self,
+            action: #selector(self.resetExternalRerankerSettings(_:))
+          )
+        }
+      }?.boxed()
+    }
 
     private func acceptRerankerManifestURL(_ url: URL) {
       if RerankSettingsSupport.isDirectory(url) {
