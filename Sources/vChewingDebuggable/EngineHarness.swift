@@ -423,7 +423,24 @@ enum EngineHarness {
     // 蜂鳴走 `SessionHost.shared.buzz`（＝IMEApp.buzz），實測每次約 5 ms；掛具不需要它。
     theSession.buzzer = {}
     session = theSession
+    // 真實輸入法在客戶端接手時會走 `activateServer`；掛具沒有 IMK 事件，故需手動登記啟用，
+    // 否則 `isRerankGateOpen` 永遠因 `isActivated == false` 而拒絕排程 rerank。
+    theSession.performServerActivation()
     return nil
+  }
+
+  /// 讓主執行緒 RunLoop 運轉一段時間，以完成 debounce 與非同步 rerank。
+  ///
+  /// CLI／MCP 的 `type` 只負責同步送鍵；`RerankCoordinator` 以 `DispatchQueue.main.asyncAfter`
+  /// 排程，若主執行緒不進入 RunLoop，rerank 就不會有機會套用。
+  static func settlePendingWork(milliseconds: Int) -> String {
+    let requested = max(0, milliseconds)
+    let started = DispatchTime.now().uptimeNanoseconds
+    if requested > 0 {
+      RunLoop.main.run(until: Date().addingTimeInterval(Double(requested) / 1_000.0))
+    }
+    let elapsed = Double(DispatchTime.now().uptimeNanoseconds - started) / 1_000_000.0
+    return String(format: "[WAIT] requested=%dms elapsed=%.1fms", requested, elapsed)
   }
 
   /// 以指定之按鍵序列反覆驅動引擎，量測每次 `handleEvent` 之耗時。

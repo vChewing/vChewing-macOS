@@ -79,6 +79,7 @@ struct DebuggableEngineParameters {
   var lexicon: String?
   var fallback: String?
   var count: Int?
+  var ms: Int?
   var reset = false
   var logging = false
   var cold = false
@@ -107,6 +108,9 @@ enum DebuggableHeadless {
       Without --probe the diagnostic probe key is not sent.
     reset
       Reset the harness session while keeping current preferences.
+    wait [--ms N]
+      Pump the main run loop for N milliseconds (default 300) so asynchronous work,
+      including the debounced reranker, can finish and apply before the next command.
     bench <keys> [--count N] [--reset] [--logging] [--cold] [--memo]
                 [--parser N] [--furious MODE] [--lexicon PATH] [--fallback PATH]
       Run the latency bench synchronously and print its report.
@@ -120,7 +124,7 @@ enum DebuggableHeadless {
   (org.atelierInmu.vChewing.vChewingDebuggable.Diagnostics). Preferences persist unless
   --reset-prefs is given. Multiple --cli segments execute in order within one process, so
   harness state persists across them, for example:
-    vChewingDebuggable --cli type "su3 " --cli state
+    vChewingDebuggable --cli type "su3 " --cli wait --ms 300 --cli state
   The legacy --bench command-line option still launches the GUI; use --cli bench for a
   headless run.
   """
@@ -157,7 +161,7 @@ enum DebuggableHeadless {
         guard !segment.isEmpty else { throw DebuggableHeadlessError.missingCommand }
         var segmentTokens = segment
         let command = segmentTokens.removeFirst()
-        guard ["type", "state", "reset", "bench", "load"].contains(command) else {
+        guard ["type", "state", "reset", "wait", "bench", "load"].contains(command) else {
           throw DebuggableHeadlessError.unknownCommand(command)
         }
         runs.append((command, try parseCLI(tokens: segmentTokens, command: command)))
@@ -250,7 +254,7 @@ enum DebuggableHeadless {
   // MARK: Private
 
   private static let booleanOptionNames: Set<String> = ["reset", "logging", "cold", "memo", "probe"]
-  private static let valueOptionNames: Set<String> = ["keys", "parser", "furious", "lexicon", "fallback", "count"]
+  private static let valueOptionNames: Set<String> = ["keys", "parser", "furious", "lexicon", "fallback", "count", "ms"]
 
   private static var toolDefinitions: [[String: Any]] {
     [
@@ -278,6 +282,14 @@ enum DebuggableHeadless {
         "name": "reset",
         "description": "Reset the input method harness session.",
         "inputSchema": objectSchema(required: [], properties: [:]),
+      ],
+      [
+        "name": "wait",
+        "description": "Pump the main run loop for the given milliseconds so asynchronous rerank work can settle.",
+        "inputSchema": objectSchema(
+          required: [],
+          properties: ["ms": ["type": "integer"]]
+        ),
       ],
       [
         "name": "bench",
@@ -334,6 +346,8 @@ enum DebuggableHeadless {
     case "reset":
       EngineHarness.resetSession()
       return "Engine harness session reset."
+    case "wait":
+      return EngineHarness.settlePendingWork(milliseconds: parameters.ms ?? 300)
     case "bench":
       guard let keys = parameters.keys else { throw DebuggableHeadlessError.missingKeys }
       if parameters.parser != nil || parameters.furious != nil {
@@ -445,6 +459,11 @@ enum DebuggableHeadless {
     } else if options["count"] != nil {
       throw DebuggableHeadlessError.invalidArgument("count", options["count"] ?? "")
     }
+    if let rawMS = options["ms"], let ms = Int(rawMS), ms >= 0 {
+      parameters.ms = ms
+    } else if options["ms"] != nil {
+      throw DebuggableHeadlessError.invalidArgument("ms", options["ms"] ?? "")
+    }
     if command == "type" || command == "bench" {
       guard parameters.keys != nil else { throw DebuggableHeadlessError.missingKeys }
     }
@@ -465,7 +484,7 @@ enum DebuggableHeadless {
   private static func handleToolsCall(id: Any, params: Any?) -> String? {
     guard let params = params as? [String: Any],
           let name = params["name"] as? String,
-          ["type", "state", "reset", "bench", "load"].contains(name) else {
+          ["type", "state", "reset", "wait", "bench", "load"].contains(name) else {
       return errorResponse(id: id, code: -32_602, message: "Invalid params")
     }
     let arguments = (params["arguments"] as? [String: Any]) ?? [:]
@@ -499,6 +518,8 @@ enum DebuggableHeadless {
       parameters.probe = try optionalBool(arguments, "probe") ?? false
     case "reset":
       break
+    case "wait":
+      parameters.ms = try optionalInt(arguments, "ms")
     case "bench":
       parameters.keys = try requiredString(arguments, "keys")
       parameters.count = try optionalInt(arguments, "count")
