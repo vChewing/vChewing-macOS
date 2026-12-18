@@ -689,7 +689,8 @@ enum EngineHarness {
   }
 
   /// 回報當前組字狀態（供外部確認引擎確實在組字）。
-  static func stateSnapshot() -> String {
+  /// - Parameter sendProbe: 是否送出單鍵 `s` 探針；預設 true 保留既有 URL 診斷行為。
+  static func stateSnapshot(sendProbe: Bool = true) -> String {
     if let failure = prepareSession() {
       return "[STATE] ERROR: \(failure)"
     }
@@ -697,23 +698,30 @@ enum EngineHarness {
     let state = session.state
     let displayed = state.displayedText
     let candidates = state.candidates.map(\.value).joined(separator: "|")
+    let committedText = String(clientProxy.committedText.prefix(120))
     let prefs = session.prefs
-    // 單鍵探針：送一顆 `s` 並回報其結果與前後狀態，用以分辨「未抵達引擎」與「被分診拒絕」。
-    let probe = KBEvent(
-      with: .keyDown,
-      modifierFlags: [],
-      timestamp: nil,
-      windowNumber: 0,
-      characters: "s",
-      charactersIgnoringModifiers: "s",
-      isARepeat: false,
-      keyCode: 1
-    )
-    let before = session.state.type.rawValue
-    let t0 = DispatchTime.now().uptimeNanoseconds
-    let handled = session.handleEvent(probe)
-    let probeUS = Double(DispatchTime.now().uptimeNanoseconds - t0) / 1_000.0
-    let after = session.state.type.rawValue
+    let probeSummary: String
+    if sendProbe {
+      // 單鍵探針：送一顆 `s` 並回報其結果與前後狀態，用以分辨「未抵達引擎」與「被分診拒絕」。
+      let probe = KBEvent(
+        with: .keyDown,
+        modifierFlags: [],
+        timestamp: nil,
+        windowNumber: 0,
+        characters: "s",
+        charactersIgnoringModifiers: "s",
+        isARepeat: false,
+        keyCode: 1
+      )
+      let before = session.state.type.rawValue
+      let t0 = DispatchTime.now().uptimeNanoseconds
+      let handled = session.handleEvent(probe)
+      let probeUS = Double(DispatchTime.now().uptimeNanoseconds - t0) / 1_000.0
+      let after = session.state.type.rawValue
+      probeSummary = "probe(s): handled=\(handled) \(before)->\(after) \(String(format: "%.0fµs", probeUS))"
+    } else {
+      probeSummary = "probe(s): skipped"
+    }
     // 偏好讀取成本：`@AppProperty` 每次取值都向 `defaultsStore` 問一次；沙箱下可能經 cfprefsd。
     let prefProbeCount = 1_000
     let prefT0 = DispatchTime.now().uptimeNanoseconds
@@ -725,9 +733,10 @@ enum EngineHarness {
     [STATE] type=\(state.type.rawValue) displayed="\(displayed)" \
     candidates=\(state.candidates.count) [\(candidates.prefix(120))] \
     marked="\(clientProxy.markedText)" committed=\(clientProxy.committedText.count) \
+    committedText="\(committedText)" \
     | mode=\(session.inputMode.rawValue) handler=\(session.inputHandler != nil) \
     parser=\(prefs.keyboardParser) zhuyinParser=\(prefs.keyboardParser4Zhuyin) \
-    | probe(s): handled=\(handled) \(before)->\(after) \(String(format: "%.0fµs", probeUS)) \
+    | \(probeSummary) \
     | dict=\(dictLoaded) hasUnigram(ㄋ)=\(hasUnigramN) prefRead=\(String(format: "%.2fµs", prefReadUS)) \
     sandboxed=\(ProcessInfo.processInfo.environment["APP_SANDBOX_CONTAINER_ID"] != nil)
     """

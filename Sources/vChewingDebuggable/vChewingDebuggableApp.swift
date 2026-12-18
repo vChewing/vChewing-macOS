@@ -4,7 +4,6 @@
 
 import SwiftUI
 
-@main
 struct vChewingDebuggableApp: App {
   var body: some Scene {
     // 刻意使用單一 Window scene：WindowGroup 會讓本 app 變成可多開視窗/分頁的
