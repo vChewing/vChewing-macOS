@@ -27,9 +27,11 @@ vanguard-bench —— 以外部辭典驅動真 InputSession，量測每次按鍵
   --reset            每輪開始前清空組字狀態（否則第二輪起會量到「狀態飽和後」的低成本）。
   --load-only        只載入辭典並印出載入耗時，不驅動按鍵。
   --eval-corpus <path>  逐案量 N-best 覆蓋率（JSON 語料；`sample` 用內附樣本；不連網）。
-  --eval-limit <int>    N-best 之上限（預設 8）。
+  --eval-limit <int>    候選上限（預設 8）。
+  --eval-source <name>  候選來源：`nbest`（預設）或 `eligible`（重排候選池）。
   --eval-tau <double>   以「首選與次選分差 ≥ tau」標記 wouldSkip。
   --eval-out <path>     把量測報告寫成 JSON（僅本機檔案）。
+  --eval-dump-candidates  把每個候選逐行寫到標準錯誤（除錯用）。
   --trusted          略過 VALUES 逐行驗證（量載入成本用；受測辭典預設嚴格）。
   --fallback <path>  基底（內建）核心辭典；`--textmap` 作為副廠核心辭典疊加其上
                      （模擬 app 之內建＋副廠雙辭典）。
@@ -72,8 +74,10 @@ struct Options {
   var defaults: [(key: String, value: String)] = []
   var evalCorpusPath: String?
   var evalLimit: Int = 8
+  var evalSource: RerankEvalCandidateSource = .nBest
   var evalTau: Double?
   var evalOutPath: String?
+  var evalDumpCandidates: Bool = false
   var json: Bool = false
 }
 
@@ -136,6 +140,13 @@ func parse(_ arguments: [String]) -> Options? {
     case "--eval-limit":
       guard let raw = value(), let number = Int(raw), number > 0 else { return nil }
       options.evalLimit = number
+    case "--eval-source":
+      guard let raw = value(), let source = RerankEvalCandidateSource(rawValue: raw) else {
+        return nil
+      }
+      options.evalSource = source
+    case "--eval-dump-candidates":
+      options.evalDumpCandidates = true
     case "--eval-tau":
       guard let raw = value(), let number = Double(raw) else { return nil }
       options.evalTau = number
@@ -303,7 +314,9 @@ if var corpusPath = options.evalCorpusPath {
   guard let results = BenchRunner.runRerankEval(
     corpus: corpus,
     limit: options.evalLimit,
-    tau: options.evalTau
+    tau: options.evalTau,
+    source: options.evalSource,
+    dumpCandidates: options.evalDumpCandidates
   ) else {
     FileHandle.standardError.write(Data("會話未就緒。\n".utf8))
     exit(3)

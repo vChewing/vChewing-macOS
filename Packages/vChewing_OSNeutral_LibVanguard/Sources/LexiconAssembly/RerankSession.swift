@@ -133,6 +133,12 @@ extension LXAssembly {
 
     public var isPrepared: Bool { holder.isPrepared }
 
+    /// 單次 rerank 送交模型的候選數上限；由 manifest 的 `max_candidates` 決定，預設 8，範圍 1...16。
+    public var candidateLimit: Int {
+      get { candidateLimitBox.value }
+      set { candidateLimitBox.set(min(max(newValue, 1), 16)) }
+    }
+
     /// 指定用戶端是否允許啟用外部 reranker。
     /// - Parameter bundleIdentifier: 客體 app 的 bundle identifier；`nil` 或空字串視為未知用戶端。
     public func isEnabled(forClientBundleIdentifier bundleIdentifier: String?) -> Bool {
@@ -151,7 +157,9 @@ extension LXAssembly {
       guard isEnabled(forClientBundleIdentifier: clientBundleIdentifier) else {
         return .skip(.disabled)
       }
-      guard let candidates = assembler.eligibleRerankCandidates(), !candidates.isEmpty else {
+      guard let candidates = assembler.eligibleRerankCandidates(limit: candidateLimit),
+            !candidates.isEmpty
+      else {
         return .skip(.noEligibleCandidates)
       }
       let generation = assembler.rerankGeneration
@@ -377,6 +385,33 @@ extension LXAssembly {
       nonisolated(unsafe) let value: Homa.Assembler
     }
 
+    private final class CandidateLimitBox: @unchecked Sendable {
+      // MARK: Lifecycle
+
+      nonisolated init(_ value: Int) {
+        self.valueStorage = value
+      }
+
+      // MARK: Internal
+
+      nonisolated var value: Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return valueStorage
+      }
+
+      nonisolated func set(_ value: Int) {
+        lock.lock()
+        valueStorage = value
+        lock.unlock()
+      }
+
+      // MARK: Private
+
+      nonisolated(unsafe) private var valueStorage: Int
+      private let lock = NSLock()
+    }
+
     private final class BackendHolder: @unchecked Sendable {
       // MARK: Lifecycle
 
@@ -450,6 +485,7 @@ extension LXAssembly {
     }
 
     private let backendFactory: BackendFactory
+    private let candidateLimitBox = CandidateLimitBox(8)
     private let holder = BackendHolder()
     private let workQueue = DispatchQueue(label: "org.vchewing.rerank.session")
     private var prefs: any PrefMgrProtocol

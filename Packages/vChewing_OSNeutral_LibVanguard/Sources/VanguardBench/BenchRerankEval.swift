@@ -31,14 +31,23 @@ struct RerankEvalReport: Codable {
   var results: [Homa.RerankEvalResult]
 }
 
+// MARK: - RerankEvalCandidateSource
+
+enum RerankEvalCandidateSource: String {
+  case nBest = "nbest"
+  case eligible
+}
+
 extension BenchRunner {
-  /// 逐案驅動按鍵、量 `nBest` 耗時並計算覆蓋率。
+  /// 逐案驅動按鍵、量候選產生耗時並計算覆蓋率。
   ///
   /// 全程只讀本機辭典與組字狀態：不開網路、不寫任何檔案（輸出由呼叫端決定）。
   static func runRerankEval(
     corpus: RerankEvalCorpus,
     limit: Int,
-    tau: Double?
+    tau: Double?,
+    source: RerankEvalCandidateSource = .nBest,
+    dumpCandidates: Bool = false
   )
     -> [Homa.RerankEvalResult]? {
     guard let session else { return nil }
@@ -65,8 +74,17 @@ extension BenchRunner {
       }
       guard typedAny, let assembler = session.inputHandler?.assembler else { continue }
       let started = DispatchTime.now().uptimeNanoseconds
-      let candidates = assembler.nBest(limit: limit)
+      let candidates: [Homa.CandidatePath] = switch source {
+      case .nBest: assembler.nBest(limit: limit)
+      case .eligible: assembler.eligibleRerankCandidates(limit: limit) ?? []
+      }
       let elapsed = Double(DispatchTime.now().uptimeNanoseconds - started) / 1_000_000
+      if dumpCandidates {
+        let lines = candidates.enumerated().map { index, candidate in
+          "  [candidate] \(item.id ?? "case-\(offset)") #\(index + 1) score=\(candidate.score) \(candidate.text)"
+        }.joined(separator: "\n")
+        FileHandle.standardError.write(Data((lines + "\n").utf8))
+      }
       let eligible = candidates.first.map(assembler.isEligibleForRerank) ?? false
       results.append(
         Homa.RerankEvalResult(

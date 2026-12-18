@@ -229,6 +229,70 @@ extension HomaTestsRoot {
       #expect(paths.allSatisfy(assembler.isEligibleForRerank))
     }
 
+    /// P424：同分組合變體不得擠掉分數較低但文字不同的候選。
+    @Test("Tied variants do not crowd out distinct candidates")
+    func testTieVariantsDoNotCrowdOutDistinctCandidates() throws {
+      let assembler = try makeAssembler(rawData: """
+      ㄓ 知 -1
+      ㄓ 支 -1
+      ㄓ 之 -2
+      """, keys: ["ㄓ"])
+      assembler.assemble()
+      let baseline = try #require(assembler.nBest(limit: 1).first?.text)
+      let paths = try #require(assembler.eligibleRerankCandidates(limit: 2))
+      #expect(paths.count == 2)
+      #expect(paths.first?.text == baseline)
+      #expect(paths.contains(where: { $0.text == "之" }))
+    }
+
+    /// P424：多字詞拆分須提供逐鍵替代 unigram，不可只留最高分。
+    @Test("Split neighbors expose per-key unigram alternatives")
+    func testSplitNeighborsExposePerKeyUnigramAlternatives() throws {
+      let assembler = try makeAssembler(rawData: """
+      ㄓ 知 -1
+      ㄓ 之 -2
+      ㄒㄧㄣ 心 -1
+      ㄓ-ㄒㄧㄣ 知心 -0.5
+      """, keys: ["ㄓ", "ㄒㄧㄣ"])
+      assembler.assemble()
+      let paths = try #require(assembler.eligibleRerankCandidates(limit: 8))
+      #expect(paths.first?.text == "知心")
+      let alternative = try #require(paths.first(where: { $0.text == "之心" }))
+      #expect(alternative.steps.allSatisfy { $0.segLength == 1 })
+    }
+
+    /// P424：manifest 放寬到 16 個候選時，須保留低分的分割擴充。
+    @Test("Expanded pool includes segmentation alternatives")
+    func testExpandedPoolIncludesSegmentationAlternatives() throws {
+      let assembler = try makeAssembler(rawData: """
+      ㄓ 知 -1
+      ㄓ 支 -2
+      ㄓ 之 -3
+      ㄒㄧㄣ 心 -1
+      ㄒㄧㄣ 新 -2
+      ㄓ-ㄒㄧㄣ 知心 -0.5
+      ㄓ-ㄒㄧㄣ 支心 -0.6
+      ㄓ-ㄒㄧㄣ 之心 -0.7
+      ㄓ-ㄒㄧㄣ 知新 -0.8
+      ㄓ-ㄒㄧㄣ 支新 -0.9
+      ㄓ-ㄒㄧㄣ 之新 -1.0
+      ㄓ-ㄒㄧㄣ 知情 -1.1
+      ㄓ-ㄒㄧㄣ 支情 -1.2
+      ㄓ-ㄒㄧㄣ 之情 -1.3
+      ㄓ-ㄒㄧㄣ 知薪 -1.4
+      """, keys: ["ㄓ", "ㄒㄧㄣ"])
+      assembler.assemble()
+      let narrow = try #require(assembler.eligibleRerankCandidates(limit: 8))
+      #expect(!narrow.contains {
+        $0.text == "之心" && $0.steps.allSatisfy { $0.segLength == 1 }
+      })
+      let expanded = try #require(assembler.eligibleRerankCandidates(limit: 16))
+      #expect(expanded.count > 8)
+      #expect(expanded.contains {
+        $0.text == "之心" && $0.steps.allSatisfy { $0.segLength == 1 }
+      })
+    }
+
     /// 游標移動即清 overlay；下一次 assemble 回 DP 首選。
     @Test("Cursor edit clears the overlay")
     func testCursorClearsOverlay() throws {

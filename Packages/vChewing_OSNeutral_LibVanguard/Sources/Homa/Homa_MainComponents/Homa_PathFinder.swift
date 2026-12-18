@@ -116,11 +116,25 @@ extension Homa.Assembler {
   /// - Returns: 依分數由高至低排列的候選路徑。
   public func nBest(limit: Int = 8) -> [Homa.CandidatePath] {
     guard limit > 0 else { return [] }
-    return Homa.PathFinder.findPaths(
+    let paths = Homa.PathFinder.findPaths(
       config: config,
       cache: &pathFinderPlanCache,
       limit: limit
     )
+    guard limit > 1,
+          let baseline = Homa.PathFinder.findPaths(
+            config: config,
+            cache: &pathFinderPlanCache,
+            limit: 1
+          ).first
+    else { return paths }
+    var result = [baseline]
+    result.reserveCapacity(limit)
+    for path in paths where path.text != baseline.text {
+      result.append(path)
+      if result.count == limit { break }
+    }
+    return result
   }
 
   /// P412（A4）：回傳可供模型重排的完整候選集合；候選不再限於窗內 unigram。
@@ -164,16 +178,100 @@ extension Homa.Assembler {
     var indexed = collected.enumerated().map { ($0.offset, $0.element) }
     indexed.sort {
       if $0.1.score != $1.1.score { return $0.1.score > $1.1.score }
+      let lhsDistance = rerankTextDistance(from: $0.1, to: baseline)
+      let rhsDistance = rerankTextDistance(from: $1.1, to: baseline)
+      if lhsDistance != rhsDistance { return lhsDistance < rhsDistance }
       return $0.0 < $1.0
     }
+    let sorted = indexed.map(\.1)
+    if limit > 8 {
+      // P424：manifest 允許 16 個候選時，保留統計候選並提供有限的分割擴充，讓
+      // 低分的正確切段（例如「神之心」）仍能進入模型；預設 8 個候選時維持原行為。
+      let baselineSegmentation = rerankSegmentationKey(baseline)
+      let nonStructural = sorted.filter {
+        rerankSegmentationKey($0) == baselineSegmentation
+      }
+      let structural = sorted.filter {
+        rerankSegmentationKey($0) != baselineSegmentation
+      }
+      var result = selectRerankCandidates(
+        from: nonStructural,
+        baseline: baseline,
+        limit: min(limit, 8)
+      )
+      let structuralQuota = min(limit - 8, 8)
+      if structuralQuota > 0 {
+        var seenKeys = Set(result.map(rerankCandidateKey))
+        var added = 0
+        for candidate in structural where added < structuralQuota {
+          guard seenKeys.insert(rerankCandidateKey(candidate)).inserted else { continue }
+          result.append(candidate)
+          added += 1
+        }
+      }
+      if result.count < limit {
+        var seenKeys = Set(result.map(rerankCandidateKey))
+        for candidate in sorted where result.count < limit {
+          guard seenKeys.insert(rerankCandidateKey(candidate)).inserted else { continue }
+          result.append(candidate)
+        }
+      }
+      if result.count > limit { result.removeLast(result.count - limit) }
+      return sortRerankCandidates(result, baseline: baseline, baselineKey: baselineKey)
+    }
+    // P424：同分候選不得佔滿 top-8；先從每個分數群取一條最接近 baseline 者，
+    // 有餘額才以同分候選補滿。這樣「這支箭」不再被「這枝見／這隻見」擠出候選窗。
+    let result = selectRerankCandidates(from: sorted, baseline: baseline, limit: limit)
+    return result.isEmpty ? nil : result
+  }
+
+  private func selectRerankCandidates(
+    from candidates: [Homa.CandidatePath],
+    baseline: Homa.CandidatePath,
+    limit: Int
+  )
+    -> [Homa.CandidatePath] {
+    let baselineKey = rerankCandidateKey(baseline)
     var result = [baseline]
-    for pair in indexed {
-      guard rerankCandidateKey(pair.1) != baselineKey else { continue }
-      result.append(pair.1)
-      if result.count == limit { break }
+    var deferred = [Homa.CandidatePath]()
+    var lastGroupScore = baseline.score
+    for candidate in candidates {
+      guard result.count < limit else { break }
+      guard rerankCandidateKey(candidate) != baselineKey else { continue }
+      if abs(candidate.score - lastGroupScore) <= 1e-12 {
+        deferred.append(candidate)
+        continue
+      }
+      lastGroupScore = candidate.score
+      result.append(candidate)
+    }
+    for candidate in deferred where result.count < limit {
+      result.append(candidate)
     }
     if result.count > limit { result.removeLast(result.count - limit) }
-    return result.isEmpty ? nil : result
+    return result
+  }
+
+  private func sortRerankCandidates(
+    _ candidates: [Homa.CandidatePath],
+    baseline: Homa.CandidatePath,
+    baselineKey: String
+  )
+    -> [Homa.CandidatePath] {
+    candidates.sorted { lhs, rhs in
+      let lhsIsBaseline = rerankCandidateKey(lhs) == baselineKey
+      let rhsIsBaseline = rerankCandidateKey(rhs) == baselineKey
+      if lhsIsBaseline != rhsIsBaseline { return lhsIsBaseline }
+      if lhs.score != rhs.score { return lhs.score > rhs.score }
+      let lhsDistance = rerankTextDistance(from: lhs, to: baseline)
+      let rhsDistance = rerankTextDistance(from: rhs, to: baseline)
+      if lhsDistance != rhsDistance { return lhsDistance < rhsDistance }
+      return rerankCandidateKey(lhs) < rerankCandidateKey(rhs)
+    }
+  }
+
+  private func rerankSegmentationKey(_ path: Homa.CandidatePath) -> String {
+    path.steps.map { "\($0.position):\($0.segLength)" }.joined(separator: ",")
   }
 
   /// 逐格核對：座標連續鋪滿、節點與元圖來源正確、保護 span 完整保留、explicit 僅在受保護範圍內、分數與路徑一致。
@@ -388,6 +486,18 @@ extension Homa.Assembler {
     return path.text + "\u{0}" + readings
   }
 
+  /// 候選與 baseline 的最終文字差異字數；同文字、不同切段視為 0。
+  private func rerankTextDistance(
+    from path: Homa.CandidatePath,
+    to baseline: Homa.CandidatePath
+  )
+    -> Int {
+    let lhs = Array(path.text)
+    let rhs = Array(baseline.text)
+    guard lhs.count == rhs.count else { return max(lhs.count, rhs.count) }
+    return zip(lhs, rhs).reduce(0) { $0 + ($1.0 == $1.1 ? 0 : 1) }
+  }
+
   /// 與 `PathFinder.findPaths` 相同的單格計分規則；context 不符即回 `nil`。
   private func rerankScore(
     for node: Homa.Node,
@@ -456,6 +566,73 @@ extension Homa.Assembler {
       neighbors.append(candidate)
     }
 
+    // P424：多字詞 step 的拆分優先於同節點置換，且每格保留多條 unigram 選項；
+    // 否則「知心」只能拆成最高分的「知」，「之心」永遠不會出現。
+    let splitBudget = max(1, budget / 3)
+    var splitFinished = false
+    for (index, step) in base.steps.enumerated() where step.segLength > 1 {
+      if splitFinished { break }
+      var options = [[(order: Int, gram: Homa.Gram)]]()
+      var possible = true
+      for position in step.position ..< (step.position + step.segLength) {
+        guard let node = config.segments[position][1] else {
+          possible = false
+          break
+        }
+        let unigramOrders = node.grams.indices
+          .filter { node.grams[$0].isUnigram }
+          .sorted {
+            let lhs = node.grams[$0].probability
+            let rhs = node.grams[$1].probability
+            if lhs != rhs { return lhs > rhs }
+            return $0 < $1
+          }
+        guard !unigramOrders.isEmpty else {
+          possible = false
+          break
+        }
+        options.append(unigramOrders.prefix(4).map { (order: $0, gram: node.grams[$0]) })
+      }
+      guard possible else { continue }
+      let best = options.map { $0[0] }
+      func replacement(_ choices: [(order: Int, gram: Homa.Gram)]) -> (
+        [Homa.PathStep], [Homa.GramInPath]
+      ) {
+        let replacementSteps = choices.enumerated().map { offset, choice in
+          Homa.PathStep(
+            position: step.position + offset,
+            segLength: 1,
+            gramOrder: Int32(choice.order)
+          )
+        }
+        let replacementGrams = choices.map { choice in
+          Homa.GramInPath(gram: choice.gram, isExplicit: false)
+        }
+        let steps = Array(base.steps[..<index]) + replacementSteps + Array(base.steps[(index + 1)...])
+        let grams = Array(base.grams[..<index]) + replacementGrams + Array(base.grams[(index + 1)...])
+        return (steps, grams)
+      }
+      let bestSplit = replacement(best)
+      consider(bestSplit.0, bestSplit.1)
+      if neighbors.count >= splitBudget {
+        splitFinished = true
+        break
+      }
+      for offset in options.indices {
+        for alternative in options[offset].dropFirst() {
+          var choices = best
+          choices[offset] = alternative
+          let candidate = replacement(choices)
+          consider(candidate.0, candidate.1)
+          if neighbors.count >= splitBudget {
+            splitFinished = true
+            break
+          }
+        }
+        if splitFinished { break }
+      }
+    }
+
     // 同一幅節內的其他單元圖（含被 DP 剪掉的 irrelevant unigram）。
     for (index, step) in base.steps.enumerated() {
       guard let node = config.segments[step.position][step.segLength] else { continue }
@@ -507,31 +684,6 @@ extension Homa.Assembler {
       }
     }
 
-    // 將多字詞 step 拆成逐鍵單元 step（每格取最高分 unigram）。
-    for (index, step) in base.steps.enumerated() where step.segLength > 1 {
-      var replacementSteps = [Homa.PathStep]()
-      var replacementGrams = [Homa.GramInPath]()
-      var possible = true
-      for position in step.position ..< (step.position + step.segLength) {
-        guard let node = config.segments[position][1],
-              let bestOrder = node.grams.indices
-              .filter({ node.grams[$0].isUnigram })
-              .max(by: { node.grams[$0].probability < node.grams[$1].probability })
-        else {
-          possible = false
-          break
-        }
-        replacementSteps.append(
-          .init(position: position, segLength: 1, gramOrder: Int32(bestOrder))
-        )
-        replacementGrams.append(.init(gram: node.grams[bestOrder], isExplicit: false))
-      }
-      guard possible else { continue }
-      let steps = Array(base.steps[..<index]) + replacementSteps + Array(base.steps[(index + 1)...])
-      let grams = Array(base.grams[..<index]) + replacementGrams + Array(base.grams[(index + 1)...])
-      consider(steps, grams)
-      if neighbors.count >= budget { return neighbors }
-    }
     return neighbors
   }
 }
@@ -743,27 +895,47 @@ extension Homa {
       if cache.count > 1_024 { cache.removeAll(keepingCapacity: true) }
 
       // 第二遍只走單元圖：文脈表至此已齊，故可以按「該詞值是否會被之後的 n-gram 引用」
-      // 取捨。單元圖為數不多，這一步與節點元圖總量脫鉤。
+      // 取捨。對 K-best 來說，互不相關的單元圖仍是不同的輸出路徑，不能只留最高分那條；
+      // 每個 (位置, 切段長度) 保留至多 width 條無關單元圖，K=1 時與舊行為逐字相同。
       for position in plans.indices {
         for segLength in plans[position].keys {
           guard let plan = plans[position][segLength], plan.hasUnigram else { continue }
           var bestRelevant = [String: (order: Int32, current: String, score: Double)]()
-          var bestIrrelevant: (order: Int32, current: String, score: Double)?
+          var bestIrrelevantSingle: (order: Int32, current: String, score: Double)?
+          var bestIrrelevant = [String: UnigramRef]()
           for ref in plan.unigramRefs {
             if relevantTokens.contains(ContextToken(ref.current)) {
               if let existing = bestRelevant[ref.current], existing.score >= ref.probability {
                 continue
               }
               bestRelevant[ref.current] = (ref.order, ref.current, ref.probability)
-            } else if ref.probability > (bestIrrelevant?.score ?? -.infinity) {
-              bestIrrelevant = (ref.order, ref.current, ref.probability)
+            } else if width == 1 {
+              if ref.probability > (bestIrrelevantSingle?.score ?? -.infinity) {
+                bestIrrelevantSingle = (ref.order, ref.current, ref.probability)
+              }
+            } else {
+              if let existing = bestIrrelevant[ref.current],
+                 existing.probability >= ref.probability { continue }
+              bestIrrelevant[ref.current] = ref
             }
           }
           var unigrams = bestRelevant.values
             .sorted { $0.current < $1.current }
             .map { ContextEntry(order: $0.order, score: $0.score) }
-          if let bestIrrelevant {
-            unigrams.append(ContextEntry(order: bestIrrelevant.order, score: bestIrrelevant.score))
+          if width == 1 {
+            if let bestIrrelevantSingle {
+              unigrams.append(
+                ContextEntry(order: bestIrrelevantSingle.order, score: bestIrrelevantSingle.score)
+              )
+            }
+          } else {
+            let irrelevant = bestIrrelevant.values.sorted {
+              if $0.probability != $1.probability { return $0.probability > $1.probability }
+              return $0.order < $1.order
+            }
+            for ref in irrelevant.prefix(width) {
+              unigrams.append(ContextEntry(order: ref.order, score: ref.probability))
+            }
           }
           unigramPlans[position][segLength] = unigrams
         }

@@ -44,6 +44,52 @@ struct RerankRuntimeTests {
     #expect(assembler.displayedPathScore == candidates[1].score)
   }
 
+  @Test("Runtime reads candidate limit from manifest")
+  func runtimeCandidateLimit() throws {
+    let prefs = makeEnabledPrefs()
+    let manifestURL = FileManager.default.temporaryDirectory
+      .appendingPathComponent("vchewing-rerank-manifest-\(UUID().uuidString).json")
+    defer { try? FileManager.default.removeItem(at: manifestURL) }
+    func write(maxCandidates: Int) throws {
+      let object: [String: Any] = [
+        "schema": "vchewing-rerank-v1",
+        "weight": 1.0,
+        "margin": 0.0,
+        "tau": 0.0,
+        "context_runes": 64,
+        "max_candidates": maxCandidates,
+        "min_syllables": 1,
+        "max_syllables": 64,
+        "score_base": "log10",
+        "identifier": "org.vchewing.test",
+        "model": "model.bin",
+        "model_crc32": "00000000",
+        "model_version": "1",
+      ]
+      try JSONSerialization.data(withJSONObject: object).write(to: manifestURL)
+    }
+
+    try write(maxCandidates: 16)
+    prefs.externalRerankerManifestPath = manifestURL.path
+    let runtime = LXAssembly.RerankRuntime(prefs: prefs)
+    #expect(runtime.candidateLimit == 16)
+
+    try write(maxCandidates: 12)
+    runtime.updateManifestPath(manifestURL.path)
+    #expect(runtime.candidateLimit == 12)
+
+    try write(maxCandidates: 8)
+    runtime.manifestDidChange()
+    #expect(runtime.candidateLimit == 8)
+
+    try Data("not-json".utf8).write(to: manifestURL)
+    runtime.manifestDidChange()
+    #expect(runtime.candidateLimit == 8)
+
+    runtime.updateManifestPath("")
+    #expect(runtime.candidateLimit == 8)
+  }
+
   @Test("Apply rejects a stale generation after prepare")
   func sessionStaleApply() throws {
     let assembler = try makeAssembler()

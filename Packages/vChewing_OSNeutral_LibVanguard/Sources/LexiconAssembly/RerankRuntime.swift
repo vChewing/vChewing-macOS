@@ -35,6 +35,7 @@ extension LXAssembly {
         },
         prefs: prefs
       )
+      refreshCandidateLimit()
     }
 
     /// 測試與替換 backend 用；仍共用同一個 runtime 生命週期與 free 語意。
@@ -46,6 +47,7 @@ extension LXAssembly {
       self.prefs = prefs
       self.manifestPathBox = box
       self.session = RerankSession(backendFactory: backendFactory, prefs: prefs)
+      refreshCandidateLimit()
     }
 
     // MARK: Public
@@ -59,6 +61,9 @@ extension LXAssembly {
     }
 
     public var isPrepared: Bool { session.isPrepared }
+
+    /// 目前送交模型的候選數上限；由 manifest 的 `max_candidates` 決定，預設 8。
+    public var candidateLimit: Int { session.candidateLimit }
 
     /// 建立一個輸入工作階段的 coordinator；所有 coordinator 共用同一個 session／backend。
     public func makeCoordinator(
@@ -100,11 +105,13 @@ extension LXAssembly {
     /// 更新 manifest 路徑並 free；下一個合格的 rerank 才會重新建立 backend。
     public func updateManifestPath(_ path: String) {
       manifestPathBox.set(path)
+      refreshCandidateLimit()
       session.free()
     }
 
     /// manifest 檔變更（例如模型參數更新）時 free 舊子行程。
     public func manifestDidChange() {
+      refreshCandidateLimit()
       session.free()
     }
 
@@ -164,6 +171,18 @@ extension LXAssembly {
       #else
         return nil
       #endif
+    }
+
+    /// 從 manifest 讀取候選上限；失敗時沿用安全的 8，避免設定頁尚未完成驗證時膨脹候選池。
+    private func refreshCandidateLimit() {
+      let path = manifestPathBox.path
+      guard !path.isEmpty,
+            let manifest = try? RerankManifest.load(from: URL(fileURLWithPath: path))
+      else {
+        session.candidateLimit = 8
+        return
+      }
+      session.candidateLimit = manifest.maxCandidates
     }
   }
 }

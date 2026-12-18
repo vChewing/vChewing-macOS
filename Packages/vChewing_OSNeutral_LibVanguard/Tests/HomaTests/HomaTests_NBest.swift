@@ -25,6 +25,20 @@ extension HomaTestsRoot {
       #expect(first.score == assembler.mostRecentPathScore)
     }
 
+    /// 增加候選展開不迫使統計首選改變；K 再大，第一條仍必須是 `assemble()`。
+    @Test("N-best first path equals assemble at every limit")
+    func testFirstPathEqualsAssembleAtWiderLimits() throws {
+      let assembler = try makeAmbiguousAssembler()
+      let assembled = assembler.assemble()
+      let expectedText = assembled.values.joined()
+      let expectedScore = assembler.mostRecentPathScore
+      for limit in [1, 2, 3, 4, 8, 16] {
+        let first = try #require(assembler.nBest(limit: limit).first)
+        #expect(first.text == expectedText)
+        #expect(first.score == expectedScore)
+      }
+    }
+
     /// K=8 時應能取出多條互異路徑，且順序由高分至低分。
     @Test("N-best returns distinct paths in descending order")
     func testDistinctPaths() throws {
@@ -97,6 +111,22 @@ extension HomaTestsRoot {
         #expect(assembler.mostRecentPathScore == score)
         #expect(selectedOrders(of: assembler) == selected)
       }
+    }
+
+    /// 沒有 n-gram 文脈的單元圖也必須保留到足以填滿 K-best；否則 N-best 只有首選。
+    @Test("N-best keeps enough irrelevant unigrams to fill its limit")
+    func testIrrelevantUnigramsFillLimit() throws {
+      let mockLX = TestLX(rawData: """
+      ㄅㄧㄥˇ 丙 -1
+      ㄅㄧㄥˇ 丁 -2
+      ㄅㄧㄥˇ 戊 -3
+      """)
+      let assembler = Homa.Assembler(gramQuerier: { mockLX.queryGrams($0) })
+      try assembler.insertKey("ㄅㄧㄥˇ")
+
+      #expect(assembler.assemble().map(\.value).joined() == "丙")
+      #expect(assembler.nBest(limit: 3).map(\.text) == ["丙", "丁", "戊"])
+      #expect(assembler.nBest(limit: 1).map(\.text) == ["丙"])
     }
 
     // MARK: Private

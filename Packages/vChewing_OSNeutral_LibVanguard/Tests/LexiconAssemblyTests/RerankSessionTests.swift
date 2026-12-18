@@ -36,6 +36,33 @@ struct RerankSessionTests {
     #expect(assembler.assembledSentence.values.joined() == "丁甲乙丙")
   }
 
+  @Test("Candidate limit clamps and reaches prepare")
+  func candidateLimitClamps() throws {
+    let prefs = makeEnabledPrefs()
+    let assembler = try makeAssembler()
+    let session = LXAssembly.RerankSession(
+      backend: FakeRerankBackend(mode: .scores([0, 0, 0])),
+      prefs: prefs
+    )
+
+    #expect(session.candidateLimit == 8)
+    session.candidateLimit = 0
+    #expect(session.candidateLimit == 1)
+    guard case let .ready(limited) = session.prepare(assembler, context: "") else {
+      Issue.record("expected a ready snapshot")
+      return
+    }
+    #expect(limited.candidates.count == 1)
+
+    session.candidateLimit = 17
+    #expect(session.candidateLimit == 16)
+    guard case let .ready(expanded) = session.prepare(assembler, context: "") else {
+      Issue.record("expected a ready snapshot")
+      return
+    }
+    #expect(expanded.candidates.count >= 2)
+  }
+
   @Test("First enabled rerank prepares once and applies the fused selection")
   func preparesOnceAndApplies() throws {
     let prefs = makeEnabledPrefs()
