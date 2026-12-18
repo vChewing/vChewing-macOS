@@ -186,10 +186,11 @@ debugLegacy:
 		-Xswiftc -target -Xswiftc "$(LEGACY_X86_TRIPLE)" \
 		-Xcc -target -Xcc "$(LEGACY_X86_TRIPLE)" \
 		$(call LEGACY_PLATFORM_VERSION_FLAG,$(patsubst x86_64-apple-macosx%,%,$(LEGACY_X86_TRIPLE))) \
-		-Xlinker -force_load -Xlinker "$(LEGACY_ARCLITE)"; \
+		-Xlinker -force_load -Xlinker "$(abspath $(LEGACY_ARCLITE))"; \
 	echo "Building reranker with Swift 5.10 ($(LEGACY_CONFIG), $(LEGACY_X86_TRIPLE))…"; \
 	"$(LEGACY_TOOLCHAIN)/usr/bin/swift" build \
 		--package-path "Packages/vChewing_OSNeutral_LibVanguard" \
+		--sdk "$(LEGACY_SDK)" \
 		--scratch-path "$(LEGACY_RERANKER_X86_SCRATCH)" \
 		--configuration "$(LEGACY_CONFIG)" \
 		--product reranker \
@@ -197,7 +198,7 @@ debugLegacy:
 		-Xswiftc -target -Xswiftc "$(LEGACY_X86_TRIPLE)" \
 		-Xcc -target -Xcc "$(LEGACY_X86_TRIPLE)" \
 		$(call LEGACY_PLATFORM_VERSION_FLAG,$(patsubst x86_64-apple-macosx%,%,$(LEGACY_X86_TRIPLE))) \
-		-Xlinker -force_load -Xlinker "$(LEGACY_ARCLITE)"; \
+		-Xlinker -force_load -Xlinker "$(abspath $(LEGACY_ARCLITE))"; \
 	cp -f "$(LEGACY_RERANKER_X86_DIR)/reranker" "$(LEGACY_X86_DIR)/reranker"; \
 	$(MAKE) bundleLegacy LEGACY_CONFIG=debug
 
@@ -222,10 +223,11 @@ releaseLegacy:
 		-Xswiftc -target -Xswiftc "$(LEGACY_X86_TRIPLE)" \
 		-Xcc -target -Xcc "$(LEGACY_X86_TRIPLE)" \
 		$(call LEGACY_PLATFORM_VERSION_FLAG,$(patsubst x86_64-apple-macosx%,%,$(LEGACY_X86_TRIPLE))) \
-		-Xlinker -force_load -Xlinker "$(LEGACY_ARCLITE)"; \
+		-Xlinker -force_load -Xlinker "$(abspath $(LEGACY_ARCLITE))"; \
 	echo "Building reranker with Swift 5.10 ($(LEGACY_CONFIG), $(LEGACY_X86_TRIPLE))…"; \
 	"$(LEGACY_TOOLCHAIN)/usr/bin/swift" build \
 		--package-path "Packages/vChewing_OSNeutral_LibVanguard" \
+		--sdk "$(LEGACY_SDK)" \
 		--scratch-path "$(LEGACY_RERANKER_X86_SCRATCH)" \
 		--configuration "$(LEGACY_CONFIG)" \
 		--product reranker \
@@ -233,7 +235,7 @@ releaseLegacy:
 		-Xswiftc -target -Xswiftc "$(LEGACY_X86_TRIPLE)" \
 		-Xcc -target -Xcc "$(LEGACY_X86_TRIPLE)" \
 		$(call LEGACY_PLATFORM_VERSION_FLAG,$(patsubst x86_64-apple-macosx%,%,$(LEGACY_X86_TRIPLE))) \
-		-Xlinker -force_load -Xlinker "$(LEGACY_ARCLITE)"; \
+		-Xlinker -force_load -Xlinker "$(abspath $(LEGACY_ARCLITE))"; \
 	echo "Building vChewingIME at the repo root with Swift 5.10 ($(LEGACY_CONFIG), $(LEGACY_ARM_TRIPLE))…"; \
 	"$(LEGACY_TOOLCHAIN)/usr/bin/swift" build $(LEGACY_BUILD_FLAGS) \
 		--configuration "$(LEGACY_CONFIG)" \
@@ -244,6 +246,7 @@ releaseLegacy:
 	echo "Building reranker with Swift 5.10 ($(LEGACY_CONFIG), $(LEGACY_ARM_TRIPLE))…"; \
 	"$(LEGACY_TOOLCHAIN)/usr/bin/swift" build \
 		--package-path "Packages/vChewing_OSNeutral_LibVanguard" \
+		--sdk "$(LEGACY_SDK)" \
 		--scratch-path "$(LEGACY_RERANKER_ARM_SCRATCH)" \
 		--configuration "$(LEGACY_CONFIG)" \
 		--product reranker \
