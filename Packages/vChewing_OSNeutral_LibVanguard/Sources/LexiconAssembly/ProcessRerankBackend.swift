@@ -6,6 +6,12 @@
   import Foundation
   import Homa
 
+  #if canImport(Darwin)
+    import Darwin
+  #elseif canImport(Glibc)
+    import Glibc
+  #endif
+
   #if canImport(Security)
     import Security
   #endif
@@ -13,8 +19,8 @@
   // MARK: - LXAssembly.ProcessRerankBackend
 
   extension LXAssembly {
-    /// 以 stdio MCP JSON-RPC 與外部模型溝通。所有阻塞 I/O 都在專用佇列上，
-    /// 不佔主執行緒；內部以鎖序列化每一次 request。
+    /// 以 stdio MCP JSON-RPC 與外部模型溝通。阻塞 I/O 以 `poll` 控制期限，
+    /// 不平行關閉 pipe；內部以鎖序列化每一次 request。
     public final class ProcessRerankBackend: RerankBackend, @unchecked Sendable {
       // MARK: Lifecycle
 
@@ -181,10 +187,6 @@
 
       // MARK: Private
 
-      private final class IOBox: @unchecked Sendable {
-        nonisolated(unsafe) var result: Result<Data, Error>?
-      }
-
       nonisolated private static let mcpProtocolVersion = "2025-06-18"
 
       private let rootURL: URL
@@ -193,7 +195,6 @@
       private let timeout: TimeInterval
       private let warmupTimeout: TimeInterval
       private let maxConsecutiveFailures: Int
-      private let ioQueue = DispatchQueue(label: "org.vchewing.rerank.process.io")
       private let lock = NSLock()
       nonisolated(unsafe) private var _isDisabled = false
       nonisolated(unsafe) private var _consecutiveFailureCount = 0
@@ -202,6 +203,7 @@
       nonisolated(unsafe) private var process: Process?
       nonisolated(unsafe) private var inputHandle: FileHandle?
       nonisolated(unsafe) private var outputHandle: FileHandle?
+      nonisolated(unsafe) private var readBuffer = Data()
 
       nonisolated private static func verifyCodeSignature(_ url: URL) throws {
         #if canImport(Security)
@@ -235,6 +237,13 @@
               let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
         else { return nil }
         return object
+      }
+
+      nonisolated private static func millisecondsUntilDeadline(_ deadline: UInt64) -> Int32? {
+        let now = DispatchTime.now().uptimeNanoseconds
+        guard deadline > now else { return nil }
+        let nanoseconds = deadline - now
+        return Int32(min((nanoseconds + 999_999) / 1_000_000, UInt64(Int32.max)))
       }
 
       nonisolated private func encodeArguments(_ job: RerankJob) throws -> [String: Any] {
@@ -306,6 +315,10 @@
         if let nullDevice = FileHandle(forWritingAtPath: "/dev/null") {
           process.standardError = nullDevice
         }
+        #if canImport(Darwin)
+          let noSIGPIPE: Int32 = 1
+          _ = fcntl(stdinPipe.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, noSIGPIPE)
+        #endif
         process.launch()
         guard process.isRunning else {
           _consecutiveFailureCount += 1
@@ -358,6 +371,7 @@
         inputHandle = nil
         outputHandle = nil
         process = nil
+        readBuffer.removeAll(keepingCapacity: false)
       }
 
       nonisolated private func recordFailure() {
@@ -366,6 +380,51 @@
         if _consecutiveFailureCount >= maxConsecutiveFailures {
           _isDisabled = true
           _isPrepared = false
+        }
+      }
+
+      nonisolated private func waitForDescriptor(
+        _ descriptor: Int32,
+        events: Int16,
+        deadline: UInt64
+      ) throws {
+        while true {
+          guard let remaining = Self.millisecondsUntilDeadline(deadline) else {
+            throw RerankBackendError.timeout
+          }
+          var entry = pollfd(fd: descriptor, events: events, revents: 0)
+          let result = poll(&entry, 1, remaining)
+          if result < 0 {
+            if errno == EINTR { continue }
+            throw RerankBackendError.processExited
+          }
+          if result == 0 { throw RerankBackendError.timeout }
+          if entry.revents & Int16(POLLNVAL) != 0 {
+            throw RerankBackendError.processExited
+          }
+          return
+        }
+      }
+
+      nonisolated private func writeAll(
+        _ data: Data,
+        to descriptor: Int32,
+        deadline: UInt64
+      ) throws {
+        try data.withUnsafeBytes { rawBuffer in
+          guard let base = rawBuffer.bindMemory(to: UInt8.self).baseAddress else { return }
+          var offset = 0
+          while offset < rawBuffer.count {
+            try waitForDescriptor(descriptor, events: Int16(POLLOUT), deadline: deadline)
+            let written = write(descriptor, base.advanced(by: offset), rawBuffer.count - offset)
+            if written > 0 {
+              offset += written
+              continue
+            }
+            if written < 0, errno == EINTR { continue }
+            if written < 0, errno == EAGAIN || errno == EWOULDBLOCK { continue }
+            throw RerankBackendError.processExited
+          }
         }
       }
 
@@ -378,52 +437,40 @@
         guard let inputHandle, let outputHandle else {
           throw RerankBackendError.processFailedToStart
         }
-        let box = IOBox()
-        let semaphore = DispatchSemaphore(value: 0)
-        ioQueue.async {
-          do {
-            inputHandle.write(payload + Data([0x0A]))
-            guard let expectingResponseID else {
-              box.result = .success(Data())
-              semaphore.signal()
-              return
+        let deadline = DispatchTime.now().uptimeNanoseconds
+          + UInt64(max(timeout, 0) * 1_000_000_000)
+        try writeAll(payload + Data([0x0A]), to: inputHandle.fileDescriptor, deadline: deadline)
+        guard let expectingResponseID else { return nil }
+        while true {
+          if readBuffer.count > 1_048_576 { throw RerankBackendError.invalidOutput }
+          if let newline = readBuffer.firstIndex(of: 0x0A) {
+            let data = Data(readBuffer[..<newline])
+            let consumed = readBuffer.distance(from: readBuffer.startIndex, to: newline) + 1
+            readBuffer.removeFirst(consumed)
+            guard !data.isEmpty else { continue }
+            guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  object["jsonrpc"] as? String == "2.0"
+            else {
+              throw RerankBackendError.invalidOutput
             }
-            while true {
-              var data = Data()
-              while true {
-                let chunk = outputHandle.readData(ofLength: 1)
-                guard !chunk.isEmpty else {
-                  throw RerankBackendError.processExited
-                }
-                if chunk.first == 0x0A { break }
-                data.append(chunk)
-                if data.count > 1_048_576 { throw RerankBackendError.invalidOutput }
-              }
-              guard !data.isEmpty else { continue }
-              guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                    object["jsonrpc"] as? String == "2.0"
-              else {
-                throw RerankBackendError.invalidOutput
-              }
-              guard Self.intValue(object["id"]) == expectingResponseID else {
-                continue
-              }
-              box.result = .success(data)
-              semaphore.signal()
-              return
-            }
-          } catch {
-            box.result = .failure(error)
-            semaphore.signal()
+            guard Self.intValue(object["id"]) == expectingResponseID else { continue }
+            return data
           }
+          try waitForDescriptor(
+            outputHandle.fileDescriptor,
+            events: Int16(POLLIN),
+            deadline: deadline
+          )
+          var buffer = [UInt8](repeating: 0, count: 4_096)
+          let count = read(outputHandle.fileDescriptor, &buffer, buffer.count)
+          if count > 0 {
+            readBuffer.append(contentsOf: buffer[0 ..< count])
+            continue
+          }
+          if count == 0 { throw RerankBackendError.processExited }
+          if errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK { continue }
+          throw RerankBackendError.processExited
         }
-        if semaphore.wait(timeout: .now() + timeout) == .timedOut {
-          terminate()
-          throw RerankBackendError.timeout
-        }
-        guard let result = box.result else { throw RerankBackendError.invalidOutput }
-        let data = try result.get()
-        return expectingResponseID == nil ? nil : data
       }
     }
   }

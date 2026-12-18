@@ -196,6 +196,27 @@
       backend.free()
     }
 
+    @Test("Process backend recovers after a helper exit")
+    func testProcessRecoversAfterCrash() throws {
+      let fixture = try Fixture(script: Fixture.crashOnceScript)
+      let backend = try LXAssembly.ProcessRerankBackend(
+        manifestURL: fixture.manifestURL,
+        executableURL: fixture.executableURL,
+        requireSignature: false,
+        timeout: 0.5
+      )
+      try backend.prepare()
+      let firstJob = try backend.take(Fixture.request, generation: 7)
+      #expect(throws: LXAssembly.RerankBackendError.processExited) {
+        try backend.run(firstJob)
+      }
+      let secondJob = try backend.take(Fixture.request, generation: 7)
+      let result = try backend.run(secondJob)
+      #expect(result.generation == 7)
+      #expect(result.scores == [0, 1, 2])
+      backend.free()
+    }
+
     @Test("Process backend rejects a server that does not advertise the rerank tool")
     func testProcessMissingTool() throws {
       let fixture = try Fixture(script: Fixture.missingToolScript)
@@ -322,6 +343,26 @@
         *'"method":"initialize"'*) printf '{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":"2025-06-18","capabilities":{"tools":{}},"serverInfo":{"name":"fixture","version":"1"}}}\n' "$id" ;;
         *'"method":"tools/list"'*) printf '{"jsonrpc":"2.0","id":%s,"result":{"tools":[{"name":"rerank","description":"fixture","inputSchema":{"type":"object"}}]}}\n' "$id" ;;
         *'"method":"tools/call"'*) exit 0 ;;
+      esac
+    done
+    """#
+
+    static let crashOnceScript = #"""
+    #!/bin/sh
+    while IFS= read -r line; do
+      line=$(printf '%s' "$line" | sed 's#\\/#/#g')
+      id=$(printf '%s' "$line" | sed -E -n 's/.*"id":([0-9][0-9]*).*/\1/p')
+      case "$line" in
+        *'"method":"initialize"'*) printf '{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":"2025-06-18","capabilities":{"tools":{}},"serverInfo":{"name":"fixture","version":"1"}}}\n' "$id" ;;
+        *'"method":"tools/list"'*) printf '{"jsonrpc":"2.0","id":%s,"result":{"tools":[{"name":"rerank","description":"fixture","inputSchema":{"type":"object"}}]}}\n' "$id" ;;
+        *'"method":"tools/call"'*)
+          if [ -f .crash-once ]; then
+            printf '{"jsonrpc":"2.0","id":%s,"result":{"content":[],"structuredContent":{"generation":7,"scores":[0,1,2]},"isError":false}}\n' "$id"
+          else
+            touch .crash-once
+            exit 0
+          fi
+          ;;
       esac
     done
     """#
