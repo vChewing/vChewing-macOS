@@ -58,11 +58,91 @@ extension Homa.Assembler {
       )
     }
     guard let baseline = nBest(limit: 1).first,
-          isEligibleForRerank(path, baseline: baseline)
+          let range = activeRerankSegmentRange(baseline: baseline),
+          isEligibleForRerank(path, baseline: baseline, range: range)
     else {
       throw Homa.RerankApplyError.ineligiblePath
     }
+    return try commitRerankPath(path, generation: generation, precommit: precommit)
+  }
 
+  /// P435：把多個語言段各自的選定路徑合併成一條完整路徑，並以單次交易套用。
+  ///
+  /// 每個選定路徑只能在對應語言段內變動；段外、literal、explicit 與 protected span
+  /// 全部釘住 baseline。合併後重新驗證完整分數；任何一步失敗即整批不套用。
+  @discardableResult
+  public func apply(
+    segments: [Homa.RerankSegment],
+    paths: [Homa.CandidatePath],
+    generation: Int,
+    precommit: ((Homa.CandidatePath, Int) throws -> ())? = nil
+  ) throws
+    -> [Homa.GramInPath] {
+    guard generation == editGeneration else {
+      throw Homa.RerankApplyError.staleGeneration(
+        expected: editGeneration,
+        actual: generation
+      )
+    }
+    guard let baseline = nBest(limit: 1).first,
+          !segments.isEmpty,
+          segments.count == paths.count
+    else {
+      throw Homa.RerankApplyError.ineligiblePath
+    }
+    let allowedRanges = Set(
+      rerankSegments(baseline: baseline, minimumLanguageKeys: 1).map(\.keyRange)
+    )
+    var chosenByRange = [Range<Int>: Homa.CandidatePath]()
+    for (segment, path) in zip(segments, paths) {
+      guard allowedRanges.contains(segment.keyRange),
+            chosenByRange[segment.keyRange] == nil,
+            isEligibleForRerank(path, baseline: baseline, range: segment.keyRange)
+      else {
+        throw Homa.RerankApplyError.ineligiblePath
+      }
+      chosenByRange[segment.keyRange] = path
+    }
+    let ordered = chosenByRange.sorted { $0.key.lowerBound < $1.key.lowerBound }
+    var newSteps = [Homa.PathStep]()
+    var newGrams = [Homa.GramInPath]()
+    var selectionIndex = 0
+    for (step, gram) in zip(baseline.steps, baseline.grams) {
+      while selectionIndex < ordered.count,
+            step.position >= ordered[selectionIndex].key.upperBound {
+        selectionIndex += 1
+      }
+      if selectionIndex < ordered.count,
+         ordered[selectionIndex].key.contains(step.position) {
+        let range = ordered[selectionIndex].key
+        if step.position == range.lowerBound {
+          let chosen = ordered[selectionIndex].value
+          for (chosenStep, chosenGram) in zip(chosen.steps, chosen.grams) {
+            let end = chosenStep.position + chosenStep.segLength
+            guard chosenStep.position >= range.lowerBound, end <= range.upperBound else { continue }
+            newSteps.append(chosenStep)
+            newGrams.append(chosenGram)
+          }
+        }
+        continue
+      }
+      newSteps.append(step)
+      newGrams.append(gram)
+    }
+    guard let combined = validatedCandidatePath(steps: newSteps, grams: newGrams),
+          rerankLiteralKeySignatures(combined) == rerankLiteralKeySignatures(baseline)
+    else {
+      throw Homa.RerankApplyError.ineligiblePath
+    }
+    return try commitRerankPath(combined, generation: generation, precommit: precommit)
+  }
+
+  private func commitRerankPath(
+    _ path: Homa.CandidatePath,
+    generation: Int,
+    precommit: ((Homa.CandidatePath, Int) throws -> ())? = nil
+  ) throws
+    -> [Homa.GramInPath] {
     let oldSentence = assembledSentence
     let oldMostRecentScore = mostRecentPathScore
     let oldDisplayedScore = displayedPathScore
@@ -437,7 +517,42 @@ extension Homa.Assembler {
     guard limit > 0 else { return nil }
     let paths = nBest(limit: max(limit, 8))
     guard let baseline = paths.first,
-          isEligibleForRerank(baseline, baseline: baseline)
+          let range = activeRerankSegmentRange(baseline: baseline)
+    else { return nil }
+    return eligibleRerankCandidates(
+      in: range,
+      baseline: baseline,
+      preloaded: paths,
+      limit: limit
+    )
+  }
+
+  /// P435：對指定語言段產生候選；段外切段、字值與讀音皆釘住 baseline，literal 位置不變。
+  public func eligibleRerankCandidates(
+    for segment: Homa.RerankSegment,
+    limit: Int = 8
+  )
+    -> [Homa.CandidatePath]? {
+    guard limit > 0 else { return nil }
+    let paths = nBest(limit: max(limit, 8))
+    guard let baseline = paths.first else { return nil }
+    return eligibleRerankCandidates(
+      in: segment.keyRange,
+      baseline: baseline,
+      preloaded: paths,
+      limit: limit
+    )
+  }
+
+  private func eligibleRerankCandidates(
+    in range: Range<Int>,
+    baseline: Homa.CandidatePath,
+    preloaded paths: [Homa.CandidatePath],
+    limit: Int
+  )
+    -> [Homa.CandidatePath]? {
+    guard !range.isEmpty,
+          isEligibleForRerank(baseline, baseline: baseline, range: range)
     else { return nil }
 
     var collected = [Homa.CandidatePath]()
@@ -445,7 +560,7 @@ extension Homa.Assembler {
     let baselineKey = rerankCandidateKey(baseline)
     func append(_ path: Homa.CandidatePath) {
       guard collected.count < max(limit * 8, 64),
-            isEligibleForRerank(path, baseline: baseline)
+            isEligibleForRerank(path, baseline: baseline, range: range)
       else { return }
       guard seen.insert(rerankCandidateKey(path)).inserted else { return }
       collected.append(path)
@@ -566,18 +681,89 @@ extension Homa.Assembler {
   /// 逐格核對：座標連續鋪滿、節點與元圖來源正確、保護 span 完整保留、explicit 僅在受保護範圍內、分數與路徑一致。
   /// 對外供量測與測試直接檢查單一路徑；正常接線仍經 `eligibleRerankCandidates`。
   public func isEligibleForRerank(_ path: Homa.CandidatePath) -> Bool {
-    guard let baseline = nBest(limit: 1).first else { return false }
-    return isEligibleForRerank(path, baseline: baseline)
+    guard let baseline = nBest(limit: 1).first,
+          let range = activeRerankSegmentRange(baseline: baseline) else { return false }
+    return isEligibleForRerank(path, baseline: baseline, range: range)
   }
 
-  /// 以目前統計首選為基準，檢查候選只在游標所在段內變動；段外必須與 baseline 逐段一致。
+  /// P435：檢查路徑是否只在指定語言段內變動。
+  public func isEligibleForRerank(
+    _ path: Homa.CandidatePath,
+    for segment: Homa.RerankSegment
+  )
+    -> Bool {
+    guard let baseline = nBest(limit: 1).first else { return false }
+    return isEligibleForRerank(path, baseline: baseline, range: segment.keyRange)
+  }
+
+  /// P435：列出整條組字中所有可重排的語言段（依路徑順序）。
+  /// 段與段由 literal、explicit 與 protected span 隔開；少於 `minimumLanguageKeys` 的段不回傳。
+  public func rerankSegments() -> [Homa.RerankSegment] {
+    guard let baseline = nBest(limit: 1).first else { return [] }
+    return rerankSegments(baseline: baseline, minimumLanguageKeys: 2)
+  }
+
+  /// P435：擷取候選路徑在指定語言段內的文字與讀音；步界未對齊段界時回 `nil`。
+  public func rerankSegmentContent(
+    of path: Homa.CandidatePath,
+    in segment: Homa.RerankSegment
+  )
+    -> (text: String, readingKeys: [[String]])? {
+    guard let slice = rerankSegmentSlice(of: path, in: segment.keyRange) else { return nil }
+    return (slice.grams.map(\.value).joined(), slice.grams.map(\.keyArray))
+  }
+
+  /// P435：產生只含指定語言段內容的候選路徑（供送往模型之請求使用；套用仍在完整路徑上）。
+  public func rerankSegmentPath(
+    of path: Homa.CandidatePath,
+    in segment: Homa.RerankSegment
+  )
+    -> Homa.CandidatePath? {
+    guard let slice = rerankSegmentSlice(of: path, in: segment.keyRange) else { return nil }
+    let steps = slice.steps.map { step in
+      Homa.PathStep(
+        position: step.position - segment.keyRange.lowerBound,
+        segLength: step.segLength,
+        gramOrder: step.gramOrder
+      )
+    }
+    return Homa.CandidatePath(steps: steps, grams: slice.grams, score: path.score)
+  }
+
+  private func rerankSegmentSlice(
+    of path: Homa.CandidatePath,
+    in range: Range<Int>
+  )
+    -> (steps: [Homa.PathStep], grams: [Homa.GramInPath])? {
+    guard path.steps.count == path.grams.count else { return nil }
+    var steps = [Homa.PathStep]()
+    var grams = [Homa.GramInPath]()
+    var covered = 0
+    for (step, gram) in zip(path.steps, path.grams) {
+      let stepEnd = step.position + step.segLength
+      if stepEnd <= range.lowerBound || step.position >= range.upperBound {
+        continue
+      }
+      guard step.position >= range.lowerBound,
+            stepEnd <= range.upperBound
+      else { return nil }
+      steps.append(step)
+      grams.append(gram)
+      covered += step.segLength
+    }
+    guard covered == range.count else { return nil }
+    return (steps, grams)
+  }
+
+  /// 以目前統計首選為基準，檢查候選只在指定段內變動；段外必須與 baseline 逐段一致。
   private func isEligibleForRerank(
     _ path: Homa.CandidatePath,
-    baseline: Homa.CandidatePath
+    baseline: Homa.CandidatePath,
+    range: Range<Int>
   )
     -> Bool {
     validatedRerankScore(for: path) != nil
-      && rerankSegmentAllows(path, baseline: baseline)
+      && rerankSegmentAllows(path, baseline: baseline, range: range)
   }
 
   /// 以 Homa 正式計分規則重算整條路徑分數；任何座標／來源／保護 span／explicit 不合格即回 `nil`。
@@ -687,14 +873,107 @@ extension Homa.Assembler {
     return true
   }
 
+  /// P435：該段內以 `_` 開頭之字面讀音所佔的鍵座標。
+  private func rerankLiteralKeyPositions(
+    in range: Range<Int>,
+    baseline: Homa.CandidatePath
+  )
+    -> Set<Int> {
+    guard !range.isEmpty else { return [] }
+    var literalPositions = Set<Int>()
+    for (step, gram) in zip(baseline.steps, baseline.grams) {
+      let stepStart = step.position
+      let stepEnd = step.position + step.segLength
+      guard stepStart < range.upperBound, stepEnd > range.lowerBound else { continue }
+      guard gram.keyArray.contains(where: { $0.hasPrefix("_") }) else { continue }
+      for position in max(stepStart, range.lowerBound) ..< min(stepEnd, range.upperBound) {
+        literalPositions.insert(position)
+      }
+    }
+    return literalPositions
+  }
+
+  /// P435：該段是否整段皆為以 `_` 開頭之字面讀音（標點、空白等）。
+  private func rerankRangeIsLiteralOnly(
+    _ range: Range<Int>,
+    baseline: Homa.CandidatePath
+  )
+    -> Bool {
+    guard !range.isEmpty else { return false }
+    return rerankLiteralKeyPositions(in: range, baseline: baseline).count == range.count
+  }
+
+  /// P435：baseline 路徑中不可重排的鍵座標：literal、explicit 與 protected span 覆蓋處。
+  private func rerankPinnedKeyPositions(baseline: Homa.CandidatePath) -> Set<Int> {
+    guard baseline.steps.count == baseline.grams.count else { return [] }
+    var pinned = Set<Int>()
+    for (step, gram) in zip(baseline.steps, baseline.grams) {
+      let isLiteral = gram.keyArray.contains(where: { $0.hasPrefix("_") })
+      let node = config.segments[step.position][step.segLength]
+      let isExplicit = gram.isExplicit || (node?.isExplicitlyOverridden ?? false)
+      let overlapsProtected = config.protectedSpans.contains { span in
+        span.position < step.position + step.segLength && span.endPosition > step.position
+      }
+      guard isLiteral || isExplicit || overlapsProtected else { continue }
+      for position in step.position ..< step.position + step.segLength {
+        pinned.insert(position)
+      }
+    }
+    return pinned
+  }
+
+  /// P435：依 pinned 鍵切出所有連續語言段。
+  private func rerankSegments(
+    baseline: Homa.CandidatePath,
+    minimumLanguageKeys: Int
+  )
+    -> [Homa.RerankSegment] {
+    let keyCount = config.keys.count
+    guard keyCount > 0,
+          baseline.steps.count == baseline.grams.count,
+          validatedRerankScore(for: baseline) != nil
+    else { return [] }
+    let pinned = rerankPinnedKeyPositions(baseline: baseline)
+    var result = [Homa.RerankSegment]()
+    var start: Int?
+    for position in 0 ..< keyCount {
+      if pinned.contains(position) {
+        if let segmentStart = start {
+          if position - segmentStart >= minimumLanguageKeys {
+            result.append(Homa.RerankSegment(keyRange: segmentStart ..< position))
+          }
+          start = nil
+        }
+      } else if start == nil {
+        start = position
+      }
+    }
+    if let segmentStart = start, keyCount - segmentStart >= minimumLanguageKeys {
+      result.append(Homa.RerankSegment(keyRange: segmentStart ..< keyCount))
+    }
+    return result
+  }
+
   /// 游標所在段：優先取「以游標為終點」的段；游標在最左側時取第一段。
-  private func activeRerankSegmentRange() -> Range<Int>? {
+  /// P435：若游標段為純 literal（例如句末標點），改取左側最近的非 literal 語言段，
+  /// 讓 DOTF 仍可重排句身、同時由 literal 簽名與段界釘住標點。
+  private func activeRerankSegmentRange(baseline: Homa.CandidatePath) -> Range<Int>? {
     guard !config.keys.isEmpty else { return nil }
     let boundary = Homa.SegmentBoundary.resolve(config: config)
-    if let endingAtCursor = boundary.ranges.first(where: { $0.upperBound == config.cursor }) {
-      return endingAtCursor
+    let ranges = boundary.ranges
+    guard !ranges.isEmpty else { return nil }
+    let currentIndex = ranges.firstIndex(where: { $0.upperBound == config.cursor })
+      ?? ranges.firstIndex(where: { $0.contains(config.cursor) })
+    guard let currentIndex else { return nil }
+    var index = currentIndex
+    while index >= ranges.startIndex {
+      let candidate = ranges[index]
+      if !rerankRangeIsLiteralOnly(candidate, baseline: baseline) {
+        return candidate
+      }
+      index -= 1
     }
-    return boundary.ranges.first(where: { $0.contains(config.cursor) })
+    return nil
   }
 
   private func rerankStepsDoNotCross(
@@ -730,14 +1009,14 @@ extension Homa.Assembler {
     return signatures.sorted()
   }
 
-  /// P414：候選只能改動游標所在段；段外切段、字值與讀音都必須釘住 baseline。
+  /// P414：候選只能改動指定段；段外切段、字值與讀音都必須釘住 baseline。
   private func rerankSegmentAllows(
     _ path: Homa.CandidatePath,
-    baseline: Homa.CandidatePath
+    baseline: Homa.CandidatePath,
+    range: Range<Int>
   )
     -> Bool {
-    guard let range = activeRerankSegmentRange(),
-          rerankLiteralKeySignatures(path) == rerankLiteralKeySignatures(baseline),
+    guard rerankLiteralKeySignatures(path) == rerankLiteralKeySignatures(baseline),
           rerankStepsDoNotCross(range, steps: baseline.steps),
           rerankStepsDoNotCross(range, steps: path.steps)
     else { return false }

@@ -1084,6 +1084,86 @@ extension LibVanguardTestsRoot.InputHandlerTests {
       #expect(testSession.rerankContextForScheduling() == "溢出片段最終")
     }
 
+    @Test("P435 rerank context keeps punctuation and newlines intact")
+    func p435ContextKeepsPunctuationAndNewline() {
+      testSession.clearRerankContext()
+      defer {
+        testSession.clearRerankContext()
+        testClientProxy.clientContextText = nil
+        testClientProxy.markedRangeStorage = NSRange(location: NSNotFound, length: 0)
+      }
+
+      let punctuated = "舊句。新句，尾巴"
+      testClientProxy.clientContextText = punctuated
+      testClientProxy.markedRangeStorage = NSRange(
+        location: (punctuated as NSString).length,
+        length: 0
+      )
+      #expect(testSession.rerankContextForScheduling() == punctuated)
+
+      let multiline = "上一行\n第二行"
+      testClientProxy.clientContextText = multiline
+      testClientProxy.markedRangeStorage = NSRange(
+        location: (multiline as NSString).length,
+        length: 0
+      )
+      #expect(testSession.rerankContextForScheduling() == multiline)
+
+      testClientProxy.clientContextText = nil
+      testClientProxy.markedRangeStorage = NSRange(location: NSNotFound, length: 0)
+      testSession.clearRerankContext()
+      testSession.appendRerankContext("甲、乙")
+      #expect(testSession.rerankContextForScheduling() == "甲、乙")
+    }
+
+    @Test("P435 single-key segments never schedule DOTF")
+    func p435SingleKeySkipsScheduling() throws {
+      let env = testEnv!
+      let backend = P416RerankBackend(selectingIndex: 1)
+      let runtime = LXAssembly.RerankRuntime(backendFactory: { backend }, prefs: env.prefs)
+      env.host.rerankRuntime = { runtime }
+      env.prefs.useExternalReranker = true
+      defer {
+        testSession.resetRerankScheduling()
+        testSession.clearRerankContext()
+        env.prefs.useExternalReranker = false
+        runtime.free()
+      }
+
+      let gramsByReading: [String: [Homa.Gram]] = [
+        "ㄅㄚ˙": [
+          Homa.Gram(keyArray: ["ㄅㄚ˙"], current: "吧", probability: -1),
+          Homa.Gram(keyArray: ["ㄅㄚ˙"], current: "八", probability: -5),
+        ],
+        "_punct_。": [
+          Homa.Gram(keyArray: ["_punct_。"], current: "。", probability: -1),
+          Homa.Gram(keyArray: ["_punct_。"], current: "、", probability: -1),
+        ],
+      ]
+      for (keys, expected) in [(["ㄅㄚ˙"], "吧"), (["ㄅㄚ˙", "_punct_。"], "吧。")] {
+        let assembler = Homa.Assembler(gramQuerier: { keyArray in
+          guard keyArray.count == 1 else { return [] }
+          for value in keyArray[0].allValues {
+            if let grams = gramsByReading[value] { return grams }
+          }
+          return []
+        })
+        try keys.forEach { try assembler.insertKey($0) }
+        assembler.assemble()
+        testHandler.assembler = assembler
+        testSession.switchState(testHandler.generateStateOfInputting())
+        #expect(assembler.assembledSentence.values.joined() == expected)
+        #expect(assembler.rerankSegments().isEmpty)
+
+        testSession.rerankScheduleAfterTriage()
+        #expect(testSession.rerankCoordinator == nil)
+        #expect(backend.runCount == 0)
+        #expect(testClientProxy.contextQueryCount == 0)
+        #expect(assembler.assembledSentence.values.joined() == expected)
+        #expect(assembler.rerankOverlay == nil)
+      }
+    }
+
     @Test("P434 SCPC and cassette modes never schedule DOTF")
     func p434SCPCAndCassetteSkipScheduling() throws {
       let env = testEnv!
@@ -1117,6 +1197,61 @@ extension LibVanguardTestsRoot.InputHandlerTests {
       }
     }
 
+    @Test("P435 multi-sentence composition reranks every language segment")
+    func p435MultiSentenceRerankAppliesBothSegments() async throws {
+      let env = testEnv!
+      let backend = P416RerankBackend(selectingIndex: 1)
+      let runtime = LXAssembly.RerankRuntime(backendFactory: { backend }, prefs: env.prefs)
+      env.host.rerankRuntime = { runtime }
+      env.prefs.useExternalReranker = true
+      defer {
+        testSession.resetRerankScheduling()
+        testSession.clearRerankContext()
+        env.prefs.useExternalReranker = false
+        runtime.free()
+      }
+
+      let gramsByReading: [String: [Homa.Gram]] = [
+        "ㄋㄧˇ": [Homa.Gram(keyArray: ["ㄋㄧˇ"], current: "你", probability: -1)],
+        "ㄏㄠˇ": [
+          Homa.Gram(keyArray: ["ㄏㄠˇ"], current: "好", probability: -1),
+          Homa.Gram(keyArray: ["ㄏㄠˇ"], current: "郝", probability: -2),
+        ],
+        "_punct_。": [
+          Homa.Gram(keyArray: ["_punct_。"], current: "。", probability: -1),
+          Homa.Gram(keyArray: ["_punct_。"], current: "、", probability: -1),
+        ],
+      ]
+      let assembler = Homa.Assembler(gramQuerier: { keyArray in
+        guard keyArray.count == 1 else { return [] }
+        for value in keyArray[0].allValues {
+          if let grams = gramsByReading[value] { return grams }
+        }
+        return []
+      })
+      try ["ㄋㄧˇ", "ㄏㄠˇ", "_punct_。", "ㄋㄧˇ", "ㄏㄠˇ", "_punct_。"].forEach {
+        try assembler.insertKey($0)
+      }
+      assembler.assemble()
+      #expect(assembler.assembledSentence.values.joined() == "你好。你好。")
+      testHandler.assembler = assembler
+      testSession.switchState(testHandler.generateStateOfInputting())
+
+      testSession.rerankScheduleAfterTriage()
+      let coordinator = try #require(testSession.rerankCoordinator)
+      for _ in 0 ..< 400 {
+        if coordinator.completedCount == 1 { break }
+        try await Task.sleep(nanoseconds: 10_000_000)
+      }
+
+      #expect(coordinator.completedCount == 1)
+      #expect(coordinator.lastOutcome == .applied(selected: 1))
+      #expect(backend.runCount == 2)
+      #expect(assembler.assembledSentence.values.joined() == "你郝。你郝。")
+      #expect(testSession.state.displayedText == "你郝。你郝。")
+      #expect(assembler.assembledSentence.count { $0.keyArray.contains("_punct_。") } == 2)
+    }
+
     #if !os(Windows)
       @Test("P418 real process rerank applies through InputSession")
       func p418ProcessRerankEndToEnd() async throws {
@@ -1141,18 +1276,33 @@ extension LibVanguardTestsRoot.InputHandlerTests {
           env.host.rerankRuntime = { LXAssembly.RerankRuntime.shared }
         }
 
-        let grams = [
-          Homa.Gram(keyArray: ["ㄉㄜ˙"], current: "的", probability: -1),
-          Homa.Gram(keyArray: ["ㄉㄜ˙"], current: "得", probability: -2),
+        let gramsByReading: [String: [Homa.Gram]] = [
+          "ㄉㄜ˙": [
+            Homa.Gram(keyArray: ["ㄉㄜ˙"], current: "的", probability: -1),
+            Homa.Gram(keyArray: ["ㄉㄜ˙"], current: "得", probability: -2),
+          ],
+          "ㄋㄧˇ": [
+            Homa.Gram(keyArray: ["ㄋㄧˇ"], current: "你", probability: -1),
+          ],
         ]
-        let assembler = Homa.Assembler(gramQuerier: { _ in grams })
+        let assembler = Homa.Assembler(gramQuerier: { keyArray in
+          guard keyArray.count == 1 else { return [] }
+          for value in keyArray[0].allValues {
+            if let grams = gramsByReading[value] { return grams }
+          }
+          return []
+        })
         try assembler.insertKey(["ㄉㄜ˙"])
+        try assembler.insertKey(["ㄋㄧˇ"])
         assembler.assemble()
         testHandler.assembler = assembler
         testSession.switchState(testHandler.generateStateOfInputting())
         let baseline = assembler.assembledSentence.values.joined()
-        #expect(baseline == "的")
-        #expect(assembler.eligibleRerankCandidates()?.count == 2)
+        let candidates = try #require(assembler.eligibleRerankCandidates(limit: 16))
+        let selected = try #require(candidates.dropFirst().first)
+        #expect(baseline == "的你")
+        #expect(candidates.count == 2)
+        #expect(selected.text != baseline)
 
         testSession.rerankScheduleAfterTriage()
         let coordinator = try #require(testSession.rerankCoordinator)
@@ -1163,8 +1313,8 @@ extension LibVanguardTestsRoot.InputHandlerTests {
 
         #expect(coordinator.completedCount == 1)
         #expect(coordinator.lastOutcome == .applied(selected: 1))
-        #expect(assembler.assembledSentence.values.joined() == "得")
-        #expect(testSession.state.displayedText == "得")
+        #expect(assembler.assembledSentence.values.joined() == selected.text)
+        #expect(testSession.state.displayedText == selected.text)
         #expect(assembler.rerankOverlay != nil)
       }
     #endif

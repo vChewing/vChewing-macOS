@@ -67,6 +67,7 @@ extension InputSession {
 
   /// P416：挑選本次 rerank 的 context；優先讀客體，讀不到才回自記緩衝。
   ///
+  /// P435：前文不切在標點或換行；整段前文原樣保留（上限 256），由模型端視窗決定截法。
   /// PCB 溢出尚未結算時直接用自記緩衝，避免與客體已含的同一段前文重複。
   func rerankContextForScheduling() -> String {
     guard !hasPendingRerankCompositionText else { return rerankContext }
@@ -88,7 +89,8 @@ extension InputSession {
 
   /// 所有 rerank 的共同硬閘門；關閉、per-app、Secure Input 與無組字一律不排程。
   /// P433：狂打模式改由 Session 的 idle 排程與 copilot overlay 保留機制處理，不再整模式排除。
-  /// P434：SCPC（逐字選字）與 CIN（磁帶）模式不使用 DOTF，於此硬排除。
+  /// P434：SCPC（逐字選字）與 CIN（磁帶）模式不使用 DOTF。
+  /// P435：至少要有一個可重排語言段。
   private var isRerankGateOpen: Bool {
     guard prefs.useExternalReranker else { return false }
     guard !prefs.useSCPCTypingMode, !prefs.cassetteEnabled else { return false }
@@ -96,7 +98,7 @@ extension InputSession {
     guard !isSecureEventInputEnabledProvider() else { return false }
     guard let proxy = clientProxy, proxy.hasClient() else { return false }
     guard let inputHandler else { return false }
-    guard inputHandler.assembler.length > 0 else { return false }
+    guard !inputHandler.assembler.rerankSegments().isEmpty else { return false }
     guard !clientBundleIdentifier.isEmpty else { return false }
     guard !prefs.externalRerankerDisabledClients.contains(clientBundleIdentifier) else { return false }
     return true

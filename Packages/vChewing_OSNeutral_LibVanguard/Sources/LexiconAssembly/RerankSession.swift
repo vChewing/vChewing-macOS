@@ -34,28 +34,59 @@ extension LXAssembly {
     case other(String)
   }
 
-  /// 主執行緒取得的唯讀 rerank 輸入快照；背景 compute 只讀此值，不碰組字器。
+  /// P435：一個語言段的唯讀 rerank 輸入；`candidates` 是完整路徑，`requestCandidates` 只含該段。
+  public struct RerankSegmentRequest: Sendable {
+    // MARK: Lifecycle
+
+    nonisolated public init(
+      segment: Homa.RerankSegment,
+      candidates: [Homa.CandidatePath],
+      requestCandidates: [Homa.CandidatePath],
+      readingChain: [String]
+    ) {
+      self.segment = segment
+      self.candidates = candidates
+      self.requestCandidates = requestCandidates
+      self.readingChain = readingChain
+    }
+
+    // MARK: Public
+
+    nonisolated public let segment: Homa.RerankSegment
+    nonisolated public let candidates: [Homa.CandidatePath]
+    nonisolated public let requestCandidates: [Homa.CandidatePath]
+    nonisolated public let readingChain: [String]
+  }
+
+  /// P435：主執行緒取得的唯讀 rerank 輸入快照；背景 compute 只讀此值，不碰組字器。
+  /// 一次快照涵蓋整條組字中所有可重排的語言段。
   public struct RerankRequestSnapshot: Sendable {
     // MARK: Lifecycle
 
     nonisolated public init(
       generation: Int,
       epoch: Int,
-      candidates: [Homa.CandidatePath],
-      request: Homa.RerankRequest
+      baseline: Homa.CandidatePath,
+      context: String,
+      tasks: [RerankSegmentRequest]
     ) {
       self.generation = generation
       self.epoch = epoch
-      self.candidates = candidates
-      self.request = request
+      self.baseline = baseline
+      self.context = context
+      self.tasks = tasks
     }
 
     // MARK: Public
 
     nonisolated public let generation: Int
     nonisolated public let epoch: Int
-    nonisolated public let candidates: [Homa.CandidatePath]
-    nonisolated public let request: Homa.RerankRequest
+    nonisolated public let baseline: Homa.CandidatePath
+    nonisolated public let context: String
+    nonisolated public let tasks: [RerankSegmentRequest]
+
+    /// 相容舊 API：第一段的完整候選。
+    public var candidates: [Homa.CandidatePath] { tasks.first?.candidates ?? [] }
   }
 
   /// `prepare` 的結果：不合格時直接收斂成 outcome，合格時才進入背景 compute。
@@ -68,7 +99,32 @@ extension LXAssembly {
   public enum RerankComputationResult: Equatable, Sendable {
     case skippedByTau
     case selected(Int)
+    case selectedBatch([Int])
     case failed(RerankFailure)
+  }
+
+  /// P435：單一語言段的 compute 結果。
+  public struct RerankTaskComputation: Equatable, Sendable {
+    // MARK: Lifecycle
+
+    nonisolated public init(
+      segment: Homa.RerankSegment,
+      candidates: [Homa.CandidatePath],
+      selectedIndex: Int,
+      skippedByTau: Bool
+    ) {
+      self.segment = segment
+      self.candidates = candidates
+      self.selectedIndex = selectedIndex
+      self.skippedByTau = skippedByTau
+    }
+
+    // MARK: Public
+
+    nonisolated public let segment: Homa.RerankSegment
+    nonisolated public let candidates: [Homa.CandidatePath]
+    nonisolated public let selectedIndex: Int
+    nonisolated public let skippedByTau: Bool
   }
 
   /// 背景 compute 回傳的不可變結果；只有主執行緒的 `apply` 可以把它寫入組字器。
@@ -78,12 +134,12 @@ extension LXAssembly {
     nonisolated public init(
       generation: Int,
       epoch: Int,
-      candidates: [Homa.CandidatePath],
+      tasks: [RerankTaskComputation],
       result: RerankComputationResult
     ) {
       self.generation = generation
       self.epoch = epoch
-      self.candidates = candidates
+      self.tasks = tasks
       self.result = result
     }
 
@@ -91,8 +147,11 @@ extension LXAssembly {
 
     nonisolated public let generation: Int
     nonisolated public let epoch: Int
-    nonisolated public let candidates: [Homa.CandidatePath]
+    nonisolated public let tasks: [RerankTaskComputation]
     nonisolated public let result: RerankComputationResult
+
+    /// 相容舊 API：第一段的完整候選。
+    public var candidates: [Homa.CandidatePath] { tasks.first?.candidates ?? [] }
   }
 
   /// 把「取候選 → 模型排序 → apply」串成一條；`isEnabled` 預設 false。
@@ -166,22 +225,39 @@ extension LXAssembly {
       guard !prefs.useSCPCTypingMode, !prefs.cassetteEnabled else {
         return .skip(.disabled)
       }
-      guard let candidates = assembler.eligibleRerankCandidates(limit: candidateLimit),
-            !candidates.isEmpty
+      // P435：DOTF 以語言段為重排單位；少於兩個語言鍵的段不重排。
+      let segments = assembler.rerankSegments()
+      guard !segments.isEmpty,
+            let baseline = assembler.nBest(limit: 1).first
       else {
         return .skip(.noEligibleCandidates)
       }
-      let generation = assembler.rerankGeneration
-      let request = Homa.RerankRequest(
-        context: context,
-        readingChain: candidates[0].readingKeys.flatMap { $0 },
-        candidates: candidates
-      )
+      var tasks = [RerankSegmentRequest]()
+      for segment in segments {
+        guard let candidates = assembler.eligibleRerankCandidates(
+          for: segment,
+          limit: candidateLimit
+        ),
+          !candidates.isEmpty
+        else { continue }
+        let requestCandidates = candidates.compactMap {
+          assembler.rerankSegmentPath(of: $0, in: segment)
+        }
+        guard requestCandidates.count == candidates.count else { continue }
+        tasks.append(RerankSegmentRequest(
+          segment: segment,
+          candidates: candidates,
+          requestCandidates: requestCandidates,
+          readingChain: requestCandidates[0].readingKeys.flatMap { $0 }
+        ))
+      }
+      guard !tasks.isEmpty else { return .skip(.noEligibleCandidates) }
       let snapshot = RerankRequestSnapshot(
-        generation: generation,
+        generation: assembler.rerankGeneration,
         epoch: holder.epoch,
-        candidates: candidates,
-        request: request
+        baseline: baseline,
+        context: context,
+        tasks: tasks
       )
       return .ready(snapshot)
     }
@@ -232,19 +308,37 @@ extension LXAssembly {
       case .skippedByTau:
         return .skippedByTau
       case let .selected(selected):
-        guard computation.candidates.indices.contains(selected) else {
+        guard computation.tasks.count == 1,
+              let task = computation.tasks.first,
+              task.candidates.indices.contains(selected)
+        else {
           return .failed(.invalidOutput)
         }
-        do {
-          _ = try assembler.apply(
-            path: computation.candidates[selected],
-            generation: computation.generation,
-            precommit: precommit
-          )
-          return .applied(selected: selected)
-        } catch {
-          return .failed(Self.failure(for: error))
+        return applySelections(
+          [(task.segment, task.candidates[selected])],
+          selected: selected,
+          generation: computation.generation,
+          to: assembler,
+          precommit: precommit
+        )
+      case let .selectedBatch(indices):
+        guard indices.count == computation.tasks.count else {
+          return .failed(.invalidOutput)
         }
+        var selections = [(Homa.RerankSegment, Homa.CandidatePath)]()
+        for (task, index) in zip(computation.tasks, indices) {
+          guard task.candidates.indices.contains(index) else {
+            return .failed(.invalidOutput)
+          }
+          selections.append((task.segment, task.candidates[index]))
+        }
+        return applySelections(
+          selections,
+          selected: indices.first ?? 0,
+          generation: computation.generation,
+          to: assembler,
+          precommit: precommit
+        )
       case let .failed(failure):
         return .failed(failure)
       }
@@ -275,13 +369,29 @@ extension LXAssembly {
       case .skippedByTau:
         return .skippedByTau
       case let .selected(selected):
-        guard computation.candidates.indices.contains(selected) else {
+        guard computation.tasks.count == 1,
+              let task = computation.tasks.first,
+              task.candidates.indices.contains(selected)
+        else {
           return .failed(.invalidOutput)
         }
-        guard assembler.isEligibleForRerank(computation.candidates[selected]) else {
+        guard assembler.isEligibleForRerank(task.candidates[selected], for: task.segment) else {
           return .failed(.rejected)
         }
         return .diagnosed(selected: selected)
+      case let .selectedBatch(indices):
+        guard indices.count == computation.tasks.count else {
+          return .failed(.invalidOutput)
+        }
+        for (task, index) in zip(computation.tasks, indices) {
+          guard task.candidates.indices.contains(index) else {
+            return .failed(.invalidOutput)
+          }
+          guard assembler.isEligibleForRerank(task.candidates[index], for: task.segment) else {
+            return .failed(.rejected)
+          }
+        }
+        return .diagnosed(selected: indices.first ?? 0)
       case let .failed(failure):
         return .failed(failure)
       }
@@ -512,38 +622,130 @@ extension LXAssembly {
       factory: BackendFactory
     )
       -> RerankComputation {
-      func make(_ result: RerankComputationResult) -> RerankComputation {
+      func make(
+        _ result: RerankComputationResult,
+        tasks: [RerankTaskComputation] = []
+      )
+        -> RerankComputation {
         RerankComputation(
           generation: snapshot.generation,
           epoch: snapshot.epoch,
-          candidates: snapshot.candidates,
+          tasks: tasks,
           result: result
         )
       }
       guard holder.epoch == snapshot.epoch else {
         return make(.failed(.staleGeneration))
       }
+      let policy: RerankPolicy
       do {
-        let policy = try holder.backend(factory: factory).policy
-        let hostScores = snapshot.candidates.map(\.score)
-        if policy.shouldSkipByTau(hostScores: hostScores) {
-          return make(.skippedByTau)
-        }
-        let backend = try holder.preparedBackend(factory: factory)
-        let job = try backend.take(snapshot.request, generation: snapshot.generation)
-        let result = try backend.run(job)
-        let scores = try snapshot.request.validatedScores(try backend.apply(result, to: job))
-        guard let selected = policy.selectedIndex(
-          hostScores: hostScores,
-          modelScores: scores
-        )
-        else {
-          return make(.failed(.rejected))
-        }
-        return make(.selected(selected))
+        policy = try holder.backend(factory: factory).policy
       } catch {
         return make(.failed(failure(for: error)))
       }
+      var entries = zip(snapshot.baseline.steps, snapshot.baseline.grams).map { item in
+        (position: item.0.position, gram: item.1)
+      }
+      var taskComputations = [RerankTaskComputation]()
+      var selectedIndices = [Int]()
+      for task in snapshot.tasks {
+        guard holder.epoch == snapshot.epoch else {
+          return make(.failed(.staleGeneration))
+        }
+        let hostScores = task.candidates.map(\.score)
+        if policy.shouldSkipByTau(hostScores: hostScores) {
+          taskComputations.append(RerankTaskComputation(
+            segment: task.segment,
+            candidates: task.candidates,
+            selectedIndex: 0,
+            skippedByTau: true
+          ))
+          selectedIndices.append(0)
+          continue
+        }
+        do {
+          let before = renderContextBefore(task.segment.keyRange.lowerBound, entries: entries)
+          let request = Homa.RerankRequest(
+            context: snapshot.context + before,
+            readingChain: task.readingChain,
+            candidates: task.requestCandidates
+          )
+          let backend = try holder.preparedBackend(factory: factory)
+          let job = try backend.take(request, generation: snapshot.generation)
+          let result = try backend.run(job)
+          let scores = try request.validatedScores(try backend.apply(result, to: job))
+          guard let selected = policy.selectedIndex(
+            hostScores: hostScores,
+            modelScores: scores
+          )
+          else {
+            return make(.failed(.rejected))
+          }
+          taskComputations.append(RerankTaskComputation(
+            segment: task.segment,
+            candidates: task.candidates,
+            selectedIndex: selected,
+            skippedByTau: false
+          ))
+          selectedIndices.append(selected)
+          entries = replacingEntries(
+            entries,
+            in: task.segment.keyRange,
+            with: task.candidates[selected]
+          )
+        } catch let error as RerankBackendError {
+          switch error {
+          case .syllableCountOutOfRange, .tooManyCandidates:
+            // 單段超出模型範圍時該段維持 baseline，其餘段照常。
+            taskComputations.append(RerankTaskComputation(
+              segment: task.segment,
+              candidates: task.candidates,
+              selectedIndex: 0,
+              skippedByTau: true
+            ))
+            selectedIndices.append(0)
+          default:
+            return make(.failed(failure(for: error)))
+          }
+        } catch {
+          return make(.failed(failure(for: error)))
+        }
+      }
+      let result: RerankComputationResult
+      if taskComputations.allSatisfy({ $0.skippedByTau }) {
+        result = .skippedByTau
+      } else if taskComputations.count == 1 {
+        result = .selected(selectedIndices[0])
+      } else {
+        result = .selectedBatch(selectedIndices)
+      }
+      return make(result, tasks: taskComputations)
+    }
+
+    nonisolated private static func renderContextBefore(
+      _ lowerBound: Int,
+      entries: [(position: Int, gram: Homa.GramInPath)]
+    )
+      -> String {
+      entries.filter { $0.position < lowerBound }.map { $0.gram.value }.joined()
+    }
+
+    nonisolated private static func replacingEntries(
+      _ entries: [(position: Int, gram: Homa.GramInPath)],
+      in range: Range<Int>,
+      with path: Homa.CandidatePath
+    )
+      -> [(position: Int, gram: Homa.GramInPath)] {
+      var result = entries.filter {
+        $0.position < range.lowerBound || $0.position >= range.upperBound
+      }
+      for (step, gram) in zip(path.steps, path.grams) {
+        let end = step.position + step.segLength
+        guard step.position >= range.lowerBound, end <= range.upperBound else { continue }
+        result.append((position: step.position, gram: gram))
+      }
+      result.sort { $0.position < $1.position }
+      return result
     }
 
     nonisolated private static func failure(for error: Error) -> RerankFailure {
@@ -567,6 +769,27 @@ extension LXAssembly {
         }
       }
       return .other(String(describing: error))
+    }
+
+    private func applySelections(
+      _ selections: [(Homa.RerankSegment, Homa.CandidatePath)],
+      selected: Int,
+      generation: Int,
+      to assembler: Homa.Assembler,
+      precommit: ((Homa.CandidatePath, Int) throws -> ())?
+    )
+      -> RerankOutcome {
+      do {
+        _ = try assembler.apply(
+          segments: selections.map { $0.0 },
+          paths: selections.map { $0.1 },
+          generation: generation,
+          precommit: precommit
+        )
+        return .applied(selected: selected)
+      } catch {
+        return .failed(Self.failure(for: error))
+      }
     }
   }
 }

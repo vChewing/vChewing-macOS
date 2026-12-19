@@ -245,6 +245,32 @@ struct RerankSessionTests {
     #expect(backend.prepareCount == 0)
   }
 
+  @Test("Single-key segments and trailing literals skip rerank before preparing")
+  func singleKeySegmentsSkipRerank() throws {
+    let prefs = makeEnabledPrefs()
+    for keys in [["ㄅㄚ˙"], ["ㄅㄚ˙", "_punct_。"]] {
+      let mockLX = TestLX(rawData: """
+      ㄅㄚ˙ 吧 -1
+      ㄅㄚ˙ 八 -5
+      _punct_。 。 -1
+      _punct_。 、 -1
+      """)
+      let assembler = Homa.Assembler(gramQuerier: { mockLX.queryGrams($0) })
+      try keys.forEach { try assembler.insertKey($0) }
+      assembler.assemble()
+      let before = assembler.assembledSentence
+      let backend = FakeRerankBackend(mode: .scores([0, 10]))
+      let session = LXAssembly.RerankSession(backend: backend, prefs: prefs)
+
+      let outcome = session.rerank(assembler, context: "")
+
+      #expect(outcome == .noEligibleCandidates)
+      #expect(backend.prepareCount == 0)
+      #expect(backend.runCount == 0)
+      #expect(assembler.assembledSentence == before)
+    }
+  }
+
   @Test("SCPC and cassette modes skip rerank before preparing")
   func scpcAndCassetteSkipRerank() throws {
     for mode in ["scpc", "cassette"] {
@@ -266,6 +292,121 @@ struct RerankSessionTests {
       #expect(backend.runCount == 0, "mode = \(mode)")
       #expect(assembler.assembledSentence == before, "mode = \(mode)")
     }
+  }
+
+  @Test("Trailing literal stays pinned while the preceding segment reranks")
+  func trailingLiteralSegmentRerank() throws {
+    let prefs = makeEnabledPrefs()
+    let mockLX = TestLX(rawData: """
+    ㄋㄧˇ 你 -1
+    ㄏㄠˇ 好 -1
+    ㄏㄠˇ 郝 -2
+    _punct_。 。 -1
+    _punct_。 、 -1
+    """)
+    let assembler = Homa.Assembler(gramQuerier: { mockLX.queryGrams($0) })
+    try ["ㄋㄧˇ", "ㄏㄠˇ", "_punct_。"].forEach { try assembler.insertKey($0) }
+    assembler.assemble()
+    let candidates = try #require(assembler.eligibleRerankCandidates(limit: 16))
+    let targetIndex = try #require(candidates.firstIndex { $0.text == "你郝。" })
+    var scores = Array(repeating: 0.0, count: candidates.count)
+    scores[targetIndex] = 10
+    let backend = FakeRerankBackend(mode: .scores(scores))
+    let session = LXAssembly.RerankSession(backend: backend, prefs: prefs)
+
+    let outcome = session.rerank(assembler, context: "")
+
+    #expect(outcome == .applied(selected: targetIndex))
+    #expect(assembler.assembledSentence.values.joined() == "你郝。")
+    let literalGram = try #require(assembler.assembledSentence.first {
+      $0.keyArray.contains("_punct_。")
+    })
+    #expect(literalGram.value == "。")
+    #expect(literalGram.keyArray == ["_punct_。"])
+  }
+
+  @Test("Multi-sentence rerank scopes each request to its segment and chains context")
+  func multiSentenceRerankScopesAndChainsContext() throws {
+    let prefs = makeEnabledPrefs()
+    let mockLX = TestLX(rawData: """
+    ㄋㄧˇ 你 -1
+    ㄏㄠˇ 好 -1
+    ㄏㄠˇ 郝 -2
+    _punct_。 。 -1
+    _punct_。 、 -1
+    """)
+    let assembler = Homa.Assembler(gramQuerier: { mockLX.queryGrams($0) })
+    try ["ㄋㄧˇ", "ㄏㄠˇ", "_punct_。", "ㄋㄧˇ", "ㄏㄠˇ", "_punct_。"].forEach {
+      try assembler.insertKey($0)
+    }
+    assembler.assemble()
+    let segments = assembler.rerankSegments()
+    #expect(segments.count == 2)
+    let firstCandidates = try #require(
+      assembler.eligibleRerankCandidates(for: segments[0], limit: 16)
+    )
+    let secondCandidates = try #require(
+      assembler.eligibleRerankCandidates(for: segments[1], limit: 16)
+    )
+    let firstTarget = try #require(firstCandidates.firstIndex { $0.text == "你郝。你好。" })
+    let secondTarget = try #require(secondCandidates.firstIndex { $0.text == "你好。你郝。" })
+    var firstScores = Array(repeating: 0.0, count: firstCandidates.count)
+    firstScores[firstTarget] = 10
+    var secondScores = Array(repeating: 0.0, count: secondCandidates.count)
+    secondScores[secondTarget] = 10
+    let backend = FakeRerankBackend(mode: .batches([firstScores, secondScores]))
+    let session = LXAssembly.RerankSession(backend: backend, prefs: prefs)
+
+    let outcome = session.rerank(assembler, context: "前文")
+
+    #expect(outcome == .applied(selected: firstTarget))
+    #expect(assembler.assembledSentence.values.joined() == "你郝。你郝。")
+    #expect(backend.runCount == 2)
+    let requests = backend.requests
+    #expect(requests.count == 2)
+    for request in requests {
+      #expect(request.candidates.allSatisfy { !$0.text.contains("。") })
+      #expect(request.readingChain == ["ㄋㄧˇ", "ㄏㄠˇ"])
+    }
+    #expect(requests[0].context == "前文")
+    #expect(requests[1].context == "前文你郝。")
+    #expect(assembler.rerankOverlay?.text == "你郝。你郝。")
+    #expect(assembler.assembledSentence.count { $0.keyArray.contains("_punct_。") } == 2)
+  }
+
+  @Test("Multi-sentence backend failure fails open for the whole batch")
+  func multiSentenceBackendFailureFailsOpen() throws {
+    let prefs = makeEnabledPrefs()
+    let mockLX = TestLX(rawData: """
+    ㄋㄧˇ 你 -1
+    ㄏㄠˇ 好 -1
+    ㄏㄠˇ 郝 -2
+    _punct_。 。 -1
+    _punct_。 、 -1
+    """)
+    let assembler = Homa.Assembler(gramQuerier: { mockLX.queryGrams($0) })
+    try ["ㄋㄧˇ", "ㄏㄠˇ", "_punct_。", "ㄋㄧˇ", "ㄏㄠˇ", "_punct_。"].forEach {
+      try assembler.insertKey($0)
+    }
+    assembler.assemble()
+    let before = assembler.assembledSentence
+    let segments = assembler.rerankSegments()
+    let firstCandidates = try #require(
+      assembler.eligibleRerankCandidates(for: segments[0], limit: 16)
+    )
+    let firstTarget = try #require(firstCandidates.firstIndex { $0.text == "你郝。你好。" })
+    var firstScores = Array(repeating: 0.0, count: firstCandidates.count)
+    firstScores[firstTarget] = 10
+    let backend = FakeRerankBackend(mode: .batches([firstScores, [1.0]]))
+    let session = LXAssembly.RerankSession(backend: backend, prefs: prefs)
+
+    let outcome = session.rerank(assembler, context: "前文")
+
+    #expect(outcome == .failed(.rejected))
+    #expect(backend.runCount == 2)
+    #expect(assembler.assembledSentence == before)
+    #expect(assembler.assembledSentence.values.joined() == "你好。你好。")
+    #expect(assembler.rerankOverlay == nil)
   }
 
   @Test("Per-client disabled list gates enablement")
@@ -324,6 +465,7 @@ final class FakeRerankBackend: LXAssembly.RerankBackend, @unchecked Sendable {
 
   enum Mode: Sendable {
     case scores([Double])
+    case batches([[Double]])
     case failure(LXAssembly.RerankBackendError)
   }
 
@@ -341,6 +483,16 @@ final class FakeRerankBackend: LXAssembly.RerankBackend, @unchecked Sendable {
     return runCountStorage
   }
 
+  nonisolated var requests: [Homa.RerankRequest] {
+    lock.lock()
+    defer { lock.unlock() }
+    return requestsStorage
+  }
+
+  nonisolated var lastRequest: Homa.RerankRequest? {
+    requests.last
+  }
+
   nonisolated func prepare() throws {
     lock.lock()
     defer { lock.unlock() }
@@ -352,7 +504,10 @@ final class FakeRerankBackend: LXAssembly.RerankBackend, @unchecked Sendable {
     generation: Int
   ) throws
     -> LXAssembly.RerankJob {
-    LXAssembly.RerankJob(request: request, generation: generation)
+    lock.lock()
+    requestsStorage.append(request)
+    lock.unlock()
+    return LXAssembly.RerankJob(request: request, generation: generation)
   }
 
   nonisolated func run(_ job: LXAssembly.RerankJob) throws -> LXAssembly.RerankResult {
@@ -360,8 +515,16 @@ final class FakeRerankBackend: LXAssembly.RerankBackend, @unchecked Sendable {
     defer { lock.unlock() }
     runCountStorage += 1
     switch mode {
-    case let .failure(error): throw error
+    case let .failure(error):
+      throw error
     case let .scores(scores):
+      return LXAssembly.RerankResult(
+        generation: job.generation,
+        scores: scores
+      )
+    case let .batches(batches):
+      let index = min(runCountStorage - 1, max(batches.count - 1, 0))
+      let scores = batches.isEmpty ? [] : batches[index]
       return LXAssembly.RerankResult(
         generation: job.generation,
         scores: scores
@@ -386,6 +549,7 @@ final class FakeRerankBackend: LXAssembly.RerankBackend, @unchecked Sendable {
   private let lock = NSLock()
   nonisolated(unsafe) private var prepareCountStorage = 0
   nonisolated(unsafe) private var runCountStorage = 0
+  nonisolated(unsafe) private var requestsStorage = [Homa.RerankRequest]()
 }
 
 // MARK: - Counter

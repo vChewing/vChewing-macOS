@@ -112,7 +112,11 @@
             actual: request.readingChain.count
           )
         }
-        let context = String(request.context.prefix(manifest.contextRunes))
+        // P435：上下文保留最靠近目前語言段的部分（取尾端 window），與 helper 端一致。
+        let scalars = Array(request.context.unicodeScalars)
+        let context = scalars.count <= manifest.contextRunes
+          ? request.context
+          : String(String.UnicodeScalarView(scalars.suffix(manifest.contextRunes)))
         let truncated = Homa.RerankRequest(
           context: context,
           readingChain: request.readingChain,

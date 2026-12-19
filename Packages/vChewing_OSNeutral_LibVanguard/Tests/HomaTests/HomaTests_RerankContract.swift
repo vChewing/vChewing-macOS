@@ -113,6 +113,104 @@ extension HomaTestsRoot {
       }
     }
 
+    @Test("rerank segments split the whole composition at literals")
+    func testRerankSegmentsClauseScope() throws {
+      let assembler = try makeTwoSentenceAssembler()
+      let segments = assembler.rerankSegments()
+      #expect(segments.map(\.keyRange) == [0 ..< 2, 3 ..< 5])
+      #expect(segments.allSatisfy { $0.languageKeyCount == 2 })
+      let second = try #require(segments.last)
+      let candidates = try #require(assembler.eligibleRerankCandidates(for: second, limit: 16))
+      #expect(candidates.allSatisfy { $0.text.hasPrefix("你好。") })
+      let target = try #require(candidates.first { $0.text == "你好。你郝。" })
+      let content = try #require(assembler.rerankSegmentContent(of: target, in: second))
+      #expect(content.text == "你郝")
+      #expect(content.readingKeys == [["ㄋㄧˇ"], ["ㄏㄠˇ"]])
+      let local = try #require(assembler.rerankSegmentPath(of: target, in: second))
+      #expect(local.text == "你郝")
+      #expect(local.steps.map(\.position) == [0, 1])
+    }
+
+    @Test("segments ignore single-language-key runs and trailing literals")
+    func testSegmentsRequireTwoLanguageKeys() throws {
+      let mockLX = TestLX(rawData: """
+      ㄅㄚ˙ 吧 -1
+      ㄅㄚ˙ 八 -5
+      _punct_。 。 -1
+      _punct_。 、 -1
+      """)
+      let assembler = Homa.Assembler(gramQuerier: { mockLX.queryGrams($0) })
+      try ["ㄅㄚ˙", "_punct_。"].forEach { try assembler.insertKey($0) }
+      assembler.assemble()
+      #expect(assembler.assembledSentence.values.joined() == "吧。")
+      #expect(assembler.rerankSegments().isEmpty)
+    }
+
+    @Test("multi-segment selection applies in one transaction")
+    func testMultiSegmentApply() throws {
+      let assembler = try makeTwoSentenceAssembler()
+      let segments = assembler.rerankSegments()
+      #expect(segments.count == 2)
+      let firstCandidates = try #require(
+        assembler.eligibleRerankCandidates(for: segments[0], limit: 16)
+      )
+      let secondCandidates = try #require(
+        assembler.eligibleRerankCandidates(for: segments[1], limit: 16)
+      )
+      let changedFirst = try #require(firstCandidates.first { $0.text == "你郝。你好。" })
+      let changedSecond = try #require(secondCandidates.first { $0.text == "你好。你郝。" })
+      let generation = assembler.rerankGeneration
+      let applied = try assembler.apply(
+        segments: segments,
+        paths: [changedFirst, changedSecond],
+        generation: generation
+      )
+      #expect(applied.values.joined() == "你郝。你郝。")
+      #expect(assembler.assembledSentence.values.joined() == "你郝。你郝。")
+      #expect(assembler.rerankOverlay != nil)
+      #expect(assembler.assembledSentence.count { $0.keyArray.contains("_punct_。") } == 2)
+    }
+
+    @Test("multi-segment selection rejects crossed paths and rolls back")
+    func testMultiSegmentApplyRejectsCrossedPaths() throws {
+      let assembler = try makeTwoSentenceAssembler()
+      let segments = assembler.rerankSegments()
+      let firstCandidates = try #require(
+        assembler.eligibleRerankCandidates(for: segments[0], limit: 16)
+      )
+      let secondCandidates = try #require(
+        assembler.eligibleRerankCandidates(for: segments[1], limit: 16)
+      )
+      let changedFirst = try #require(firstCandidates.first { $0.text == "你郝。你好。" })
+      let changedSecond = try #require(secondCandidates.first { $0.text == "你好。你郝。" })
+      let generation = assembler.rerankGeneration
+      #expect(throws: Homa.RerankApplyError.ineligiblePath) {
+        try assembler.apply(
+          segments: segments,
+          paths: [changedFirst, changedFirst],
+          generation: generation
+        )
+      }
+      #expect(throws: Homa.RerankApplyError.ineligiblePath) {
+        try assembler.apply(
+          segments: segments,
+          paths: [changedFirst, changedSecond],
+          generation: generation,
+          precommit: { _, _ in throw Homa.RerankApplyError.ineligiblePath }
+        )
+      }
+      #expect(assembler.assembledSentence.values.joined() == "你好。你好。")
+      #expect(assembler.rerankOverlay == nil)
+    }
+
+    @Test("protected spans keep their keys pinned out of rerank segments")
+    func testProtectedSpanSplitsSegments() throws {
+      let assembler = try makeTwoSentenceAssembler()
+      #expect(assembler.protectSpan(at: 0, length: 1, matching: "你"))
+      let segments = assembler.rerankSegments()
+      #expect(segments.map(\.keyRange) == [3 ..< 5])
+    }
+
     @Test("explicit baseline skips the whole rerank")
     func testExplicitBaselineSkips() throws {
       let assembler = try makeAssembler(rawData: """
@@ -131,6 +229,7 @@ extension HomaTestsRoot {
       #expect(baseline.grams.contains(where: { $0.isExplicit }))
       #expect(!assembler.isEligibleForRerank(baseline))
       #expect(assembler.eligibleRerankCandidates() == nil)
+      #expect(assembler.rerankSegments().isEmpty)
     }
 
     @Test("explicit baseline with a protected span stays eligible")
@@ -201,6 +300,22 @@ extension HomaTestsRoot {
         Homa.CandidatePath(steps: [], grams: [], score: 0)
       }
       return Homa.RerankRequest(context: "", readingChain: [], candidates: candidates)
+    }
+
+    private func makeTwoSentenceAssembler() throws -> Homa.Assembler {
+      let mockLX = TestLX(rawData: """
+      ㄋㄧˇ 你 -1
+      ㄏㄠˇ 好 -1
+      ㄏㄠˇ 郝 -2
+      _punct_。 。 -1
+      _punct_。 、 -1
+      """)
+      let assembler = Homa.Assembler(gramQuerier: { mockLX.queryGrams($0) })
+      try ["ㄋㄧˇ", "ㄏㄠˇ", "_punct_。", "ㄋㄧˇ", "ㄏㄠˇ", "_punct_。"].forEach {
+        try assembler.insertKey($0)
+      }
+      assembler.assemble()
+      return assembler
     }
 
     private func makeAssembler(rawData: String, keys: [String]? = nil) throws -> Homa.Assembler {

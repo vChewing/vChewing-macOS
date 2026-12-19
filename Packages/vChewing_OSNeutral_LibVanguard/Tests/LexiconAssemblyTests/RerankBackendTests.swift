@@ -96,6 +96,31 @@
       backend.free()
     }
 
+    @Test("Process backend keeps the most recent context window")
+    func testProcessContextTruncatesToSuffix() throws {
+      let fixture = try Fixture(script: Fixture.identityScript(generation: 7))
+      let backend = try LXAssembly.ProcessRerankBackend(
+        manifestURL: fixture.manifestURL,
+        executableURL: fixture.executableURL,
+        requireSignature: false,
+        timeout: 0.5
+      )
+      try backend.prepare()
+      let longContext = "舊句。" + String(repeating: "前文", count: 40) + "尾巴"
+      let request = Homa.RerankRequest(
+        context: longContext,
+        readingChain: Fixture.request.readingChain,
+        candidates: Fixture.request.candidates
+      )
+      let job = try backend.take(request, generation: 7)
+      let expected = String(
+        String.UnicodeScalarView(Array(longContext.unicodeScalars).suffix(62))
+      )
+      #expect(job.request.context == expected)
+      #expect(job.request.context.hasSuffix("尾巴"))
+      backend.free()
+    }
+
     @Test("Process backend rejects a score array with the wrong count")
     func testProcessScoreCountMismatch() throws {
       let fixture = try Fixture(script: Fixture.identityScript(generation: 7, scores: [0, 1]))

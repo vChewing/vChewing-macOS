@@ -3,6 +3,25 @@
 // This code is released under the SPDX-License-Identifier: `LGPL-3.0-or-later`.
 
 extension Homa {
+  /// P435：DOTF 的重排單位——一段連續的語言鍵。
+  /// 由 baseline 路徑的 literal／explicit／protected span 切出；段與段之間互不重疊。
+  @frozen
+  public struct RerankSegment: Equatable, Hashable, Sendable {
+    // MARK: Lifecycle
+
+    public init(keyRange: Range<Int>) {
+      self.keyRange = keyRange
+    }
+
+    // MARK: Public
+
+    /// 在完整 assembly 索引鍵上的半開範圍。
+    public let keyRange: Range<Int>
+
+    /// 段內語言鍵數（段內不含 literal）。
+    public var languageKeyCount: Int { keyRange.count }
+  }
+
   /// 一次擇優請求。只含宿主已備妥的資料，不含任何可寫回組字器的欄位。
   @frozen
   public struct RerankRequest: Codable, Hashable, Sendable {
