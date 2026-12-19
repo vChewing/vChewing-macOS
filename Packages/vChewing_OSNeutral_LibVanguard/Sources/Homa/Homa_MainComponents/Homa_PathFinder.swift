@@ -211,6 +211,193 @@ extension Homa.Assembler {
     return true
   }
 
+  /// P433：供狂打 copilot 試算的末端追加；沿用舊 overlay 的既有主段選字，
+  /// 但除了單純追加新鍵外，也允許新鍵與尾端既有步驟合併成跨邊界詞。
+  ///
+  /// 只在副本上使用；以整條路徑重算分數驗證，仍受保護 span 與 explicit 檢核。
+  /// 無合法延續時回 `false`，維持追加後的統計結果。
+  @discardableResult
+  func restoreRerankOverlayAfterAppendAllowingTailMerge(
+    _ oldOverlay: Homa.CandidatePath
+  )
+    -> Bool {
+    guard oldOverlay.steps.count == oldOverlay.grams.count,
+          let lastStep = oldOverlay.steps.last,
+          config.cursor == config.keys.count,
+          lastStep.position + lastStep.segLength == config.keys.count - 1,
+          config.segments.indices.contains(lastStep.position + lastStep.segLength),
+          let appendedNode = config.segments[lastStep.position + lastStep.segLength][1],
+          !appendedNode.grams.isEmpty
+    else { return false }
+
+    let oldSentence = assembledSentence
+    let oldMostRecentScore = mostRecentPathScore
+    let oldDisplayedScore = displayedPathScore
+    let oldOverlayState = rerankOverlay
+    let oldOverlayGeneration = overlayGeneration
+    let oldOverlayCursor = overlayCursor
+    var oldSelections: [(position: Int, segLength: Int, gramIndex: Int)] = []
+    for (position, segment) in config.segments.enumerated() {
+      for (segLength, node) in segment {
+        oldSelections.append((position, segLength, node.currentGramIndex))
+      }
+    }
+
+    var succeeded = false
+    defer {
+      if !succeeded {
+        for item in oldSelections {
+          guard var node = config.segments[item.position][item.segLength] else { continue }
+          node.adopt(gramIndex: item.gramIndex)
+          config.segments[item.position][item.segLength] = node
+        }
+        assembledSentence = oldSentence
+        mostRecentPathScore = oldMostRecentScore
+        displayedPathScore = oldDisplayedScore
+        rerankOverlay = oldOverlayState
+        overlayGeneration = oldOverlayGeneration
+        overlayCursor = oldOverlayCursor
+      }
+    }
+
+    let oldLength = lastStep.position + lastStep.segLength
+    let newPosition = oldLength
+    var best: Homa.CandidatePath?
+    func consider(_ steps: [Homa.PathStep], _ grams: [Homa.GramInPath]) {
+      guard let candidate = validatedCandidatePath(steps: steps, grams: grams) else { return }
+      if best == nil || candidate.score > (best?.score ?? -.infinity) {
+        best = candidate
+      }
+    }
+
+    let previousValue = oldOverlay.grams.last?.value
+    let anteriorValue = oldOverlay.grams.dropLast().last?.value
+    for order in appendedNode.grams.indices {
+      guard let score = rerankScore(
+        for: appendedNode,
+        order: order,
+        previous: previousValue,
+        anterior: anteriorValue
+      ), score.isFinite else { continue }
+      let newStep = Homa.PathStep(
+        position: newPosition,
+        segLength: 1,
+        gramOrder: Int32(order)
+      )
+      let newGram = Homa.GramInPath(
+        gram: appendedNode.grams[order],
+        isExplicit: appendedNode.isExplicitlyOverridden
+      )
+      consider(oldOverlay.steps + [newStep], oldOverlay.grams + [newGram])
+    }
+
+    for suffixStartIndex in oldOverlay.steps.indices.reversed() {
+      let start = oldOverlay.steps[suffixStartIndex].position
+      let crossLength = oldLength - start + 1
+      guard crossLength > 1,
+            crossLength <= config.maxSegLength,
+            config.segments.indices.contains(start),
+            let node = config.segments[start][crossLength],
+            !node.grams.isEmpty
+      else { continue }
+      let prefixSteps = Array(oldOverlay.steps[..<suffixStartIndex])
+      let prefixGrams = Array(oldOverlay.grams[..<suffixStartIndex])
+      let previous = prefixGrams.last?.value
+      let anterior = prefixGrams.dropLast().last?.value
+      for order in node.grams.indices {
+        guard let score = rerankScore(
+          for: node,
+          order: order,
+          previous: previous,
+          anterior: anterior
+        ), score.isFinite else { continue }
+        let step = Homa.PathStep(
+          position: start,
+          segLength: crossLength,
+          gramOrder: Int32(order)
+        )
+        let gram = Homa.GramInPath(
+          gram: node.grams[order],
+          isExplicit: node.isExplicitlyOverridden
+        )
+        consider(prefixSteps + [step], prefixGrams + [gram])
+      }
+    }
+
+    guard let best else { return false }
+    for step in best.steps {
+      guard var node = config.segments[step.position][step.segLength],
+            node.grams.indices.contains(Int(step.gramOrder))
+      else { return false }
+      node.adopt(gramIndex: Int(step.gramOrder))
+      config.segments[step.position][step.segLength] = node
+    }
+    rerankOverlay = best
+    overlayGeneration = editGeneration
+    overlayCursor = cursor
+    assembledSentence = best.grams
+    displayedPathScore = best.score
+    succeeded = true
+    return true
+  }
+
+  /// P433：狂打 copilot 就地選字後，把舊 overlay 的主段前綴接到目前組句之前。
+  ///
+  /// 只在兩側步界共同的邊界前保留舊 overlay；若舊 overlay 覆蓋到被這次選字改動的
+  /// 區域，則退到較早的共同邊界。驗證失敗時維持目前組句不變。
+  @discardableResult
+  public func restoreRerankOverlayPreservingPrefix(
+    _ oldOverlay: Homa.CandidatePath
+  )
+    -> Bool {
+    guard oldOverlay.steps.count == oldOverlay.grams.count,
+          let current = nBest(limit: 1).first,
+          current.steps.count == current.grams.count
+    else { return false }
+    var oldBoundary = [0: 0]
+    var currentBoundary = [0: 0]
+    var boundary = 0
+    for (index, step) in oldOverlay.steps.enumerated() {
+      boundary = step.position + step.segLength
+      oldBoundary[boundary] = index + 1
+    }
+    let oldTotal = boundary
+    boundary = 0
+    for (index, step) in current.steps.enumerated() {
+      boundary = step.position + step.segLength
+      currentBoundary[boundary] = index + 1
+    }
+    let currentTotal = boundary
+    let limit = min(oldTotal, currentTotal)
+    guard let pivot = oldBoundary.keys
+      .filter({ $0 <= limit && currentBoundary[$0] != nil })
+      .max(),
+      pivot > 0,
+      let oldPrefixCount = oldBoundary[pivot],
+      let currentPrefixCount = currentBoundary[pivot]
+    else { return false }
+    let steps = Array(oldOverlay.steps.prefix(oldPrefixCount))
+      + Array(current.steps.dropFirst(currentPrefixCount))
+    let grams = Array(oldOverlay.grams.prefix(oldPrefixCount))
+      + Array(current.grams.dropFirst(currentPrefixCount))
+    guard let combined = validatedCandidatePath(steps: steps, grams: grams) else {
+      return false
+    }
+    for step in combined.steps {
+      guard var node = segments[step.position][step.segLength],
+            node.grams.indices.contains(Int(step.gramOrder))
+      else { return false }
+      node.adopt(gramIndex: Int(step.gramOrder))
+      segments[step.position][step.segLength] = node
+    }
+    rerankOverlay = combined
+    overlayGeneration = editGeneration
+    overlayCursor = cursor
+    assembledSentence = combined.grams
+    displayedPathScore = combined.score
+    return true
+  }
+
   /// 求出至多 `limit` 條互異的完整組句候選，不寫回任何節點狀態。
   ///
   /// 第一條必與 `assemble()` 的結果逐字相同。`limit <= 1` 時只回第一條。

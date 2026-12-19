@@ -18,11 +18,15 @@ extension InputSession {
   /// P416：乾淨 `.ofInputting` 的 Enter 在 triage 前做一次 0.15 秒上限的等待。
   ///
   /// 選字窗、修飾鍵組合與其他狀態一律不等模型；逾時由 coordinator fail-open。
+  /// P433：狂打模式不在 commit 當拍等待或套用 rerank，只遞交使用者當下所見；
+  /// 進入此處時直接取消待辦／在途工作。
   public func rerankPrepareForEnter(_ event: KBEvent) {
-    guard event.type == .keyDown,
-          event.isEnter,
-          !event.isHoldingAny([.control, .option, .command, .shift])
-    else { return }
+    guard event.type == .keyDown, event.isEnter else { return }
+    if let inputHandler, inputHandler.isFuriousCopilotEligible {
+      rerankCoordinator?.cancel()
+      return
+    }
+    guard !event.isHoldingAny([.control, .option, .command, .shift]) else { return }
     guard state.type == .ofInputting, !state.isCandidateContainer, state.hasComposition else { return }
     guard isRerankGateOpen, let inputHandler, let coordinator = rerankCoordinator else { return }
     coordinator.clientBundleIdentifier = clientBundleIdentifier
@@ -30,19 +34,34 @@ extension InputSession {
   }
 
   /// P416：按鍵 triage 成功後排程一次 rerank；P417 起預設做交易式可見套用，診斷模式可顯式開啟。
+  /// P433：狂打模式改以停手後的 idle debounce 排程，且只作用於 main assembler。
   public func rerankScheduleAfterTriage() {
     guard isRerankGateOpen,
           state.hasComposition,
           let inputHandler
     else { return }
-    guard !inputHandler.assembler.isRerankOverlayActive else { return }
+    let furious = inputHandler.isFuriousCopilotEligible
+    let generation = inputHandler.assembler.rerankGeneration
+    if !furious {
+      guard !inputHandler.assembler.isRerankOverlayActive else { return }
+    } else if inputHandler.assembler.isRerankOverlayActive,
+              rerankCoordinator?.lastEvaluatedGeneration == generation {
+      return
+    }
     let coordinator = rerankCoordinator ?? makeRerankCoordinator()
     coordinator.clientBundleIdentifier = clientBundleIdentifier
+    let furiousIdleNanoseconds: UInt64? = furious
+      ? Self.furiousRerankIdleNanoseconds
+      : nil
     coordinator.schedule(
       inputHandler.assembler,
-      context: rerankContextForScheduling()
+      context: rerankContextForScheduling(),
+      debounceNanoseconds: furiousIdleNanoseconds
     )
   }
+
+  /// P433：狂打模式停手重排之 idle 等待（期間任一新鍵皆重新計時）。
+  static let furiousRerankIdleNanoseconds: UInt64 = 250_000_000
 
   // MARK: Internal
 
@@ -67,13 +86,14 @@ extension InputSession {
 
   // MARK: Private
 
-  /// 所有 rerank 的共同硬閘門；關閉、per-app、Secure Input、狂打與無組字一律不排程。
+  /// 所有 rerank 的共同硬閘門；關閉、per-app、Secure Input 與無組字一律不排程。
+  /// P433：狂打模式改由 Session 的 idle 排程與 copilot overlay 保留機制處理，不再整模式排除。
   private var isRerankGateOpen: Bool {
     guard prefs.useExternalReranker else { return false }
     guard isActivated else { return false }
     guard !isSecureEventInputEnabledProvider() else { return false }
     guard let proxy = clientProxy, proxy.hasClient() else { return false }
-    guard let inputHandler, !inputHandler.isFuriousCopilotEligible else { return false }
+    guard let inputHandler else { return false }
     guard inputHandler.assembler.length > 0 else { return false }
     guard !clientBundleIdentifier.isEmpty else { return false }
     guard !prefs.externalRerankerDisabledClients.contains(clientBundleIdentifier) else { return false }

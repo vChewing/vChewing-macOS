@@ -62,6 +62,58 @@ extension HomaTestsRoot {
       #expect(assembler.assemble().values.joined() == "丁甲乙丁你")
     }
 
+    /// P433：狂打 copilot 的聲調桶末端追加亦保留既有主段 overlay。
+    @Test("Appending a possible-key bucket preserves the applied rerank overlay")
+    func testAppendingBucketPreservesOverlay() throws {
+      let assembler = try makeAssembler(rawData: """
+      ㄉㄧㄥ 丁 -1
+      ㄐㄧㄚˇ 甲 -1
+      ㄧˇ 乙 -1
+      ㄅㄧㄥˇ 丙 -1
+      ㄅㄧㄥˇ 丁 -2
+      ㄋㄧˇ 你 -1
+      ㄋㄧˊ 泥 -2
+      """, keys: ["ㄉㄧㄥ", "ㄐㄧㄚˇ", "ㄧˇ", "ㄅㄧㄥˇ"])
+      assembler.assemble()
+      let generation = assembler.rerankGeneration
+      let paths = try #require(assembler.eligibleRerankCandidates(limit: 8))
+      let target = try #require(paths.first(where: { $0.text == "丁甲乙丁" }))
+      try assembler.apply(path: target, generation: generation)
+
+      try assembler.insertKeyPreservingRerankOverlay(["ㄋㄧˇ", "ㄋㄧˊ"])
+
+      #expect(assembler.isRerankOverlayActive)
+      #expect(assembler.assembledSentence.values.joined().hasPrefix("丁甲乙丁"))
+      #expect(assembler.rerankOverlay != nil)
+      #expect(assembler.rerankOverlay?.steps.count == target.steps.count + 1)
+      #expect(assembler.assemble().values.joined() == assembler.assembledSentence.values.joined())
+    }
+
+    /// P433：copilot 末端追加允許尾端跨邊界合併，且前段仍沿用舊 overlay。
+    @Test("Tail-merge append preserves earlier overlay prefix")
+    func testAppendingBucketTailMergePreservesPrefix() throws {
+      let assembler = try makeAssembler(rawData: """
+      ㄉㄧㄥ 丁 -1
+      ㄐㄧㄚˇ 甲 -1
+      ㄧˇ 乙 -1
+      ㄅㄧㄥˇ 丙 -1
+      ㄅㄧㄥˇ 丁 -2
+      ㄋㄧˇ 你 -1
+      ㄅㄧㄥˇ-ㄋㄧˇ 叮你 -0.1
+      """, keys: ["ㄉㄧㄥ", "ㄐㄧㄚˇ", "ㄧˇ", "ㄅㄧㄥˇ"])
+      assembler.assemble()
+      let paths = try #require(assembler.eligibleRerankCandidates(limit: 8))
+      let target = try #require(paths.first(where: { $0.text == "丁甲乙丁" }))
+      try assembler.apply(path: target, generation: assembler.rerankGeneration)
+
+      try assembler.insertKeyPreservingRerankOverlay(["ㄋㄧˇ"], allowingTailMerge: true)
+
+      #expect(assembler.isRerankOverlayActive)
+      #expect(assembler.assembledSentence.values.joined() == "丁甲乙叮你")
+      #expect(assembler.rerankOverlay?.steps.last?.segLength == 2)
+      #expect(assembler.assemble().values.joined() == "丁甲乙叮你")
+    }
+
     /// P425：非保留式插入仍須作廢 overlay，避免舊路徑跨過新鍵。
     @Test("Ordinary key insertion invalidates the applied rerank overlay")
     func testOrdinaryInsertInvalidatesOverlay() throws {

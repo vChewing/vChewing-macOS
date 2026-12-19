@@ -507,6 +507,17 @@ extension LibVanguardTestsRoot.InputHandlerTests {
       return assembler
     }
 
+    /// P433：把 Session 測試環境切為注音狂打，供 idle 排程與 commit 行為測試使用。
+    func enableFuriousZhuyinForRerank() {
+      testHandler.prefs.cassetteEnabled = false
+      testHandler.prefs.useSCPCTypingMode = false
+      testHandler.prefs.furiousTypingEnabled4Pinyin = false
+      testHandler.prefs.furiousTypingEnabled4Zhuyin = true
+      testHandler.prefs.fetchSuggestionsFromPerceptionOverrideModel = false
+      testHandler.composer.ensureParser(arrange: .ofDachen)
+      testSession.resetInputHandler(forceComposerCleanup: true)
+    }
+
     @Test("P416 diagnostic rerank records the model choice without changing the sentence")
     func p416DiagnosticRerankDoesNotApply() async throws {
       let env = testEnv!
@@ -703,6 +714,177 @@ extension LibVanguardTestsRoot.InputHandlerTests {
       #expect(assembler.assembledSentence.values.joined() == edited)
       #expect(assembler.rerankOverlay == nil)
       #expect(testSession.state.displayedText == edited)
+    }
+
+    @Test("P433 furious rerank waits for idle and still applies main assembler")
+    func p433FuriousRerankWaitsForIdle() async throws {
+      let env = testEnv!
+      let backend = P416RerankBackend(selectingIndex: 1)
+      let runtime = LXAssembly.RerankRuntime(backendFactory: { backend }, prefs: env.prefs)
+      env.host.rerankRuntime = { runtime }
+      env.prefs.useExternalReranker = true
+      defer {
+        testSession.resetRerankScheduling()
+        testSession.clearRerankContext()
+        env.prefs.useExternalReranker = false
+        testHandler.prefs.furiousTypingEnabled4Zhuyin = false
+        testHandler.prefs.furiousTypingEnabled4Pinyin = false
+        testHandler.prefs.fetchSuggestionsFromPerceptionOverrideModel = true
+        runtime.free()
+      }
+      enableFuriousZhuyinForRerank()
+
+      let assembler = try prepareSessionRerankFixture()
+      let candidates = try #require(assembler.eligibleRerankCandidates(limit: 16))
+      #expect(candidates.count >= 2)
+      #expect(candidates[1].text != assembler.assembledSentence.values.joined())
+      #expect(testHandler.isFuriousCopilotEligible)
+
+      testSession.rerankScheduleAfterTriage()
+      let coordinator = try #require(testSession.rerankCoordinator)
+      #expect(coordinator.scheduledCount == 1)
+      try await Task.sleep(nanoseconds: 120_000_000)
+      #expect(backend.runCount == 0)
+      for _ in 0 ..< 300 {
+        if coordinator.completedCount == 1 { break }
+        try await Task.sleep(nanoseconds: 10_000_000)
+      }
+
+      #expect(coordinator.completedCount == 1)
+      #expect(backend.runCount == 1)
+      #expect(coordinator.lastOutcome == .applied(selected: 1))
+      #expect(assembler.assembledSentence.values.joined() == candidates[1].text)
+      #expect(testSession.state.displayedText == candidates[1].text)
+    }
+
+    @Test("P433 furious preserved append reschedules idle rerank on the new generation")
+    func p433FuriousPreservedAppendReschedules() async throws {
+      let env = testEnv!
+      let backend = P416RerankBackend(selectingIndex: 1)
+      let runtime = LXAssembly.RerankRuntime(backendFactory: { backend }, prefs: env.prefs)
+      env.host.rerankRuntime = { runtime }
+      env.prefs.useExternalReranker = true
+      defer {
+        testSession.resetRerankScheduling()
+        testSession.clearRerankContext()
+        env.prefs.useExternalReranker = false
+        testHandler.prefs.furiousTypingEnabled4Zhuyin = false
+        testHandler.prefs.furiousTypingEnabled4Pinyin = false
+        testHandler.prefs.fetchSuggestionsFromPerceptionOverrideModel = true
+        runtime.free()
+      }
+      enableFuriousZhuyinForRerank()
+
+      let assembler = try prepareSessionRerankFixture()
+      testSession.rerankScheduleAfterTriage()
+      let coordinator = try #require(testSession.rerankCoordinator)
+      for _ in 0 ..< 300 {
+        if coordinator.completedCount == 1 { break }
+        try await Task.sleep(nanoseconds: 10_000_000)
+      }
+      #expect(coordinator.completedCount == 1)
+      #expect(backend.runCount == 1)
+      let firstGeneration = assembler.rerankGeneration
+      #expect(coordinator.lastEvaluatedGeneration == firstGeneration)
+
+      try assembler.insertKeyPreservingRerankOverlay("ㄉㄜ˙")
+      #expect(assembler.rerankOverlay != nil)
+      #expect(assembler.rerankGeneration != firstGeneration)
+      testSession.switchState(testHandler.generateStateOfInputting())
+      testSession.rerankScheduleAfterTriage()
+      #expect(coordinator.scheduledCount == 2)
+      for _ in 0 ..< 300 {
+        if coordinator.completedCount == 2 { break }
+        try await Task.sleep(nanoseconds: 10_000_000)
+      }
+      #expect(coordinator.completedCount == 2)
+      #expect(backend.runCount == 2)
+      #expect(coordinator.lastEvaluatedGeneration == assembler.rerankGeneration)
+    }
+
+    @Test("P433 furious commit commits visible text without waiting for rerank")
+    func p433FuriousCommitUsesVisibleTextOnly() async throws {
+      let env = testEnv!
+      let gate = DispatchSemaphore(value: 0)
+      let backend = P416RerankBackend(selectingIndex: 1, runGate: gate)
+      let runtime = LXAssembly.RerankRuntime(backendFactory: { backend }, prefs: env.prefs)
+      env.host.rerankRuntime = { runtime }
+      env.prefs.useExternalReranker = true
+      defer {
+        gate.signal()
+        testSession.resetRerankScheduling()
+        testSession.clearRerankContext()
+        env.prefs.useExternalReranker = false
+        testHandler.prefs.furiousTypingEnabled4Zhuyin = false
+        testHandler.prefs.furiousTypingEnabled4Pinyin = false
+        testHandler.prefs.fetchSuggestionsFromPerceptionOverrideModel = true
+        runtime.free()
+      }
+      enableFuriousZhuyinForRerank()
+
+      let assembler = try prepareSessionRerankFixture()
+      let baseline = assembler.assembledSentence.values.joined()
+      let candidates = try #require(assembler.eligibleRerankCandidates(limit: 16))
+      #expect(candidates[1].text != baseline)
+      #expect(testHandler.isFuriousCopilotEligible)
+
+      testSession.rerankScheduleAfterTriage()
+      let coordinator = try #require(testSession.rerankCoordinator)
+      for _ in 0 ..< 120 {
+        if backend.runCount == 1 { break }
+        try await Task.sleep(nanoseconds: 10_000_000)
+      }
+      #expect(backend.runCount == 1)
+      #expect(coordinator.hasInFlightJob)
+
+      let start = Date()
+      press(.dataEnterReturn)
+      let elapsed = Date().timeIntervalSince(start)
+      #expect(elapsed < 0.1, "Furious commit must not wait for rerank; elapsed = \(elapsed)")
+      #expect(testClientProxy.toString() == baseline)
+      #expect(testSession.state.type == .ofEmpty)
+      #expect(assembler.rerankOverlay == nil)
+
+      gate.signal()
+      try await Task.sleep(nanoseconds: 80_000_000)
+      #expect(coordinator.lastOutcome == nil)
+      #expect(assembler.rerankOverlay == nil)
+      #expect(testClientProxy.toString() == baseline)
+    }
+
+    @Test("P433 furious commit commits the already-visible rerank result")
+    func p433FuriousCommitCommitsVisibleOverlay() async throws {
+      let env = testEnv!
+      let backend = P416RerankBackend(selectingIndex: 1)
+      let runtime = LXAssembly.RerankRuntime(backendFactory: { backend }, prefs: env.prefs)
+      env.host.rerankRuntime = { runtime }
+      env.prefs.useExternalReranker = true
+      defer {
+        testSession.resetRerankScheduling()
+        testSession.clearRerankContext()
+        env.prefs.useExternalReranker = false
+        testHandler.prefs.furiousTypingEnabled4Zhuyin = false
+        testHandler.prefs.furiousTypingEnabled4Pinyin = false
+        testHandler.prefs.fetchSuggestionsFromPerceptionOverrideModel = true
+        runtime.free()
+      }
+      enableFuriousZhuyinForRerank()
+
+      let assembler = try prepareSessionRerankFixture()
+      let candidates = try #require(assembler.eligibleRerankCandidates(limit: 16))
+      testSession.rerankScheduleAfterTriage()
+      let coordinator = try #require(testSession.rerankCoordinator)
+      for _ in 0 ..< 300 {
+        if coordinator.completedCount == 1 { break }
+        try await Task.sleep(nanoseconds: 10_000_000)
+      }
+      #expect(coordinator.completedCount == 1)
+      #expect(coordinator.lastOutcome == .applied(selected: 1))
+      #expect(testSession.state.displayedText == candidates[1].text)
+
+      press(.dataEnterReturn)
+      #expect(testClientProxy.toString() == candidates[1].text)
+      #expect(testSession.state.type == .ofEmpty)
     }
 
     @Test("P416 closed, per-app and Secure Input gates never schedule or read context")

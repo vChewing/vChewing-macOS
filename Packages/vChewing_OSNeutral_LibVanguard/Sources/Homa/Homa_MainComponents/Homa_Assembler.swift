@@ -240,6 +240,25 @@ extension Homa {
       _ = restoreRerankOverlayAfterAppend(oldOverlay)
     }
 
+    /// P433：在游標末端追加給定索引鍵（可含聲調替代桶），保留已套用的 rerank overlay。
+    ///
+    /// 供狂打 copilot 試算與固化路徑使用：主段維持 overlay 的既定選句；
+    /// `allowingTailMerge` 為真時另允許新鍵與尾端合併成跨邊界詞（僅供暫態預覽）。
+    /// 無合法延續或非末端追加時退回一般插入語義。
+    public func insertKeyPreservingRerankOverlay(
+      _ key: [String],
+      allowingTailMerge: Bool = false
+    ) throws {
+      let oldOverlay = (isRerankOverlayActive && cursor == keys.count) ? rerankOverlay : nil
+      try insertKey(key)
+      guard let oldOverlay else { return }
+      if allowingTailMerge {
+        _ = restoreRerankOverlayAfterAppendAllowingTailMerge(oldOverlay)
+      } else {
+        _ = restoreRerankOverlayAfterAppend(oldOverlay)
+      }
+    }
+
     /// 在游標位置插入給定的索引鍵（含聲調替代）。
     /// - Parameter key: 要插入的索引鍵（一個位置的所有可能讀音）。
     public func insertKey(_ key: [String]) throws {

@@ -231,7 +231,11 @@ public struct DualpinTypewriter<Handler: InputHandlerProtocol>: TypewriterProtoc
       var seen = Set(keys)
       keys.append(contentsOf: siblings.filter { seen.insert($0).inserted })
     }
-    try? handler.assembler.insertKey(keys)
+    if handler.isFuriousCopilotEligible {
+      try? handler.assembler.insertKeyPreservingRerankOverlay(keys)
+    } else {
+      try? handler.assembler.insertKey(keys)
+    }
     let textToCommit = handler.commitOverflownComposition
     handler.retrievePOMSuggestions(apply: true)
     handler.composer.clear()

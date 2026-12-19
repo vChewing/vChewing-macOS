@@ -486,7 +486,10 @@ public struct MixedAlphanumericalTypewriter<Handler: InputHandlerProtocol>: Type
             // 否則表示前面的 ASCII 前綴被 composer 誤收了，應交給 auto-split 處理。
             if fullInputIsSingleReading {
               handler.composer = trialComposer
-              guard !input.isInvalid, (try? handler.assembler.insertKey(readingKey)) != nil else {
+              let insertionSucceeded = handler.isFuriousCopilotEligible
+                ? (try? handler.assembler.insertKeyPreservingRerankOverlay(readingKey)) != nil
+                : (try? handler.assembler.insertKey(readingKey)) != nil
+              guard !input.isInvalid, insertionSucceeded else {
                 errorCallback("3CF278C9-B: 得檢查對應的語言模組的 hasUnigramsFor() 是否有誤判之情形。")
                 return true
               }
@@ -590,9 +593,11 @@ public struct MixedAlphanumericalTypewriter<Handler: InputHandlerProtocol>: Type
     session: Session
   )
     -> Bool {
-    guard !pendingReading.isEmpty,
-          (try? handler.assembler.insertKeys([.singleKey(pendingReading)])) != nil
-    else { return false }
+    guard !pendingReading.isEmpty else { return false }
+    let insertionSucceeded = handler.isFuriousCopilotEligible
+      ? (try? handler.assembler.insertKeyPreservingRerankOverlay(pendingReading)) != nil
+      : (try? handler.assembler.insertKeys([.singleKey(pendingReading)])) != nil
+    guard insertionSucceeded else { return false }
     handler.composer.clear()
     handler.mixedAlnumConfig.resetContent()
     let textToCommit = handler.commitOverflownComposition
@@ -906,7 +911,11 @@ public struct MixedAlphanumericalTypewriter<Handler: InputHandlerProtocol>: Type
       }
     }
 
-    guard !inputInvalid, (try? handler.assembler.insertKey(selectedCandidate.readingKey)) != nil else {
+    let insertionSucceeded = handler.isFuriousCopilotEligible
+      ? (try? handler.assembler.insertKeyPreservingRerankOverlay(selectedCandidate.readingKey))
+      != nil
+      : (try? handler.assembler.insertKey(selectedCandidate.readingKey)) != nil
+    guard !inputInvalid, insertionSucceeded else {
       errorCallback("3CF278C9-C: 得檢查對應的語言模組的 hasUnigramsFor() 是否有誤判之情形。")
       return true
     }

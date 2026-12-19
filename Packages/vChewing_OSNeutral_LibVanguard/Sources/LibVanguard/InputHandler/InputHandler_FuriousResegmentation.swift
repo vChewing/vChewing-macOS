@@ -13,6 +13,59 @@ private let furiousSyllableScoreFloor: Double = -12
 /// 低於此值時視為模稜兩可、不自動套用，避免誤自動。
 private let kFuriousAbbreviationDominanceThreshold: Double = 3.0
 
+/// P433：高亮預覽時把舊 overlay 的主段前綴與 scratch 候選結果合併。
+/// 只在兩側步界對齊的共同邊界之前保留 overlay；沒有共同邊界時回 nil（退回 scratch）。
+private func mergedFuriousPreviewGrams(
+  overlay: Homa.CandidatePath,
+  preview: [Homa.GramInPath],
+  mainLength: Int
+)
+  -> [Homa.GramInPath]? {
+  var overlayTotal = 0
+  var overlayBoundaries = Set<Int>([0])
+  for gram in overlay.grams {
+    overlayTotal += gram.keyArray.count
+    overlayBoundaries.insert(overlayTotal)
+  }
+  guard overlayTotal == mainLength else { return nil }
+  var previewTotal = 0
+  var previewBoundaries = Set<Int>([0])
+  var affectedStart: Int?
+  for gram in preview {
+    let length = gram.keyArray.count
+    if gram.isExplicit { affectedStart = previewTotal }
+    previewTotal += length
+    previewBoundaries.insert(previewTotal)
+  }
+  guard previewTotal >= mainLength else { return nil }
+  let cutoff = min(affectedStart ?? mainLength, mainLength)
+  let pivot = overlayBoundaries.intersection(previewBoundaries)
+    .filter { $0 <= cutoff }.max() ?? 0
+  guard pivot > 0 || cutoff == 0 else { return nil }
+
+  var result = [Homa.GramInPath]()
+  var cursor = 0
+  for gram in overlay.grams {
+    let next = cursor + gram.keyArray.count
+    guard next <= pivot else { break }
+    result.append(gram)
+    cursor = next
+  }
+  guard cursor == pivot else { return nil }
+  cursor = 0
+  for gram in preview {
+    let next = cursor + gram.keyArray.count
+    if cursor >= pivot {
+      result.append(gram)
+    } else if next > pivot {
+      return nil
+    }
+    cursor = next
+  }
+  guard cursor >= previewTotal else { return nil }
+  return result
+}
+
 // MARK: - FuriousResegmentationCandidate
 
 /// 狂拼 trail 重切的替代切分候選（P164）：已通過「桶存在性驗證＋組字器副本
@@ -349,7 +402,7 @@ extension InputHandlerProtocol {
       retrievePOMSuggestions(apply: true)
       return true
     }
-    guard (try? assembler.insertKeys([.multipleKeys(bucket)])) != nil else { return false }
+    guard (try? assembler.insertKeyPreservingRerankOverlay(bucket)) != nil else { return false }
     composer.clear()
     // ★ P309：雙拼之未完成素材住翻譯狀態機（非注拼槽）⇒ 固化成功即須連帶消費之。
     // 不消費則該半截之碼仍待配，下一個碼鍵會被當成「首鍵」而非「次鍵」，與已固化之讀音重複入庫。
@@ -434,7 +487,13 @@ extension InputHandlerProtocol {
       .max(by: { $0.probability < $1.probability }) else { return false }
     let readings = topCandidate.keyArray
     guard !readings.isEmpty else { return false }
-    guard (try? assembler.insertKeys(readings.map { .singleKey($0) })) != nil else { return false }
+    do {
+      for reading in readings {
+        try assembler.insertKeyPreservingRerankOverlay(reading)
+      }
+    } catch {
+      return false
+    }
     composer.replacePinyinBuffer(with: "")
     furiousHighlightOverride = nil // 高亮覆寫僅供當拍消費。
     invalidateFuriousTrail() // 簡拼前綴非完整音節：trail 失效（同「z」政策）。
@@ -716,8 +775,20 @@ extension InputHandlerProtocol {
     case .failed: return // 插入失敗：不更新預覽。
     case .inserted, .overridden: break
     }
+    let rawPreviewGrams = scratch.assembledSentence
+    let previewGrams: [Homa.GramInPath] = {
+      guard assembler.isRerankOverlayActive,
+            let overlay = assembler.rerankOverlay,
+            let merged = mergedFuriousPreviewGrams(
+              overlay: overlay,
+              preview: rawPreviewGrams,
+              mainLength: assembler.length
+            )
+      else { return rawPreviewGrams }
+      return merged
+    }()
     var theState = session.state
-    let previewSegments = scratch.assembledSentence.values
+    let previewSegments = previewGrams.values
     theState.data.displayTextSegments = previewSegments
     theState.data.rawDisplayTextSegments = nil
     theState.data.cursor = previewSegments.joined().count

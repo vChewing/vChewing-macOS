@@ -42,6 +42,8 @@ extension LXAssembly {
 
     /// 最後一次「排程後仍有效」的結果；被取消或 generation 已過期的不寫入。
     public private(set) var lastOutcome: RerankOutcome?
+    /// P433：最後一次對哪個 generation 完成評估（含跳過）；狂打保留式追加後可據此重排。
+    public private(set) var lastEvaluatedGeneration: Int?
     /// 排程次數，含被下一次排程取消者。
     public private(set) var scheduledCount = 0
     /// 真正跑完 session 並寫回 `lastOutcome` 的次數。
@@ -67,9 +69,11 @@ extension LXAssembly {
     public var hasInFlightJob: Bool { inFlightJob != nil }
 
     /// 排程一次；debounce 到期且 gate 仍開時，才把最新排程交給 session。
+    /// P433：`debounceNanoseconds` 非 nil 時覆寫本次排程的等待時間（狂打停手重排用）。
     public func schedule(
       _ assembler: Homa.Assembler,
-      context: String
+      context: String,
+      debounceNanoseconds: UInt64? = nil
     ) {
       scheduledCount += 1
       scheduleToken &+= 1
@@ -83,7 +87,7 @@ extension LXAssembly {
         generation: assembler.rerankGeneration,
         ready: false
       )
-      let delay = Double(debounceNanoseconds) / 1_000_000_000
+      let delay = Double(debounceNanoseconds ?? self.debounceNanoseconds) / 1_000_000_000
       DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
         mainSync {
           self?.timerFired(token: token)
@@ -239,6 +243,7 @@ extension LXAssembly {
       ) {
       case let .skip(outcome):
         lastOutcome = outcome
+        lastEvaluatedGeneration = pending.generation
         completedCount += 1
         startNextIfIdle()
       case let .ready(snapshot):
@@ -295,6 +300,7 @@ extension LXAssembly {
           )
         }
         lastOutcome = outcome
+        lastEvaluatedGeneration = job.generation
         completedCount += 1
       } else {
         staleDropCount += 1

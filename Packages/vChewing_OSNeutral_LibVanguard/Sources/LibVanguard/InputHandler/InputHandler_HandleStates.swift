@@ -100,7 +100,8 @@ extension InputHandlerProtocol {
     copilot.gramQuerier = { [weak self] keyArray in
       self?.copilotFrontGrams(for: keyArray) ?? []
     }
-    guard (try? copilot.insertKeys([bucket])) != nil else { return nil }
+    guard (try? copilot.insertKeyPreservingRerankOverlay(bucket, allowingTailMerge: true)) != nil
+    else { return nil }
     // 一次遍歷同時擷取主段範圍與越過主段長度的前方部分。
     // 擷取紀律（與既有的「完全越界取全部、橫跨取越界部分」互為鏡像）：
     // - 完全位於主段的節點：取全部文字（節點的 value 長度不一定等於讀音數）。
@@ -476,12 +477,18 @@ extension InputHandlerProtocol {
     // 閘門再驗：與預覽／候選清單共用同一套守衛。
     guard hasFuriousFrontPending else { return }
     let selectionLocation = actualNodeCursorPosition
+    let previousOverlay = assembler.isRerankOverlayActive ? assembler.rerankOverlay : nil
+    func restorePreviousOverlayPrefix() {
+      guard let previousOverlay else { return }
+      _ = assembler.restoreRerankOverlayPreservingPrefix(previousOverlay)
+    }
     // P164 補修：聯合重切候選（trail＋注拼槽替代切分）確認——執行切分替換、
     // trail 更新為新切分、清注拼槽；不遞交、不寫 POM 觀察（讀音層變更）。
     let sentenceBeforeCoSegmentedOffer = assembler.assembledSentence
     if applyFuriousCoSegmentedOfferIfAny(candidate: candidate) {
       if assembler.assembledSentence != sentenceBeforeCoSegmentedOffer {
         assembler.protectSpan(matching: candidate.value, near: selectionLocation)
+        restorePreviousOverlayPrefix()
       }
       return
     }
@@ -524,10 +531,12 @@ extension InputHandlerProtocol {
     case .inserted:
       // 覆寫失敗：保留已插入讀音（組句結果與 copilot 預覽一致）。
       assembler.protectSpan(matching: candidate.value, near: preservedCursorPosition)
+      restorePreviousOverlayPrefix()
       if consumesDualpinFirstKey { dualpinFlushPending() }
       return
     case .overridden:
       assembler.protectSpan(matching: candidate.value, near: preservedCursorPosition)
+      restorePreviousOverlayPrefix()
     }
     if consumesDualpinFirstKey { dualpinFlushPending() }
     // 僅使用者顯式選字（memorizePOM）才進入 POM 觀察；Enter 固化高亮候選不寫入。
