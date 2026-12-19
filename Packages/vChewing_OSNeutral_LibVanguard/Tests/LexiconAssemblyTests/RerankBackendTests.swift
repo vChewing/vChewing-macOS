@@ -256,6 +256,32 @@
       backend.free()
     }
 
+    @Test("Process backend recovers after a failure lockout reset")
+    func testProcessRecoversAfterFailureReset() throws {
+      let fixture = try Fixture(script: Fixture.crashOnceScript)
+      let backend = try LXAssembly.ProcessRerankBackend(
+        manifestURL: fixture.manifestURL,
+        executableURL: fixture.executableURL,
+        requireSignature: false,
+        timeout: 0.5,
+        maxConsecutiveFailures: 1
+      )
+      try backend.prepare()
+      let firstJob = try backend.take(Fixture.request, generation: 7)
+      #expect(throws: LXAssembly.RerankBackendError.processExited) {
+        try backend.run(firstJob)
+      }
+      #expect(backend.isDisabled)
+      backend.resetFailureState()
+      #expect(!backend.isDisabled)
+      try backend.prepare()
+      let secondJob = try backend.take(Fixture.request, generation: 7)
+      let result = try backend.run(secondJob)
+      #expect(result.generation == 7)
+      #expect(result.scores == [0, 1, 2])
+      backend.free()
+    }
+
     @Test("Process backend requires an executable helper")
     func testProcessMissingHelper() throws {
       let fixture = try Fixture(script: Fixture.identityScript(generation: 7))

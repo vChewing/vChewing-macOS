@@ -84,6 +84,9 @@ extension SessionHost {
     // UI / Prefs 動作依賴。
     host.ui = { SessionUI.shared }
     host.prefs = { PrefMgr.shared }
+    host.rerankBackendResetFailureState = {
+      host.rerankRuntime().resetFailureState()
+    }
     // Lexicon 動作依賴。
     host.pomDataURL = { LXMgr.perceptionOverrideModelDataURL($0) }
     host.validateCandidateKeys = { prefs, keys in

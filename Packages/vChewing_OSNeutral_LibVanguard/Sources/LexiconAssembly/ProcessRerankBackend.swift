@@ -185,6 +185,13 @@
         cancel()
       }
 
+      nonisolated public func resetFailureState() {
+        lock.lock()
+        defer { lock.unlock() }
+        _isDisabled = false
+        _consecutiveFailureCount = 0
+      }
+
       // MARK: Private
 
       nonisolated private static let mcpProtocolVersion = "2025-06-18"

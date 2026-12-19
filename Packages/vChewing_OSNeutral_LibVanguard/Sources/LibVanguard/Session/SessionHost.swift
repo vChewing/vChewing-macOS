@@ -119,6 +119,8 @@ public final class SessionHost {
   public var prefs: () -> any PrefMgrProtocol = { PrefMgr.sharedSansDidSetOps }
   /// P416：行程內共享的 rerank runtime（每個 IME 只養一隻子行程）。
   public var rerankRuntime: () -> LXAssembly.RerankRuntime = { .shared }
+  /// 新客體啟用時解除 rerank backend 的連續失敗鎖定；測試與非 rerank 宿主預設 no-op。
+  public var rerankBackendResetFailureState: () -> () = {}
 
   // MARK: - Lexicon 動作依賴
 

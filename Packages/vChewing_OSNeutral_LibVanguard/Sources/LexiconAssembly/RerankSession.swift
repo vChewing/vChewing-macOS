@@ -147,6 +147,11 @@ extension LXAssembly {
       return !prefs.externalRerankerDisabledClients.contains(bundleIdentifier)
     }
 
+    /// 清除 backend 因連續失敗留下的停用狀態；下一個合格的 rerank 會重新嘗試。
+    public func resetFailureState() {
+      holder.resetFailureState()
+    }
+
     /// 主執行緒的準備階段：驗證開關、取得候選與 generation，但完全不碰 backend。
     public func prepare(
       _ assembler: Homa.Assembler,
@@ -473,6 +478,13 @@ extension LXAssembly {
         epochStorage &+= 1
         storage?.free()
         storage = nil
+        isPreparedStorage = false
+      }
+
+      nonisolated func resetFailureState() {
+        lock.lock()
+        defer { lock.unlock() }
+        storage?.resetFailureState()
         isPreparedStorage = false
       }
 

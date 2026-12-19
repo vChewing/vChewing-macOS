@@ -160,6 +160,11 @@ extension LXAssembly {
       session.free()
     }
 
+    /// 清除連續失敗鎖定；保留既有 backend 與子行程，讓下一次 rerank 重新嘗試。
+    public func resetFailureState() {
+      session.resetFailureState()
+    }
+
     /// 行程結束時的別名；與 `free()` 相同語意。
     public func shutdown() {
       session.free()

@@ -117,6 +117,8 @@ extension LXAssembly {
     nonisolated func apply(_ result: RerankResult, to job: RerankJob) throws -> [Double]
     nonisolated func cancel()
     nonisolated func free()
+    /// 解除連續失敗造成的暫時停用，讓下一個合格的 rerank 再嘗試建立 backend。
+    nonisolated func resetFailureState()
   }
 
   public enum RerankBackendError: Error, Equatable, Sendable {
@@ -185,6 +187,11 @@ extension LXAssembly {
 
     nonisolated public func free() {}
   }
+}
+
+extension LXAssembly.RerankBackend {
+  /// 沒有失敗鎖定狀態的 backend 不需處理。
+  nonisolated public func resetFailureState() {}
 }
 
 extension LXAssembly.RerankManifest {
