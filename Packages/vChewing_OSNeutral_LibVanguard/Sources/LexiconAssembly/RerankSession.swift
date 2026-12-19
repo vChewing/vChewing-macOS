@@ -162,6 +162,10 @@ extension LXAssembly {
       guard isEnabled(forClientBundleIdentifier: clientBundleIdentifier) else {
         return .skip(.disabled)
       }
+      // P434：SCPC（逐字選字）與 CIN（磁帶）模式不使用 DOTF。
+      guard !prefs.useSCPCTypingMode, !prefs.cassetteEnabled else {
+        return .skip(.disabled)
+      }
       guard let candidates = assembler.eligibleRerankCandidates(limit: candidateLimit),
             !candidates.isEmpty
       else {

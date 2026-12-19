@@ -245,6 +245,29 @@ struct RerankSessionTests {
     #expect(backend.prepareCount == 0)
   }
 
+  @Test("SCPC and cassette modes skip rerank before preparing")
+  func scpcAndCassetteSkipRerank() throws {
+    for mode in ["scpc", "cassette"] {
+      let prefs = makeEnabledPrefs()
+      if mode == "scpc" {
+        prefs.useSCPCTypingMode = true
+      } else {
+        prefs.cassetteEnabled = true
+      }
+      let assembler = try makeAssembler()
+      let before = assembler.assemble()
+      let backend = FakeRerankBackend(mode: .scores([0, 10, 0]))
+      let session = LXAssembly.RerankSession(backend: backend, prefs: prefs)
+
+      let outcome = session.rerank(assembler, context: "")
+
+      #expect(outcome == .disabled, "mode = \(mode)")
+      #expect(backend.prepareCount == 0, "mode = \(mode)")
+      #expect(backend.runCount == 0, "mode = \(mode)")
+      #expect(assembler.assembledSentence == before, "mode = \(mode)")
+    }
+  }
+
   @Test("Per-client disabled list gates enablement")
   func perClientGate() {
     let prefs = makeEnabledPrefs()

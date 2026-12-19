@@ -88,8 +88,10 @@ extension InputSession {
 
   /// 所有 rerank 的共同硬閘門；關閉、per-app、Secure Input 與無組字一律不排程。
   /// P433：狂打模式改由 Session 的 idle 排程與 copilot overlay 保留機制處理，不再整模式排除。
+  /// P434：SCPC（逐字選字）與 CIN（磁帶）模式不使用 DOTF，於此硬排除。
   private var isRerankGateOpen: Bool {
     guard prefs.useExternalReranker else { return false }
+    guard !prefs.useSCPCTypingMode, !prefs.cassetteEnabled else { return false }
     guard isActivated else { return false }
     guard !isSecureEventInputEnabledProvider() else { return false }
     guard let proxy = clientProxy, proxy.hasClient() else { return false }

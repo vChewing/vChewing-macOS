@@ -1084,6 +1084,39 @@ extension LibVanguardTestsRoot.InputHandlerTests {
       #expect(testSession.rerankContextForScheduling() == "溢出片段最終")
     }
 
+    @Test("P434 SCPC and cassette modes never schedule DOTF")
+    func p434SCPCAndCassetteSkipScheduling() throws {
+      let env = testEnv!
+      let backend = P416RerankBackend(selectingIndex: 1)
+      let runtime = LXAssembly.RerankRuntime(backendFactory: { backend }, prefs: env.prefs)
+      env.host.rerankRuntime = { runtime }
+      env.prefs.useExternalReranker = true
+      defer {
+        testSession.resetRerankScheduling()
+        testSession.clearRerankContext()
+        env.prefs.useExternalReranker = false
+        env.prefs.useSCPCTypingMode = false
+        env.prefs.cassetteEnabled = false
+        runtime.free()
+      }
+
+      for mode in ["scpc", "cassette"] {
+        env.prefs.useSCPCTypingMode = false
+        env.prefs.cassetteEnabled = false
+        if mode == "scpc" {
+          env.prefs.useSCPCTypingMode = true
+        } else {
+          env.prefs.cassetteEnabled = true
+        }
+        let assembler = try prepareSessionRerankFixture()
+        testSession.rerankScheduleAfterTriage()
+        #expect(testSession.rerankCoordinator == nil, "mode = \(mode)")
+        #expect(backend.runCount == 0, "mode = \(mode)")
+        #expect(testClientProxy.contextQueryCount == 0, "mode = \(mode)")
+        #expect(assembler.rerankOverlay == nil, "mode = \(mode)")
+      }
+    }
+
     #if !os(Windows)
       @Test("P418 real process rerank applies through InputSession")
       func p418ProcessRerankEndToEnd() async throws {
