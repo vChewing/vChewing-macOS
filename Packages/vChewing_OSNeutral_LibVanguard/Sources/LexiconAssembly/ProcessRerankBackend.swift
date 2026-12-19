@@ -28,7 +28,7 @@
         manifestURL: URL,
         executableURL: URL,
         requireSignature: Bool = true,
-        timeout: TimeInterval = 0.1,
+        timeout: TimeInterval = 2.0,
         warmupTimeout: TimeInterval = 2.0,
         maxConsecutiveFailures: Int = 3,
         executableValidator: (@Sendable (URL) throws -> ())? = nil

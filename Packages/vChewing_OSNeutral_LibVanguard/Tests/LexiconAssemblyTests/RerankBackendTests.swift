@@ -232,6 +232,21 @@
       backend.free()
     }
 
+    @Test("Process backend default timeout tolerates slow inference")
+    func testProcessDefaultTimeoutAllowsSlowHelper() throws {
+      let fixture = try Fixture(script: Fixture.slowScript)
+      let backend = try LXAssembly.ProcessRerankBackend(
+        manifestURL: fixture.manifestURL,
+        executableURL: fixture.executableURL,
+        requireSignature: false
+      )
+      try backend.prepare()
+      let job = try backend.take(Fixture.request, generation: 7)
+      let result = try backend.run(job)
+      #expect(result.scores == [0, 1, 2])
+      backend.free()
+    }
+
     @Test("Process backend times out and disables after consecutive failures")
     func testProcessTimeoutDisables() throws {
       let fixture = try Fixture(script: Fixture.timeoutScript)
@@ -389,6 +404,19 @@
             exit 0
           fi
           ;;
+      esac
+    done
+    """#
+
+    static let slowScript = #"""
+    #!/bin/sh
+    while IFS= read -r line; do
+      line=$(printf '%s' "$line" | sed 's#\\/#/#g')
+      id=$(printf '%s' "$line" | sed -E -n 's/.*"id":([0-9][0-9]*).*/\1/p')
+      case "$line" in
+        *'"method":"initialize"'*) printf '{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":"2025-06-18","capabilities":{"tools":{}},"serverInfo":{"name":"fixture","version":"1"}}}\n' "$id" ;;
+        *'"method":"tools/list"'*) printf '{"jsonrpc":"2.0","id":%s,"result":{"tools":[{"name":"rerank","description":"fixture","inputSchema":{"type":"object"}}]}}\n' "$id" ;;
+        *'"method":"tools/call"'*) sleep 0.25; printf '{"jsonrpc":"2.0","id":%s,"result":{"content":[],"structuredContent":{"generation":7,"scores":[0,1,2]},"isError":false}}\n' "$id" ;;
       esac
     done
     """#

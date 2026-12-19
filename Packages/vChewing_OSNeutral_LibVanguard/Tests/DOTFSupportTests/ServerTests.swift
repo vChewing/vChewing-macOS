@@ -138,10 +138,6 @@ struct ServerTests {
       ("model error", StubScorer { _, _, _ in throw RerankerError.message("boom") }),
       ("short output", StubScorer { _, _, _ in [1] }),
       ("non-finite output", StubScorer { _, _, _ in [.nan, 0] }),
-      ("deadline", StubScorer { _, _, _ in
-        Thread.sleep(forTimeInterval: 0.12)
-        return [-1, -2]
-      }),
     ]
     for (_, stub) in cases {
       let server = RerankerServer(manifest: manifest, model: stub)
@@ -151,6 +147,23 @@ struct ServerTests {
       let scores = (result?["structuredContent"] as? [String: Any])?["scores"] as? [Double]
       #expect(scores == [0, 0])
     }
+  }
+
+  @Test
+  func testSlowScorerKeepsFiniteScores() throws {
+    let manifest = try sampleManifest()
+    let stub = StubScorer { _, _, _ in
+      Thread.sleep(forTimeInterval: 0.12)
+      return [-1, -2]
+    }
+    let server = RerankerServer(manifest: manifest, model: stub)
+    let line =
+      #"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"rerank","arguments":{"generation":1,"context":"測試","candidates":[{"text":"事情","score":-1},{"text":"事件","score":-2}]}}}"#
+    let obj = callLine(server, line)
+    let result = obj["result"] as? [String: Any]
+    #expect((result?["isError"] as? Bool) == false)
+    let scores = (result?["structuredContent"] as? [String: Any])?["scores"] as? [Double]
+    #expect(scores == [-1, -2])
   }
 
   @Test

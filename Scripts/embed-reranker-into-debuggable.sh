@@ -2,8 +2,8 @@
 # Builds a release-optimized reranker CLI and embeds it into
 # vChewingDebuggable.app, together with the SwiftExtension dylib it links.
 #
-# The CLI must be release-optimized: RerankerServer enforces an 80ms inference
-# deadline and fails open to all-zero scores when a debug build cannot finish.
+# The CLI must be release-optimized: a debug build is much slower at model
+# inference and can exceed the host's request timeout.
 
 set -eu
 

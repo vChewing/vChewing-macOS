@@ -550,9 +550,8 @@ archive: universal-build
 	done
 
 debug: lexiconModern
-	@# The helper is always built with release optimization: RerankerServer's
-	@# 80ms inference deadline fails open to all-zero scores when a debug build
-	@# cannot finish in time.
+	@# The helper is always built with release optimization: debug builds are
+	@# much slower at model inference and can exceed the host's request timeout.
 	@echo "Building reranker (Release helper for Debug)..."
 	@swift build --package-path Packages/vChewing_OSNeutral_LibVanguard \
 		--scratch-path $(RERANKER_DEBUG_SCRATCH) --configuration release --product reranker

@@ -275,7 +275,6 @@ public final class RerankerServer {
     context = trimContextSuffix(context, maxRunes: manifest.contextRunes)
 
     var scores = [Double](repeating: 0, count: texts.count)
-    let started = Date()
     var lls: [Double]?
     var scoreError: Error?
     do {
@@ -283,10 +282,8 @@ public final class RerankerServer {
     } catch {
       scoreError = error
     }
-    let elapsed = Date().timeIntervalSince(started)
     let factor = scoreBaseFactor(manifest.scoreBase)
-    if scoreError == nil, let lls = lls, lls.count == texts.count,
-       elapsed <= 0.080, factor > 0 {
+    if scoreError == nil, let lls = lls, lls.count == texts.count, factor > 0 {
       var valid = true
       for (i, raw) in lls.enumerated() {
         let scaled = raw * factor
