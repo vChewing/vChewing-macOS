@@ -207,6 +207,31 @@ struct RerankSessionTests {
     #expect(assembler.assembledSentence == before)
   }
 
+  @Test("Literal cursor segment never overwrites the literal punctuation")
+  func literalCursorSegmentKeepsBaseline() throws {
+    let prefs = makeEnabledPrefs()
+    let mockLX = TestLX(rawData: """
+    ㄋㄧˇ 你 -1
+    ㄏㄠˇ 好 -1
+    _punct_[ [ -1
+    _punct_[ 【 -1
+    _punct_[ 「 -1
+    """)
+    let assembler = Homa.Assembler(gramQuerier: { mockLX.queryGrams($0) })
+    try ["ㄋㄧˇ", "ㄏㄠˇ", "_punct_["].forEach { try assembler.insertKey($0) }
+    assembler.assemble()
+    let candidates = try #require(assembler.eligibleRerankCandidates(limit: 16))
+    let backend = FakeRerankBackend(mode: .scores(Array(repeating: 10, count: candidates.count)))
+    let session = LXAssembly.RerankSession(backend: backend, prefs: prefs)
+    let before = assembler.assembledSentence
+
+    let outcome = session.rerank(assembler, context: "")
+
+    #expect(candidates.count == 1)
+    #expect(outcome == .applied(selected: 0))
+    #expect(assembler.assembledSentence == before)
+  }
+
   @Test("No eligible candidates short-circuits before preparing")
   func noEligibleShortCircuits() throws {
     let backend = FakeRerankBackend(mode: .scores([0, 0, 0]))

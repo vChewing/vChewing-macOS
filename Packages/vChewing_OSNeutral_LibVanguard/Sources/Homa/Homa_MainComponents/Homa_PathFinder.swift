@@ -524,6 +524,25 @@ extension Homa.Assembler {
     return true
   }
 
+  /// 收集路徑上所有以 `_` 開頭之虛擬讀音位置（座標、讀音、對應字值）。
+  /// DOTF 建議可改動其他位置，但不得覆寫標點、空白、數字鍵盤等字面內容。
+  private func rerankLiteralKeySignatures(_ path: Homa.CandidatePath) -> [String] {
+    var signatures = [String]()
+    for (step, gram) in zip(path.steps, path.grams) {
+      guard gram.keyArray.contains(where: { $0.hasPrefix("_") }) else { continue }
+      let scalars = Array(gram.value.unicodeScalars)
+      if scalars.count == gram.keyArray.count {
+        for (offset, key) in gram.keyArray.enumerated() where key.hasPrefix("_") {
+          signatures.append("\(step.position + offset):\(key):\(scalars[offset])")
+        }
+      } else {
+        let keys = gram.keyArray.joined(separator: "\u{1f}")
+        signatures.append("\(step.position):\(step.segLength):\(keys):\(gram.value)")
+      }
+    }
+    return signatures.sorted()
+  }
+
   /// P414：候選只能改動游標所在段；段外切段、字值與讀音都必須釘住 baseline。
   private func rerankSegmentAllows(
     _ path: Homa.CandidatePath,
@@ -531,6 +550,7 @@ extension Homa.Assembler {
   )
     -> Bool {
     guard let range = activeRerankSegmentRange(),
+          rerankLiteralKeySignatures(path) == rerankLiteralKeySignatures(baseline),
           rerankStepsDoNotCross(range, steps: baseline.steps),
           rerankStepsDoNotCross(range, steps: path.steps)
     else { return false }

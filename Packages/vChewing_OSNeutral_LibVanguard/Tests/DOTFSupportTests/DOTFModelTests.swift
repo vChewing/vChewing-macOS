@@ -34,13 +34,13 @@ struct DOTFModelTests {
     // Sample candidate ordering and values from the reference model.
     let best = scores.enumerated().max { $0.element < $1.element }!
     #expect(cands[best.offset] == "歷史")
-    #expect(scores[3] > scores[1])
-    #expect(scores[1] > scores[2])
-    #expect(scores[2] > scores[0])
-    #expect(abs(scores[0] - -6.0331969878568721) <= 1e-5)
-    #expect(abs(scores[1] - -5.5721590836214929) <= 1e-5)
-    #expect(abs(scores[2] - -5.7512820699606602) <= 1e-5)
-    #expect(abs(scores[3] - -3.658263767132139) <= 1e-5)
+    #expect(scores[3] > scores[0])
+    #expect(scores[0] > scores[2])
+    #expect(scores[2] > scores[1])
+    #expect(abs(scores[0] - -6.855071262626721) <= 1e-5)
+    #expect(abs(scores[1] - -9.521818954734542) <= 1e-5)
+    #expect(abs(scores[2] - -7.743279849344695) <= 1e-5)
+    #expect(abs(scores[3] - -5.814661487518534) <= 1e-5)
   }
 
   @Test

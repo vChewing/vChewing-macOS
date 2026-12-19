@@ -24,7 +24,7 @@ struct DraftManifestTests {
     )
     #expect((m.schema) == "vchewing-rerank-v1")
     #expect((m.identifier) == "org.vchewing.rerank.dotf.draft")
-    #expect((m.modelCRC32) == "68f00060")
+    #expect((m.modelCRC32) == "19d7a866")
     #expect((m.model) == "../model/dotf.bin")
     #expect((m.scoreBase) == "log10")
   }

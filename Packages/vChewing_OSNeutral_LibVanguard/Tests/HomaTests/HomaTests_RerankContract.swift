@@ -62,6 +62,57 @@ extension HomaTestsRoot {
       #expect(paths.first?.grams == baseline.grams)
     }
 
+    @Test("literal cursor segment keeps the baseline literal unchanged")
+    func testLiteralCursorSegmentKeepsBaseline() throws {
+      for literalKey in ["_punct_[", "_punct_list", "_SPACE_"] {
+        let assembler = try makeAssembler(rawData: """
+        ㄋㄧˇ 你 -1
+        ㄏㄠˇ 好 -1
+        \(literalKey) [ -1
+        \(literalKey) 【 -1
+        \(literalKey) 「 -1
+        """, keys: ["ㄋㄧˇ", "ㄏㄠˇ", literalKey])
+        assembler.assemble()
+        let baseline = try #require(assembler.nBest(limit: 1).first)
+        let baselineLiteral = try #require(baseline.grams.first {
+          $0.keyArray.contains(literalKey)
+        })
+        #expect(assembler.isEligibleForRerank(baseline))
+        let paths = try #require(assembler.eligibleRerankCandidates(limit: 16))
+        #expect(paths.count == 1)
+        for path in paths {
+          let literalGrams = path.grams.filter { $0.keyArray.contains(literalKey) }
+          #expect(literalGrams.count == 1)
+          #expect(literalGrams.first?.value == baselineLiteral.value)
+          #expect(literalGrams.first?.keyArray == baselineLiteral.keyArray)
+        }
+      }
+    }
+
+    @Test("literal outside the cursor segment stays pinned while reranking the segment")
+    func testLiteralOutsideCursorSegment() throws {
+      let assembler = try makeAssembler(rawData: """
+      ㄋㄧˇ 你 -1
+      _punct_[ [ -1
+      _punct_[ 【 -1
+      ㄏㄠˇ 好 -1
+      ㄏㄠˇ 郝 -2
+      """, keys: ["ㄋㄧˇ", "_punct_[", "ㄏㄠˇ"])
+      assembler.assemble()
+      let baseline = try #require(assembler.nBest(limit: 1).first)
+      let literalValue = try #require(baseline.grams.first {
+        $0.keyArray.contains("_punct_[")
+      }?.value)
+      #expect(assembler.isEligibleForRerank(baseline))
+      let paths = try #require(assembler.eligibleRerankCandidates(limit: 16))
+      #expect(paths.contains { $0.text == "你\(literalValue)郝" })
+      for path in paths {
+        let literalGrams = path.grams.filter { $0.keyArray.contains("_punct_[") }
+        #expect(literalGrams.count == 1)
+        #expect(literalGrams.first?.value == literalValue)
+      }
+    }
+
     @Test("explicit baseline skips the whole rerank")
     func testExplicitBaselineSkips() throws {
       let assembler = try makeAssembler(rawData: """
@@ -152,15 +203,15 @@ extension HomaTestsRoot {
       return Homa.RerankRequest(context: "", readingChain: [], candidates: candidates)
     }
 
-    private func makeAssembler(rawData: String) throws -> Homa.Assembler {
+    private func makeAssembler(rawData: String, keys: [String]? = nil) throws -> Homa.Assembler {
       let mockLX = TestLX(rawData: rawData)
       let assembler = Homa.Assembler(gramQuerier: { mockLX.queryGrams($0) })
+      let insertedKeys = keys ?? rawData.split(separator: "\n").flatMap { line in
+        line.split(separator: " ").first?.split(separator: "-").map(String.init) ?? []
+      }
       var inserted = Set<String>()
-      for line in rawData.split(separator: "\n") {
-        guard let reading = line.split(separator: " ").first else { continue }
-        for key in reading.split(separator: "-").map(String.init) where inserted.insert(key).inserted {
-          try assembler.insertKey(key)
-        }
+      for key in insertedKeys where inserted.insert(key).inserted {
+        try assembler.insertKey(key)
       }
       return assembler
     }
