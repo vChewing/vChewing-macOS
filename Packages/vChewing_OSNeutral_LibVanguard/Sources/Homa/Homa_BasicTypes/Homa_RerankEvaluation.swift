@@ -75,8 +75,9 @@ extension Homa {
     }
   }
 
-  /// 多筆 `RerankEvalResult` 之彙總。`recallAtK` 以 `"1"`、`"4"`、`"8"` 等字串為鍵，
-  /// 避免 JSON 對整數鍵之編碼歧異；分母是「有提供期望句」之案例數。
+  /// 多筆 `RerankEvalResult` 之彙總。`recallAtK`／`rankingAtK` 以 `"1"`、`"4"`、`"8"`
+  /// 等字串為鍵，避免 JSON 對整數鍵之編碼歧異。`recallAtK` 分母是全部有提供期望句之案例；
+  /// `rankingAtK` 分母只計 `expectedIsCovered` 之案例，兩者不可混用。
   public struct RerankEvalSummary: Codable, Hashable, Sendable {
     // MARK: Lifecycle
 
@@ -86,6 +87,8 @@ extension Homa {
       let gains = results.compactMap(\.top1Gain)
 
       var recall: [String: Double] = [:]
+      var ranking: [String: Double] = [:]
+      let coveredCases = expectedCases.filter(\.expectedIsCovered)
       for k in ks.sorted() {
         let hits = expectedCases.filter { result in
           guard let rank = result.expectedRank else { return false }
@@ -94,9 +97,16 @@ extension Homa {
         recall[String(k)] = expectedCases.isEmpty
           ? 0
           : Double(hits) / Double(expectedCases.count)
+        let coveredHits = coveredCases.filter { result in
+          guard let rank = result.expectedRank else { return false }
+          return rank <= k
+        }.count
+        ranking[String(k)] = coveredCases.isEmpty
+          ? 0
+          : Double(coveredHits) / Double(coveredCases.count)
       }
 
-      let coveredCount = expectedCases.filter(\.expectedIsCovered).count
+      let coveredCount = coveredCases.count
       self.caseCount = results.count
       self.expectedCaseCount = expectedCases.count
       self.expectedPresentCount = coveredCount
@@ -104,6 +114,7 @@ extension Homa {
         ? 0
         : Double(coveredCount) / Double(expectedCases.count)
       self.recallAtK = recall
+      self.rankingAtK = ranking
       self.meanCandidateCount = results.isEmpty
         ? 0
         : Double(results.reduce(0) { $0 + $1.candidateCount }) / Double(results.count)
@@ -130,9 +141,12 @@ extension Homa {
     public let expectedCaseCount: Int
     public let expectedPresentCount: Int
     /// 期望句出現在 N-best 內的比例；分母是「有提供期望句」之案例數。
-    /// 這是覆蓋層：只看正解有沒有進榜，不看名次。`recallAtK` 則是排序層。
+    /// 這是覆蓋層：只看正解有沒有進榜，不看名次。
     public let coverageRate: Double
+    /// 期望句在前 k 條內之比例；分母是全部有提供期望句之案例（包含未覆蓋者）。
     public let recallAtK: [String: Double]
+    /// 條件於已覆蓋案例之排名比例；分母是 `expectedIsCovered` 為真之案例數。
+    public let rankingAtK: [String: Double]
     public let meanCandidateCount: Double
     public let meanDistinctCandidateCount: Double
     public let meanTop1Gain: Double?
