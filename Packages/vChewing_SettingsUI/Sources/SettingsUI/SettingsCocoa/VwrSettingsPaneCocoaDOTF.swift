@@ -131,6 +131,13 @@ extension SettingsPanesCocoa {
           self.lblRerankerStatus
         }?.boxed()
         NSStackView.buildSection(width: contentWidth) {
+          AKButton(
+            "i18n:settings.externalReranker.diagnostics.open",
+            target: self,
+            action: #selector(self.showDOTFDiagnostics(_:))
+          )
+        }?.boxed()
+        NSStackView.buildSection(width: contentWidth) {
           NSStackView.build(.vertical) {
             "i18n:UserDef.kExternalRerankerDisabledClients.description"
               .makeNSLabel(descriptive: true, fixWidth: contentWidth)
@@ -209,6 +216,11 @@ extension SettingsPanesCocoa {
     @IBAction
     func openApplicationSupportFolder(_: Any) {
       RerankSettingsSupport.openApplicationSupportFolder()
+    }
+
+    @IBAction
+    func showDOTFDiagnostics(_: Any) {
+      RerankSettingsSupport.showDOTFDiagnosticsPalette()
     }
 
     @IBAction

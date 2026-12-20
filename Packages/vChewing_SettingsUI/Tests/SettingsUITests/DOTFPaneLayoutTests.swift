@@ -68,6 +68,15 @@ struct DOTFPaneLayoutTests {
     #expect(panes.pane(for: .tabDOTF) is SettingsPanesCocoa.DOTF)
   }
 
+  @Test
+  func testDOTFPanesExposeDiagnosticsPaletteAction() throws {
+    for pane in [Pane.dotfUI, Pane.dotfCocoa] {
+      let text = try String(contentsOf: pane.url, encoding: .utf8)
+      #expect(text.contains("settings.externalReranker.diagnostics.open"))
+      #expect(text.contains("showDOTFDiagnosticsPalette"))
+    }
+  }
+
   // MARK: Private
 
   private enum Pane: String {

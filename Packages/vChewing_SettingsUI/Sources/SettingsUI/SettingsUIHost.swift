@@ -75,6 +75,8 @@ public final class SettingsUIHost {
   public var resyncShiftKeyUpCheckerSettings: () -> () = {}
   public var updateDirectoryMonitorPath: () -> () = {}
   public var openAppSupportFolder: () -> () = {}
+  /// 由宿主注入：開啟 DOTF 診斷 palette window；預設關閉、未注入時不動作。
+  public var showDOTFDiagnosticsPalette: () -> () = {}
   public var recentClientBundleIdentifiers: () -> [String: Int] = { [:] }
 
   // MARK: - Notifier 動作依賴

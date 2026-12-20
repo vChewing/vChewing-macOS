@@ -312,6 +312,17 @@
 "i18n:settings.externalReranker.about.privacyModel" = "唯音不内建或下载模型，也不经网路传送资料；模型档案与 manifest 须由您自行准备。";
 "i18n:settings.externalReranker.about.thisPage" = "本页面用来设定 DOTF 的启用与适用范围、汇入 manifest 与模型档案、查看目前载入状态，以及指定停用 DOTF 的客体 App 或重设相关设定。";
 "i18n:settings.externalReranker.about.whatIsDOTF" = "DOTF 是 Decoder-only transformer（仅解码器 Transformer）的缩写，也是唯音内建的组句重排引擎：组句引擎会先给出评分最高的数条组句候选（N-best），再由 DOTF 依游标前文重新评分、选出最自然的组句。";
+"i18n:settings.externalReranker.diagnostics.circuitBreaker" = "断路器";
+"i18n:settings.externalReranker.diagnostics.counters" = "计数";
+"i18n:settings.externalReranker.diagnostics.intro" = "此视窗显示目前输入工作阶段最近一次 DOTF 重排状态，会自动更新，且不会记录任何前文原文。";
+"i18n:settings.externalReranker.diagnostics.lastDiagnostics" = "最近诊断";
+"i18n:settings.externalReranker.diagnostics.latency" = "延迟";
+"i18n:settings.externalReranker.diagnostics.noDiagnostics" = "尚无诊断资料。";
+"i18n:settings.externalReranker.diagnostics.noEvents" = "目前工作阶段尚未记录任何 DOTF 事件。";
+"i18n:settings.externalReranker.diagnostics.open" = "查看 DOTF 诊断…";
+"i18n:settings.externalReranker.diagnostics.recentEvents" = "最近事件";
+"i18n:settings.externalReranker.diagnostics.status" = "状态";
+"i18n:settings.externalReranker.diagnostics.title" = "DOTF 诊断";
 "i18n:settings.externalReranker.disabledClients.add" = "新增 App…";
 "i18n:settings.externalReranker.disabledClients.remove" = "移除";
 "i18n:settings.externalReranker.import.hint" = "汇入 manifest.json 与模型档案；重排子行程会从 App 容器内执行。也可把档案拖到按钮上。手动部署：把两个档案放进 Application Support/vChewingImportedDOTFData 后重新启动 App。";

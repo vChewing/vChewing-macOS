@@ -87,6 +87,12 @@
         }
 
         Section {
+          Button("i18n:settings.externalReranker.diagnostics.open".i18n) {
+            RerankSettingsSupport.showDOTFDiagnosticsPalette()
+          }
+        }
+
+        Section {
           VStack(alignment: .leading, spacing: 6) {
             Text("i18n:UserDef.kExternalRerankerDisabledClients.description".i18n)
               .settingsDescription()

@@ -312,6 +312,17 @@
 "i18n:settings.externalReranker.about.privacyModel" = "vChewing does not bundle or download any model and does not transmit data over the network; you must supply the model file and manifest yourself.";
 "i18n:settings.externalReranker.about.thisPage" = "Use this page to control when DOTF is enabled, import a manifest and model file, check the current load status, and choose which client apps should not use DOTF or reset these settings.";
 "i18n:settings.externalReranker.about.whatIsDOTF" = "DOTF stands for Decoder-only transformer. It is vChewing's built-in sentence reranker: the sentence assembly engine first produces several top-scoring sentence candidates (N-best); DOTF then scores them again using the text before the cursor and selects the most natural sentence.";
+"i18n:settings.externalReranker.diagnostics.circuitBreaker" = "Circuit Breaker";
+"i18n:settings.externalReranker.diagnostics.counters" = "Counters";
+"i18n:settings.externalReranker.diagnostics.intro" = "This window shows the latest DOTF reranker state for the active input session. It updates automatically and never stores the input context.";
+"i18n:settings.externalReranker.diagnostics.lastDiagnostics" = "Last Diagnostics";
+"i18n:settings.externalReranker.diagnostics.latency" = "Latency";
+"i18n:settings.externalReranker.diagnostics.noDiagnostics" = "No diagnostics available yet.";
+"i18n:settings.externalReranker.diagnostics.noEvents" = "No DOTF event has been recorded in the current session yet.";
+"i18n:settings.externalReranker.diagnostics.open" = "View DOTF Diagnostics…";
+"i18n:settings.externalReranker.diagnostics.recentEvents" = "Recent Events";
+"i18n:settings.externalReranker.diagnostics.status" = "Status";
+"i18n:settings.externalReranker.diagnostics.title" = "DOTF Diagnostics";
 "i18n:settings.externalReranker.disabledClients.add" = "Add app…";
 "i18n:settings.externalReranker.disabledClients.remove" = "Remove";
 "i18n:settings.externalReranker.import.hint" = "Import manifest.json and the model file; the reranker runs them from the app container. You can also drop the files onto the buttons. For manual deployment, place both files in Application Support/vChewingImportedDOTFData and restart the app.";

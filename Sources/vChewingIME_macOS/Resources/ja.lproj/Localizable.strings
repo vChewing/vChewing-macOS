@@ -312,6 +312,17 @@
 "i18n:settings.externalReranker.about.privacyModel" = "唯音はモデルを同梱・ダウンロードせず、ネットワーク経由でデータを送信しません。モデルファイルと manifest はご自身でご用意ください。";
 "i18n:settings.externalReranker.about.thisPage" = "このページでは、DOTF の有効化と適用範囲の設定、manifest とモデルファイルの読み込み、現在の読み込み状態の確認、DOTF を無効にする客体アプリの指定、および関連設定のリセットができます。";
 "i18n:settings.externalReranker.about.whatIsDOTF" = "DOTF は Decoder-only transformer（デコーダーのみの Transformer）の略称で、唯音に内蔵された文の再ランクエンジンです。文組み立てエンジンが高得点の文候補を複数（N-best）生成し、DOTF がカーソルより前の文脈を使ってそれらを再評価し、最も自然な文を選びます。";
+"i18n:settings.externalReranker.diagnostics.circuitBreaker" = "サーキットブレーカー";
+"i18n:settings.externalReranker.diagnostics.counters" = "カウンター";
+"i18n:settings.externalReranker.diagnostics.intro" = "このウィンドウは現在の入力セッションにおける直近の DOTF 再ランク状態を表示します。自動更新され、入力前文の原文は記録しません。";
+"i18n:settings.externalReranker.diagnostics.lastDiagnostics" = "直近の診断";
+"i18n:settings.externalReranker.diagnostics.latency" = "レイテンシ";
+"i18n:settings.externalReranker.diagnostics.noDiagnostics" = "診断情報はまだありません。";
+"i18n:settings.externalReranker.diagnostics.noEvents" = "このセッションではまだ DOTF イベントが記録されていません。";
+"i18n:settings.externalReranker.diagnostics.open" = "DOTF 診断を表示…";
+"i18n:settings.externalReranker.diagnostics.recentEvents" = "最近のイベント";
+"i18n:settings.externalReranker.diagnostics.status" = "状態";
+"i18n:settings.externalReranker.diagnostics.title" = "DOTF 診断";
 "i18n:settings.externalReranker.disabledClients.add" = "アプリを追加…";
 "i18n:settings.externalReranker.disabledClients.remove" = "削除";
 "i18n:settings.externalReranker.import.hint" = "manifest.json とモデルファイルを読み込みます。再ランクの子プロセスは App コンテナ内から実行されます。ファイルをボタンへドロップすることもできます。手動配置: 2 つのファイルを Application Support/vChewingImportedDOTFData に置いて App を再起動してください。";
