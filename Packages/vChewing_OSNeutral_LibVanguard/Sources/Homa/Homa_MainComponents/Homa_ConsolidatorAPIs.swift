@@ -204,14 +204,20 @@ extension Homa.Assembler {
   ///   - candidate: 被覆寫的候選配對（keyArray + value）。
   ///   - cursorPosition: 實際用於覆寫的游標位置（邏輯位置）。
   /// - Returns: 回傳一個 Range<Int> 表示要被鞏固的字元索引範圍，以及 debug 相關字串資訊。
-  private func calculateConsolidationBoundaries(
+  internal func calculateConsolidationBoundaries(
     for candidate: Homa.CandidatePair,
     candidateRange: Range<Int>,
     cursorPosition: Int
   )
     -> (range: Range<Int>, debugInfo: String) {
-    // 暫存既有句子內容，以便乾操控後恢復。
+    // 暫存既有句子內容與全部 rerank 狀態，以便乾操控後恢復。
     let currentAssembledSentence = assembledSentence
+    let mostRecentPathScoreBackup = mostRecentPathScore
+    let displayedPathScoreBackup = displayedPathScore
+    let rerankOverlayBackup = rerankOverlay
+    let overlayGenerationBackup = overlayGeneration
+    let overlayCursorBackup = overlayCursor
+    let editGenerationBackup = editGeneration
     var frontBoundaryEX = candidateRange.upperBound
     var rearBoundaryEX = candidateRange.lowerBound
     var debugIntelToPrint = ""
@@ -227,8 +233,15 @@ extension Homa.Assembler {
       // 恢復所有乾操控前的狀態。
       restoreFromNodeOverrideStatusMirror(gridOverrideStatusMirror)
       assembledSentence = currentAssembledSentence
+      // cursor／marker setter 會作廢 overlay，故先還原位置，再還原 overlay 與世代。
       cursor = cursorBackup
       marker = markerBackup
+      mostRecentPathScore = mostRecentPathScoreBackup
+      displayedPathScore = displayedPathScoreBackup
+      rerankOverlay = rerankOverlayBackup
+      overlayGeneration = overlayGenerationBackup
+      overlayCursor = overlayCursorBackup
+      editGeneration = editGenerationBackup
       perceptor = perceptorBackup
     }
 

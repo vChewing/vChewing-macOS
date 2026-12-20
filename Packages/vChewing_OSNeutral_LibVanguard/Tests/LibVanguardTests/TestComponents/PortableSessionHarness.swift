@@ -31,6 +31,14 @@ final class MockClientProxy: NSObject, SessionClientProxy {
   /// 行高量測回呼；未設定時一律回報零矩形（既有行為）。
   /// 供需要依座標辨識錨點的測試提供可辨識之矩形。
   var lineHeightRectProvider: ((_ u16CursorPos: UInt) -> CGRect)?
+  /// 客體前文查詢回傳值。
+  var clientContextText: String?
+  /// 客體 marked range；預設 NSNotFound 代表未知。
+  var markedRangeStorage = NSRange(location: NSNotFound, length: 0)
+  /// 客體 selected range；預設 NSNotFound 代表未知。
+  var selectedRangeStorage = NSRange(location: NSNotFound, length: 0)
+  /// 被查詢前文的次數，用來確認閘門關閉時不讀客體。
+  private(set) var contextQueryCount = 0
 
   func toString() -> String { committedText }
 
@@ -40,6 +48,10 @@ final class MockClientProxy: NSObject, SessionClientProxy {
     overriddenKeyboardLayouts.removeAll()
     calls.removeAll()
     queriedU16CursorPositions.removeAll()
+    clientContextText = nil
+    markedRangeStorage = NSRange(location: NSNotFound, length: 0)
+    selectedRangeStorage = NSRange(location: NSNotFound, length: 0)
+    contextQueryCount = 0
   }
 
   func hasClient() -> Bool { true }
@@ -72,6 +84,26 @@ final class MockClientProxy: NSObject, SessionClientProxy {
     queriedU16CursorPositions.append(u16CursorPos)
     calls.append(.lineHeightQuery(u16CursorPos))
     return lineHeightRectProvider?(u16CursorPos) ?? .zeroValue
+  }
+
+  func clientMarkedRange() -> NSRange {
+    markedRangeStorage
+  }
+
+  func clientSelectedRange() -> NSRange {
+    selectedRangeStorage
+  }
+
+  func clientAttributedSubstring(fromRange range: NSRange) -> NSAttributedString? {
+    contextQueryCount += 1
+    guard let text = clientContextText,
+          range.location != NSNotFound,
+          range.location >= 0,
+          range.length >= 0,
+          range.location + range.length <= text.utf16.count
+    else { return nil }
+    let ns = text as NSString
+    return NSAttributedString(string: ns.substring(with: range))
   }
 }
 

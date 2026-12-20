@@ -245,7 +245,13 @@ extension Homa.Assembler {
 
     let candidatePairs = candidates.map(\.pair)
 
-    // 遇到非覆寫節點的情況，可簡便處理。
+    // 非覆寫節點：只有 rerank overlay 生效時，才從 currentPair 所在索引輪替，
+    // 以免把 rerank 選中的候選重設回第一條；一般編輯仍維持舊制。
+    if !isExplicitOverride, rerankOverlay != nil,
+       let currentIndex = candidatePairs.firstIndex(of: currentPair) {
+      let delta = counterClockwise ? -1 : 1
+      return (currentIndex + delta + candidatePairs.count) % candidatePairs.count
+    }
     guard isExplicitOverride else {
       // 如果當前遇到的不是第一個候選字的話，則返回 0 以重設選擇。
       guard let firstCandidate = candidatePairs.first,

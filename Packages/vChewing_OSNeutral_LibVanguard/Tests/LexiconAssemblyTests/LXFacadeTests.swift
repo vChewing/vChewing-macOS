@@ -38,6 +38,22 @@ struct LXFacadeTests {
   }
 
   @Test
+  func testUserPhraseGramsAreMarkedAsUserDictionary() {
+    defer {
+      LXAssembly.LXFacade.disconnectFactoryDictionary()
+    }
+    let lxFacade = LXAssembly.LXFacade()
+    lxFacade.replaceData(
+      textData: "你好 ㄋㄧˇ-ㄏㄠˇ -1\n",
+      for: .thePhrases,
+      save: false
+    )
+    let grams = lxFacade.unigramsFor(keyArray: ["ㄋㄧˇ", "ㄏㄠˇ"])
+    let userGram = grams.first { $0.current == "你好" }
+    #expect(userGram?.isFromUserDictionary == true)
+  }
+
+  @Test
   func testAssociatedCandidateFacadePreservesExpansionAndDedupOrder() {
     defer {
       LXAssembly.LXFacade.disconnectFactoryDictionary()

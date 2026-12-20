@@ -15,7 +15,8 @@ extension Homa {
       segments: [Segment] = [],
       cursor: Int = 0,
       maxSegLength: Int = 10,
-      marker: Int = 0
+      marker: Int = 0,
+      protectedSpans: [ProtectedSpan] = []
     ) {
       self.assembledSentence = assembledSentence
       self.keys = keys
@@ -23,6 +24,7 @@ extension Homa {
       self.cursor = cursor
       self.maxSegLength = max(6, maxSegLength)
       self.marker = marker
+      self.protectedSpans = protectedSpans
     }
 
     // MARK: Public
@@ -33,6 +35,9 @@ extension Homa {
     public var keys = [PossibleKey]()
     /// 該組字器的幅節單元陣列。
     public var segments = [Segment]()
+
+    /// 使用者在選字窗手動選定、且重排不得更動的字詞範圍（依位置排序）。
+    public var protectedSpans: [ProtectedSpan] = []
 
     /// 該組字器的敲字游標位置。
     public var cursor: Int = 0 {
@@ -76,6 +81,7 @@ extension Homa {
       segments.removeAll()
       cursor = 0
       marker = 0
+      protectedSpans.removeAll()
     }
 
     /// 清除所有幅長超過 MaxSegLength 的節點。
@@ -119,6 +125,30 @@ extension Homa {
           nodeCopy.overrideStatus = status
           segments[segmentIndex][segLength] = nodeCopy
         }
+      }
+    }
+
+    // MARK: Internal
+
+    /// 將所有保護範圍平移一格，以因應在指定索引鍵位置插入一鍵。
+    mutating func adjustProtectedSpansForInsertion(at index: Int) {
+      protectedSpans = protectedSpans.compactMap { span in
+        if span.position < index, index < span.endPosition { return nil }
+        guard span.position >= index else { return span }
+        var shifted = span
+        shifted.position += 1
+        return shifted
+      }
+    }
+
+    /// 在指定索引鍵位置刪除一鍵後，同步平移或移除受影響的保護範圍。
+    mutating func adjustProtectedSpansForDeletion(at index: Int) {
+      protectedSpans = protectedSpans.compactMap { span in
+        if span.position <= index, index < span.endPosition { return nil }
+        guard span.position > index else { return span }
+        var shifted = span
+        shifted.position -= 1
+        return shifted
       }
     }
   }

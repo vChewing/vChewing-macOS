@@ -238,6 +238,9 @@ extension Homa.Assembler {
       throw lastError ?? .nothingOverriddenAtNode
     }
 
+    // 覆寫成功即作廢任何先前的 rerank overlay；避免舊 overlay 蓋過新的覆寫。
+    invalidateRerankOverlay()
+
     defer {
       let currentAssembled = assemble()
       if shouldObserve {

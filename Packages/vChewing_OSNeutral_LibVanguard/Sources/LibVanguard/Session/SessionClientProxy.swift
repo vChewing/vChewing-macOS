@@ -27,4 +27,16 @@ public protocol SessionClientProxy: AnyObject {
     lineHeightRectangle: UnsafeMutablePointer<CGRect>
   ) -> [AnyHashable: Any]?
   func clientLineHeightRect(forU16CursorPos: UInt) -> CGRect
+  /// 本次組字在客體中的 marked range；沒有客體或未知時回 `NSNotFound`。
+  func clientMarkedRange() -> NSRange
+  /// 客體選取範圍；無 marked range 時可用來定位本次組字起點。
+  func clientSelectedRange() -> NSRange
+  /// 讀取客體指定範圍的 attributed substring；範圍不合法或客體拒絕時回 nil。
+  func clientAttributedSubstring(fromRange range: NSRange) -> NSAttributedString?
+}
+
+extension SessionClientProxy {
+  public func clientMarkedRange() -> NSRange { .init(location: NSNotFound, length: NSNotFound) }
+  public func clientSelectedRange() -> NSRange { .init(location: NSNotFound, length: NSNotFound) }
+  public func clientAttributedSubstring(fromRange _: NSRange) -> NSAttributedString? { nil }
 }
