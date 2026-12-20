@@ -47,6 +47,16 @@ public enum UserDef: String, CaseIterable, Identifiable, Sendable {
   ///
   /// 只影響「怎麼載入」、不影響查詢結果；變更後須重新載入核心辭典方生效。
   case kCoreLexiconMMAPEnabled = "CoreLexiconMMAPEnabled"
+  /// 是否啟用外部 DOTF 組句重排模型。預設 `false`；由組句引擎先給出高分組句候選，再由模型重新評分擇優。
+  case kUseExternalReranker = "UseExternalReranker"
+  /// 組句重排模型建議有效度百分比（10…100，預設 100）。
+  case kExternalRerankerEffectivenessRate = "ExternalRerankerEffectivenessRate"
+  /// 組句重排模型只作用的繁簡模式：0 不刻意限定、1 僅限繁體、2 僅限簡體（預設 0）。
+  case kExternalRerankerChineseModeLimit = "ExternalRerankerChineseModeLimit"
+  /// 外部 reranker 的 manifest 路徑（空字串表尚未設定）。
+  case kExternalRerankerManifestPath = "ExternalRerankerManifestPath"
+  /// 停用外部 reranker 的用戶端 bundle identifier 清單。
+  case kExternalRerankerDisabledClients = "ExternalRerankerDisabledClients"
   case kKanjiConversionPreferences = "KanjiConversionPreferences"
   case kKeyboardParser4Pinyin = "KeyboardParser4Pinyin"
   case kKeyboardParser4Zhuyin = "KeyboardParser4Zhuyin"
@@ -612,6 +622,31 @@ public enum UserDef: String, CaseIterable, Identifiable, Sendable {
 // MARK: - 各型別的範圍驗證，對應 PrefMgr.fixOddPreferencesCore() 的邏輯。
 
 extension UserDef {
+  /// DOTF 繁簡限定偏好之值域語義（`0` 不刻意限定、`1` 僅限繁體、`2` 僅限簡體）。
+  public enum RerankChineseModeLimit: Int, CaseIterable, Sendable {
+    case notLimited = 0
+    case traditionalOnly = 1
+    case simplifiedOnly = 2
+
+    // MARK: Public
+
+    public func allows(_ inputMode: Shared.InputMode) -> Bool {
+      switch self {
+      case .notLimited:
+        return true
+      case .traditionalOnly:
+        return inputMode == .imeModeCHT
+      case .simplifiedOnly:
+        return inputMode == .imeModeCHS
+      }
+    }
+  }
+
+  /// 選項以下降順顯示（例如有效度百分比由 100% 到 10%）。
+  public var displaysOptionsDescending: Bool {
+    self == .kExternalRerankerEffectivenessRate
+  }
+
   public var validNumeralValueRange: ClosedRange<Int>? {
     switch self {
     case .kKeyboardParser4Pinyin:
@@ -638,6 +673,10 @@ extension UserDef {
     case .kCandidateNarrationToggleType: 0 ... 2
     case .kCandidateStateJKHLBehavior: 0 ... 2
     case .kPreferredRevolverForceLevel: 0 ... 2
+    // 組句重排模型建議有效度百分比（選項與 `metaData.options` 一致，10…100）。
+    case .kExternalRerankerEffectivenessRate: 10 ... 100
+    // 組句重排模型繁簡限定：0 不刻意限定、1 僅限繁體、2 僅限簡體（選項與 `metaData.options` 一致）。
+    case .kExternalRerankerChineseModeLimit: 0 ... 2
     // 通知飄窗配色：-1 為淺色、0 為不指定、1 為深色（選項與 `metaData.options` 一致）。
     // 不得寫成 `0 ... 2`：那會把 -1 夾成 0、令「淺色模式」失效。
     case .kSpecifiedNotifyUIColorScheme: -1 ... 1
@@ -726,6 +765,11 @@ extension UserDef {
     case .kCheckUpdateAutomatically: return .bool(false)
     case .kUseAftermarketCoreLexicon: return .bool(false)
     case .kCoreLexiconMMAPEnabled: return .bool(true)
+    case .kUseExternalReranker: return .bool(false)
+    case .kExternalRerankerEffectivenessRate: return .integer(100)
+    case .kExternalRerankerChineseModeLimit: return .integer(0)
+    case .kExternalRerankerManifestPath: return .string("")
+    case .kExternalRerankerDisabledClients: return .arrayOfStrings([])
     case .kKanjiConversionPreferences: return .integer(0)
     case .kKeyboardParser4Pinyin: return .integer(100)
     case .kKeyboardParser4Dualpin: return .integer(201) // 微軟雙拼（`ofDualpinMSPY`）。
@@ -914,6 +958,40 @@ extension UserDef {
     case .kCoreLexiconMMAPEnabled: return .init(
         userDef: self, shortTitle: "i18n:UserDef.kCoreLexiconMMAPEnabled.shortTitle",
         description: "i18n:UserDef.kCoreLexiconMMAPEnabled.description"
+      )
+    case .kUseExternalReranker: return .init(
+        userDef: self, shortTitle: "i18n:UserDef.kUseExternalReranker.shortTitle",
+        description: "i18n:UserDef.kUseExternalReranker.description"
+      )
+    case .kExternalRerankerEffectivenessRate: return .init(
+        userDef: self,
+        shortTitle: "i18n:UserDef.kExternalRerankerEffectivenessRate.shortTitle",
+        description: "i18n:UserDef.kExternalRerankerEffectivenessRate.description",
+        options: {
+          var result = [Int: String]()
+          for value in stride(from: 100, through: 10, by: -10) {
+            result[value] = "i18n:UserDef.kExternalRerankerEffectivenessRate.option.\(value)"
+          }
+          return result
+        }()
+      )
+    case .kExternalRerankerChineseModeLimit: return .init(
+        userDef: self,
+        shortTitle: "i18n:UserDef.kExternalRerankerChineseModeLimit.shortTitle",
+        description: "i18n:UserDef.kExternalRerankerChineseModeLimit.description",
+        options: [
+          0: "i18n:UserDef.kExternalRerankerChineseModeLimit.option.0",
+          1: "i18n:UserDef.kExternalRerankerChineseModeLimit.option.1",
+          2: "i18n:UserDef.kExternalRerankerChineseModeLimit.option.2",
+        ]
+      )
+    case .kExternalRerankerManifestPath: return .init(
+        userDef: self, shortTitle: "i18n:UserDef.kExternalRerankerManifestPath.shortTitle",
+        description: "i18n:UserDef.kExternalRerankerManifestPath.description"
+      )
+    case .kExternalRerankerDisabledClients: return .init(
+        userDef: self, shortTitle: "i18n:UserDef.kExternalRerankerDisabledClients.shortTitle",
+        description: "i18n:UserDef.kExternalRerankerDisabledClients.description"
       )
     case .kKanjiConversionPreferences: return .init(
         userDef: self, shortTitle: "i18n:UserDef.kKanjiConversionPreferences.shortTitle",

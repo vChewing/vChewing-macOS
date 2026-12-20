@@ -10,7 +10,12 @@ extension Homa {
   public struct Gram: Codable, CustomStringConvertible, Equatable, Sendable, Hashable {
     // MARK: Lifecycle
 
-    public init(_ rawTuple: GramRAW, backoff: Double = 0, id: FIUUID = .init()) {
+    public init(
+      _ rawTuple: GramRAW,
+      backoff: Double = 0,
+      id: FIUUID = .init(),
+      isFromUserDictionary: Bool = false
+    ) {
       self.id = id
       self.keyArray = rawTuple.keyArray
       self.current = rawTuple.value
@@ -26,6 +31,7 @@ extension Homa {
       }
       self.probability = rawTuple.probability
       self.backoff = backoff
+      self.isFromUserDictionary = isFromUserDictionary
     }
 
     public init(
@@ -35,7 +41,8 @@ extension Homa {
       anterior: String? = nil,
       probability: Double = 0,
       backoff: Double = 0,
-      id: FIUUID = .init()
+      id: FIUUID = .init(),
+      isFromUserDictionary: Bool = false
     ) {
       self.id = id
       self.keyArray = keyArray
@@ -52,6 +59,7 @@ extension Homa {
       self.current = current
       self.probability = probability
       self.backoff = backoff
+      self.isFromUserDictionary = isFromUserDictionary
     }
 
     public init(from decoder: any Decoder) throws {
@@ -63,6 +71,7 @@ extension Homa {
       self.probability = try container.decode(Double.self, forKey: .probability)
       self.backoff = try container.decode(Double.self, forKey: .backoff)
       self.id = .init()
+      self.isFromUserDictionary = false
     }
 
     // MARK: Public
@@ -82,6 +91,8 @@ extension Homa {
     public let anterior: String?
     public let probability: Double
     public let backoff: Double // 最大單元圖機率
+    /// 是否來自使用者自訂詞庫（執行期標記，不進 Codable 格式）。
+    public let isFromUserDictionary: Bool
 
     public var isUnigram: Bool { previous == nil && anterior == nil }
 
@@ -165,7 +176,22 @@ extension Homa {
         previous: previous,
         anterior: anterior,
         probability: probability,
-        backoff: backoff
+        backoff: backoff,
+        isFromUserDictionary: isFromUserDictionary
+      )
+    }
+
+    /// 回傳帶有使用者詞庫標記的副本。
+    public func markedAsUserDictionary() -> Self {
+      guard !isFromUserDictionary else { return self }
+      return .init(
+        keyArray: keyArray,
+        current: current,
+        previous: previous,
+        anterior: anterior,
+        probability: probability,
+        backoff: backoff,
+        isFromUserDictionary: true
       )
     }
 

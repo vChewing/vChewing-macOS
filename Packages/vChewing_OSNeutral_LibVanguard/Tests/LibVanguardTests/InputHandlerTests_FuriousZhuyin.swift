@@ -220,6 +220,68 @@ extension LibVanguardTestsRoot.InputHandlerTests {
     #expect(testSession.unfinishedReading == nil)
   }
 
+  /// 狂打 copilot 窗在場時，main assembler 的 DOTF overlay 仍須反映在顯示與遞交文字。
+  @Test("IH-Furious-P403 copilot display preserves main assembler rerank overlay")
+  func test_IH_Furious_P403_CopilotDisplayPreservesMainRerankOverlay() throws {
+    guard let testHandler, let testSession else {
+      Issue.record("testHandler and testSession at least one of them is nil.")
+      return
+    }
+    defer { leaveFuriousTestEnvironment() }
+    enterPinyinFuriousTestEnvironment()
+
+    let assembler = testHandler.assembler
+    try assembler.insertKey("ㄍㄠ")
+    assembler.assemble()
+    let baseline = assembler.assembledSentence.values.joined()
+    let paths = try #require(assembler.eligibleRerankCandidates(limit: 16))
+    let alternate = try #require(paths.first { $0.text != baseline && $0.text.count == baseline.count })
+    try assembler.apply(path: alternate, generation: assembler.rerankGeneration)
+    testSession.switchState(testHandler.generateStateOfInputting())
+
+    typeSentence("gao")
+    #expect(testHandler.hasFuriousFrontPending)
+    let context = try #require(testHandler.furiousFrontContext)
+    #expect(context.assembledMainValues.joined() == alternate.text)
+    #expect(testSession.state.displayedText.hasPrefix(alternate.text))
+    #expect(testHandler.committableDisplayText().hasPrefix(alternate.text))
+
+    let bucketIndex = try #require(testSession.state.candidates.firstIndex {
+      $0.value != alternate.text && $0.value != baseline
+    })
+    testSession.candidatePairSelectionConfirmed(at: bucketIndex)
+    #expect(testHandler.assembler.isRerankOverlayActive)
+    #expect(testHandler.assembler.assembledSentence.values.joined().hasPrefix(alternate.text))
+    #expect(generateDisplayedText().hasPrefix(alternate.text))
+  }
+
+  /// 固化待確認讀音後，main assembler 的舊 DOTF overlay 仍保留。
+  @Test("IH-Furious-P403 solidifying pending reading preserves main rerank overlay")
+  func test_IH_Furious_P403_SolidificationPreservesMainRerankOverlay() throws {
+    guard let testHandler, let testSession else {
+      Issue.record("testHandler and testSession at least one of them is nil.")
+      return
+    }
+    defer { leaveFuriousTestEnvironment() }
+    enterPinyinFuriousTestEnvironment()
+
+    let assembler = testHandler.assembler
+    try assembler.insertKey("ㄍㄠ")
+    assembler.assemble()
+    let baseline = assembler.assembledSentence.values.joined()
+    let paths = try #require(assembler.eligibleRerankCandidates(limit: 16))
+    let alternate = try #require(paths.first { $0.text != baseline && $0.text.count == baseline.count })
+    try assembler.apply(path: alternate, generation: assembler.rerankGeneration)
+    testSession.switchState(testHandler.generateStateOfInputting())
+
+    typeSentence("gao")
+    #expect(testHandler.hasFuriousFrontPending)
+    typeSentence(" ")
+    #expect(!testHandler.hasFuriousFrontPending)
+    #expect(assembler.isRerankOverlayActive)
+    #expect(assembler.assembledSentence.values.joined().hasPrefix(alternate.text))
+  }
+
   // MARK: - 既有前方讀取點於注音下之語義
 
   /// 既有 6 個 `hasFuriousFrontPending` 讀取點，在注音狂打下逐一驗其語義。

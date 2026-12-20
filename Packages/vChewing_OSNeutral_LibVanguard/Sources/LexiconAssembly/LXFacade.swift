@@ -760,10 +760,11 @@ extension LXAssembly {
       isFiltering: Bool
     ) {
       let keyChain = unigram.keyArray.joined(separator: "-")
+      let stored = isFiltering ? unigram : unigram.markedAsUserDictionary()
       _ =
         isFiltering
-          ? lxFiltered.temporaryMap[keyChain, default: []].append(unigram)
-          : lxUserPhrases.temporaryMap[keyChain, default: []].append(unigram)
+          ? lxFiltered.temporaryMap[keyChain, default: []].append(stored)
+          : lxUserPhrases.temporaryMap[keyChain, default: []].append(stored)
       // LRU cache 必須在暫時資料變更時失效，否則後續查詢會返回過時結果。
       // 逕行全量失效：查詢快取除 `keyChain\tPM0`／`PM1` 兩種變體之外，
       // 替代讀音路徑另有以完整鍵陣列雜湊值定址的條目（`ALT\t…`），無法以 keyChain 枚舉；
@@ -1276,6 +1277,7 @@ extension LXAssembly {
             ).reversed()
           )
         }
+        userPhraseUnigrams = userPhraseUnigrams.map { $0.markedAsUserDictionary() }
         if flatKeyArray.count == 1, let topScore = rawAllUnigrams.lazy.map(\.probability).max() {
           userPhraseUnigrams = userPhraseUnigrams.map { currentUnigram in
             // 加冕只及於單元圖：n-gram 列之分數係作者所寫之條件機率，改寫它會令
@@ -1286,7 +1288,8 @@ extension LXAssembly {
             return Homa.Gram(
               keyArray: currentUnigram.keyArray,
               value: currentUnigram.current,
-              score: Swift.min(topScore + 0.000114514, currentUnigram.probability)
+              score: Swift.min(topScore + 0.000114514, currentUnigram.probability),
+              isFromUserDictionary: true
             )
           }
         }
@@ -1511,7 +1514,7 @@ extension LXAssembly {
             keyPrefixesByPosition: prefixCells,
             omitNonTemporarySingleCharNonSymbolUnigrams: !config.allowRescoringSingleKanjiCandidates,
             factorySingleReadingValueHashes: factorySingleReadingValueHashes
-          )
+          ).map { $0.markedAsUserDictionary() }
         }
       }
       // 控頻：雷同之詞音配對（同值同讀音）者，其權重以使用者辭典者為最優先——見本函式之
@@ -1888,13 +1891,15 @@ extension LXAssembly {
             )
           }
         }
+        allUserPhraseUnigrams = allUserPhraseUnigrams.map { $0.markedAsUserDictionary() }
         if flatKeyArray.count == 1, let topScore = rawAllUnigrams.lazy.map(\.probability).max() {
           allUserPhraseUnigrams = allUserPhraseUnigrams.map { currentUnigram in
             guard currentUnigram.keyArray.count == 1 else { return currentUnigram }
             return Homa.Gram(
               keyArray: currentUnigram.keyArray,
               value: currentUnigram.current,
-              score: Swift.min(topScore + 0.000114514, currentUnigram.probability)
+              score: Swift.min(topScore + 0.000114514, currentUnigram.probability),
+              isFromUserDictionary: true
             )
           }
         }

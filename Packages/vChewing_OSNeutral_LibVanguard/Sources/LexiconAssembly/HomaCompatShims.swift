@@ -19,12 +19,14 @@ extension Homa.Gram {
     score: Double = 0,
     id: FIUUID = .init(),
     previous: String? = nil,
-    anterior: String? = nil
+    anterior: String? = nil,
+    isFromUserDictionary: Bool = false
   ) {
     self.init(
       keyArray: keyArray, current: value,
       previous: previous, anterior: anterior,
-      probability: score, backoff: 0, id: id
+      probability: score, backoff: 0, id: id,
+      isFromUserDictionary: isFromUserDictionary
     )
   }
 }

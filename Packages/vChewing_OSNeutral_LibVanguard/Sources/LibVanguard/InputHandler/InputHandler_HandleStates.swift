@@ -100,7 +100,8 @@ extension InputHandlerProtocol {
     copilot.gramQuerier = { [weak self] keyArray in
       self?.copilotFrontGrams(for: keyArray) ?? []
     }
-    guard (try? copilot.insertKeys([bucket])) != nil else { return nil }
+    guard (try? copilot.insertKeyPreservingRerankOverlay(bucket, allowingTailMerge: true)) != nil
+    else { return nil }
     // 一次遍歷同時擷取主段範圍與越過主段長度的前方部分。
     // 擷取紀律（與既有的「完全越界取全部、橫跨取越界部分」互為鏡像）：
     // - 完全位於主段的節點：取全部文字（節點的 value 長度不一定等於讀音數）。
@@ -475,9 +476,22 @@ extension InputHandlerProtocol {
   ) {
     // 閘門再驗：與預覽／候選清單共用同一套守衛。
     guard hasFuriousFrontPending else { return }
+    let selectionLocation = actualNodeCursorPosition
+    let previousOverlay = assembler.isRerankOverlayActive ? assembler.rerankOverlay : nil
+    func restorePreviousOverlayPrefix() {
+      guard let previousOverlay else { return }
+      _ = assembler.restoreRerankOverlayPreservingPrefix(previousOverlay)
+    }
     // P164 補修：聯合重切候選（trail＋注拼槽替代切分）確認——執行切分替換、
     // trail 更新為新切分、清注拼槽；不遞交、不寫 POM 觀察（讀音層變更）。
-    if applyFuriousCoSegmentedOfferIfAny(candidate: candidate) { return }
+    let sentenceBeforeCoSegmentedOffer = assembler.assembledSentence
+    if applyFuriousCoSegmentedOfferIfAny(candidate: candidate) {
+      if assembler.assembledSentence != sentenceBeforeCoSegmentedOffer {
+        assembler.protectSpan(matching: candidate.value, near: selectionLocation)
+        restorePreviousOverlayPrefix()
+      }
+      return
+    }
     // α 路徑：注拼槽整段無法展開成單一音節桶（如「ysxb」）時，以簡拼整詞候選確認。
     let furiousContext = furiousFrontContext
     let abbreviatedCells = furiousContext == nil ? furiousAbbreviatedCells : nil
@@ -487,7 +501,7 @@ extension InputHandlerProtocol {
     let bucket = furiousContext?.bucket ?? []
     guard !candidate.value.isEmpty else { return }
     let preservedSentenceBeforeConsolidation = assembler.assembledSentence
-    let preservedCursorPosition = actualNodeCursorPosition
+    let preservedCursorPosition = selectionLocation
     // 注拼槽暫存整體快照：拼音側為待切分之字母流、注音側為未完成之音節。
     // 前方候選一旦套用，該暫存即被候選之讀音覆蓋，故先清空；失敗時整槽還原
     // （比逐欄重建更忠實，且兩側共用同一段碼）。
@@ -516,10 +530,13 @@ extension InputHandlerProtocol {
       return
     case .inserted:
       // 覆寫失敗：保留已插入讀音（組句結果與 copilot 預覽一致）。
+      assembler.protectSpan(matching: candidate.value, near: preservedCursorPosition)
+      restorePreviousOverlayPrefix()
       if consumesDualpinFirstKey { dualpinFlushPending() }
       return
     case .overridden:
-      break
+      assembler.protectSpan(matching: candidate.value, near: preservedCursorPosition)
+      restorePreviousOverlayPrefix()
     }
     if consumesDualpinFirstKey { dualpinFlushPending() }
     // 僅使用者顯式選字（memorizePOM）才進入 POM 觀察；Enter 固化高亮候選不寫入。
@@ -560,7 +577,7 @@ extension InputHandlerProtocol {
     case .failed:
       return false // 靜默退回：交還普通候選路徑（其失敗亦不更動組字器）。
     case .inserted, .overridden:
-      break
+      assembler.protectSpan(matching: candidate.value, near: preservedCursorPosition)
     }
     memorizeFuriousPOMObservation(
       pomObservation,
@@ -937,15 +954,19 @@ extension InputHandlerProtocol {
     // 此時待選節點即「結束於游標」者（與 `fetchRawQueriedCandidatesFromAssembler` 之
     // `.endAt` 臂同源），故改往 `.rear` 推；不得以 `min(cursor + 1, length)` 一類寫法
     // 繞過節點邊界（那會把範圍截在半個節點上）。
-    let markerBackup = assembler.marker
+    // 圈選範圍在副本上演算。marker 的 setter 會使 rerank overlay 失效；候選窗重建
+    // 不得清掉同回合剛套用的 overlay，也不得 bump generation。
+    let markerAssembler = assembler.copy
     if prefs.useRearCursorMode {
-      let isAtFrontEdge = assembler.isCursorAtAssemblerEdge(direction: .front)
-      try? assembler.jumpCursorBySegment(to: isAtFrontEdge ? .rear : .front, isMarker: true)
+      let isAtFrontEdge = markerAssembler.isCursorAtAssemblerEdge(direction: .front)
+      try? markerAssembler.jumpCursorBySegment(
+        to: isAtFrontEdge ? .rear : .front,
+        isMarker: true
+      )
     } else {
-      try? assembler.jumpCursorBySegment(to: .rear, isMarker: true)
+      try? markerAssembler.jumpCursorBySegment(to: .rear, isMarker: true)
     }
-    result.marker = assembler.marker
-    assembler.marker = markerBackup
+    result.marker = markerAssembler.marker
     return result
   }
 
@@ -1150,7 +1171,7 @@ extension InputHandlerProtocol {
       return true
     }
 
-    guard (try? assembler.insertKey(customPunctuation)) != nil else {
+    guard (try? assembler.insertKeyPreservingRerankOverlay(customPunctuation)) != nil else {
       errorCallback?("C0793A6D: 得檢查對應的語言模組的 hasUnigramsFor() 是否有誤判之情形。")
       return true
     }
@@ -1159,14 +1180,15 @@ extension InputHandlerProtocol {
     let textToCommit = commitOverflownComposition
     var inputting = generateStateOfInputting()
     inputting.textToCommit = textToCommit
-    session.switchState(inputting)
+    session.switchStatePreservingRerankOverlay(inputting, caller: #function, line: #line)
 
     // 從這一行之後開始，就是針對逐字選字模式的單獨處理。
     guard prefs.useSCPCTypingMode, isComposerOrCalligrapherEmpty else { return true }
 
     let candidateState = generateStateOfCandidates()
     switch candidateState.candidates.count {
-    case 2...: session.switchState(candidateState)
+    case 2...:
+      session.switchStatePreservingRerankOverlay(candidateState, caller: #function, line: #line)
     case 1:
       clear() // 這句不要砍，因為下文可能會回呼 candidateState。
       if let strToCommit = candidateState.candidates.first?.value, !strToCommit.isEmpty {

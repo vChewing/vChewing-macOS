@@ -54,6 +54,10 @@ public protocol SessionCoreProtocol: AnyObject & CtlCandidateDelegate {
 
   func toggleCandidateUIVisibility(_ newValue: Bool, refresh: Bool)
   func commit(text: String, clearDisplayBeforeCommit: Bool)
+  /// 組字中因為 PCB 溢出而產生的中間遞交；不得直接寫入 rerank 前文。
+  func commitIntermediate(text: String)
+  /// 丟棄尚未結算的中間遞交；abort／clear／失活時呼叫。
+  func discardPendingRerankContext()
   func showTooltip(
     _ string: String?,
     colorState: TooltipColorState,
@@ -64,6 +68,9 @@ public protocol SessionCoreProtocol: AnyObject & CtlCandidateDelegate {
   // MARK: State Transition
 
   func switchState(_ newState: IMEState, caller: StaticString, line: Int)
+
+  /// 同一次可見改動內切換狀態時保留已套用的 rerank overlay。
+  func switchStatePreservingRerankOverlay(_ newState: IMEState, caller: StaticString, line: Int)
 
   /// 跨模組注入：清除 Trie 查詢快取的回呼閉包。
   /// 由 MainAssembly 注入，LibVanguard 層不直接依賴 LXMgr。
@@ -103,7 +110,8 @@ extension SessionCoreProtocol {
     let next = getMitigatedState(newState)
     state = next
     switch next.type {
-    case .ofDeactivated: break // macOS 不再處理 deactivated 狀態。
+    case .ofDeactivated:
+      discardPendingRerankContext()
     case .ofAbortion, .ofCommitting, .ofEmpty:
       if next.type == .ofCommitting {
         commit(text: next.textToCommit)
@@ -112,6 +120,8 @@ extension SessionCoreProtocol {
           sansReading: previous.type != .ofInputting
         )
         commit(text: textToCommit)
+      } else {
+        discardPendingRerankContext()
       }
       inputHandler?.clear()
       if state.type != .ofEmpty {
@@ -120,7 +130,7 @@ extension SessionCoreProtocol {
         state = .ofEmpty(isProvisional: state.data.isProvisional)
       }
     case .ofInputting:
-      commit(text: next.textToCommit, clearDisplayBeforeCommit: true)
+      commitIntermediate(text: next.textToCommit)
     case .ofMarking: break
     case .ofAssociates, .ofCandidates, .ofSymbolTable:
       showTooltip(nil)
@@ -145,6 +155,17 @@ extension SessionCoreProtocol {
       colorState: state.data.tooltipColorState,
       duration: state.tooltipDuration
     )
+  }
+
+  // MARK: switchStatePreservingRerankOverlay
+
+  /// 同一次可見改動內切換狀態時保留已套用的 rerank overlay。
+  public func switchStatePreservingRerankOverlay(
+    _ newState: IMEState,
+    caller: StaticString,
+    line: Int
+  ) {
+    switchState(newState, caller: caller, line: line)
   }
 
   // MARK: settleProvisionalStateIfNeeded
@@ -221,6 +242,12 @@ extension SessionCoreProtocol {
   public func commit(text: String, clearDisplayBeforeCommit: Bool = false) {
     commit(text: text, clearDisplayBeforeCommit: clearDisplayBeforeCommit)
   }
+
+  public func commitIntermediate(text: String) {
+    commit(text: text, clearDisplayBeforeCommit: true)
+  }
+
+  public func discardPendingRerankContext() {}
 
   public func showTooltip(
     _ string: String?,

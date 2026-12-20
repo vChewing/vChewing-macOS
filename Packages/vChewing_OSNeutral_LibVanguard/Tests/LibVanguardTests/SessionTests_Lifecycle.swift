@@ -19,6 +19,16 @@ import HomaSharedTestComponents
 // MARK: - SS.Lifecycle
 
 extension LibVanguardTestsRoot.InputHandlerTests.Session {
+  @Test("SS-Lifecycle-000 Activation requests reranker failure-state reset")
+  func test_SS_Lifecycle_000_ActivationResetsRerankFailureState() throws {
+    let env = try #require(testEnv)
+    var resetCount = 0
+    env.host.rerankBackendResetFailureState = { resetCount += 1 }
+    InputSession.current = testSession
+    testSession.performServerActivation()
+    #expect(resetCount == 1)
+  }
+
   /// 測試 CapsLock 中英切換場景下 performServerActivation 的快速路徑。
   ///
   /// 當副本已處於活動狀態、為當前副本、且 inputHandler 存在時，

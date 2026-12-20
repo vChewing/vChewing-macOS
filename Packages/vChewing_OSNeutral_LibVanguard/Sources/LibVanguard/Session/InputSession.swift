@@ -3,7 +3,12 @@
 // This code is released under the SPDX-License-Identifier: `LGPL-3.0-or-later`.
 
 import Foundation
+import LexiconAssembly
 import SwiftExtension
+
+#if canImport(Carbon)
+  import Carbon
+#endif
 
 // MARK: - InputSession
 
@@ -96,6 +101,9 @@ public final class InputSession: SessionProtocol, Sendable {
   /// 輸入調度模組的副本。
   public var inputHandler: Handler?
 
+  /// 本 session 的 rerank 排程器；首次合格排程時才建立（關閉時保持 nil）。
+  public internal(set) var rerankCoordinator: LXAssembly.RerankCoordinator?
+
   /// 最近一個被 set 的 marked text。
   public var recentMarkedText: (text: NSAttributedString?, selectionRange: NSRange?) = (nil, nil)
 
@@ -116,6 +124,16 @@ public final class InputSession: SessionProtocol, Sendable {
   /// 宿主可注入的 replacementRange 提供器（Darwin 端會綁定至 IMK controller）。
   public var replacementRangeProvider: () -> NSRange = {
     .init(location: NSNotFound, length: NSNotFound)
+  }
+
+  /// 供 rerank 取用的前文；Secure Input 為真時當場清空並回空字串。
+  public var rerankContext: String {
+    guard !isSecureEventInputEnabledProvider() else {
+      rerankContextBuffer.removeAll(keepingCapacity: true)
+      pendingRerankCompositionText.removeAll(keepingCapacity: true)
+      return ""
+    }
+    return rerankContextBuffer
   }
 
   /// 用以透過 ObjC proxy 安全存取 IMKTextInput（避免 Swift ARC 干擾 IMKTextInput Client 物件）。
@@ -145,6 +163,11 @@ public final class InputSession: SessionProtocol, Sendable {
   public var state: State = .ofEmpty() {
     didSet {
       guard oldValue.type != state.type else { return }
+      // 狀態型別變更即跨過一次可重排邊界：作廢 overlay 並讓在途 rerank 過期。
+      if !preservesRerankOverlayForNextStateSwitch {
+        inputHandler?.assembler.invalidateRerankOverlay()
+        rerankCoordinator?.cancel()
+      }
       if prefs.isDebugModeEnabled {
         var stateDescription = state.type.rawValue
         if state.type == .ofCommitting { stateDescription += "(\(state.textToCommit))" }
@@ -182,6 +205,58 @@ public final class InputSession: SessionProtocol, Sendable {
         synchronizer4LMPrefs?()
       }
     }
+  }
+
+  /// 跨入下一個可見 IMEState（例如標點後的候選窗）時保留 rerank overlay。
+  /// 僅供 `handlePunctuation` 這類已在同一次改動中驗證過 overlay 的情形呼叫。
+  public func switchStatePreservingRerankOverlay(
+    _ newState: IMEState,
+    caller: StaticString,
+    line: Int
+  ) {
+    preservesRerankOverlayForNextStateSwitch = true
+    defer { preservesRerankOverlayForNextStateSwitch = false }
+    switchState(newState, caller: caller, line: line)
+  }
+
+  public func clearRerankContext() {
+    rerankContextBuffer.removeAll(keepingCapacity: true)
+    pendingRerankCompositionText.removeAll(keepingCapacity: true)
+  }
+
+  /// 丟棄尚未結算的 PCB 溢出遞交，但保留既有的前文。
+  public func discardPendingRerankContext() {
+    pendingRerankCompositionText.removeAll(keepingCapacity: true)
+  }
+
+  /// 記入一次遞交文字。組字中的溢出遞交先暫存，等最終遞交才一次寫入前文。
+  public func recordRerankCommittedText(_ text: String, isIntermediate: Bool) {
+    guard !isSecureEventInputEnabledProvider() else {
+      clearRerankContext()
+      return
+    }
+    if isIntermediate {
+      guard !text.isEmpty else { return }
+      pendingRerankCompositionText.append(text)
+      let overflow = pendingRerankCompositionText.count - 256
+      if overflow > 0 { pendingRerankCompositionText.removeFirst(overflow) }
+      return
+    }
+    let committed = pendingRerankCompositionText + text
+    pendingRerankCompositionText.removeAll(keepingCapacity: true)
+    appendRerankContext(committed)
+  }
+
+  public func appendRerankContext(_ text: String) {
+    guard !text.isEmpty else { return }
+    guard !isSecureEventInputEnabledProvider() else {
+      clearRerankContext()
+      return
+    }
+    rerankContextBuffer.append(text)
+    let overflow = rerankContextBuffer.count - 256
+    guard overflow > 0 else { return }
+    rerankContextBuffer.removeFirst(overflow)
   }
 
   public func initInputHandler() {
@@ -272,6 +347,7 @@ public final class InputSession: SessionProtocol, Sendable {
   /// 不過好像因為 IMK 的 Bug 而並不會被執行。
   public func inputControllerWillClose() {
     // 防止尚未完成拼寫的注音內容被遞交出去。
+    rerankCoordinator?.cancel()
     resetInputHandler()
   }
 
@@ -297,13 +373,41 @@ public final class InputSession: SessionProtocol, Sendable {
   /// 這時需要在 commitComposition 這一關做一些收尾處理。
   /// - Parameter sender: 呼叫了該函式的客體（無須使用）。
   public func commitComposition() {
+    rerankCoordinator?.cancel()
+    discardPendingRerankContext()
     resetInputHandler()
     clearInlineDisplay()
+  }
+
+  // MARK: Internal
+
+  /// 測試注入點；生產環境直接問 Carbon。Secure Input 為真時不累積、不送出。
+  var isSecureEventInputEnabledProvider: () -> Bool = {
+    // 測試與 Debuggable 掛具以合成事件驅動，不應受螢幕鎖定等全域 Secure Input 狀態影響。
+    guard !OSUtils.isRunningUnitTests else { return false }
+    #if canImport(Carbon)
+      return IsSecureEventInputEnabled()
+    #else
+      return false
+    #endif
+  }
+
+  /// 尚未結算的 PCB 溢出遞交是否存在；供挑選客體／自記前文的診斷路徑。
+  var hasPendingRerankCompositionText: Bool {
+    !pendingRerankCompositionText.isEmpty
   }
 
   // MARK: Private
 
   private static var _current: InputSession?
+
+  /// 在同一次可見改動中切換 IMEState 時，允許保留已套用的 rerank overlay。
+  private var preservesRerankOverlayForNextStateSwitch = false
+
+  /// 本會話已送出之前文。只收本輸入法實際 commit 的文字，上限 256 graphemes。
+  private var rerankContextBuffer = ""
+  /// 本次組字尚未結算的 PCB 溢出遞交文字。
+  private var pendingRerankCompositionText = ""
 
   /// 依 `host` 改綁所有動作依賴（含偏好設定與辭典副本）。
   private func adoptHostDefaults() {

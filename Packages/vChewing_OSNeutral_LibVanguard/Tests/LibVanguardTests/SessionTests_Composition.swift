@@ -70,6 +70,33 @@ extension LibVanguardTestsRoot.InputHandlerTests.Session {
     #expect(testHandler.isComposerOrCalligrapherEmpty)
   }
 
+  @Test("SS-Composition-004 Candidate selection protects the chosen word")
+  func test_SS_Composition_004_CandidateSelectionProtectsChosenWord() throws {
+    resetToEmptyAndClear()
+    _ = prepareBasicComposition(sequence: "dk ru4204el ")
+    press(.dataArrowDown)
+    #expect(testSession.state.type == .ofCandidates)
+    let candidates = testSession.state.candidates
+    let targetIndex = try #require(candidates.firstIndex(where: { !$0.value.isEmpty }))
+    let chosen = candidates[targetIndex]
+
+    testSession.candidatePairSelectionConfirmed(at: targetIndex)
+
+    let assembler = testHandler.assembler
+    #expect(!assembler.protectedSpans.isEmpty)
+    #expect(assembler.protectedSpans.contains { span in
+      span.text == chosen.value || span.text.contains(chosen.value) || chosen.value.contains(span.text)
+    })
+    let baseline = try #require(assembler.nBest(limit: 1).first)
+    #expect(assembler.isEligibleForRerank(baseline))
+    let paths = try #require(assembler.eligibleRerankCandidates(limit: 8))
+    #expect(paths.allSatisfy(assembler.isEligibleForRerank))
+    #expect(paths.contains { $0.text == assembler.assembledSentence.map(\.value).joined() })
+
+    testSession.switchState(.ofEmpty())
+    #expect(assembler.protectedSpans.isEmpty)
+  }
+
   @Test("SS-Composition-003 SCPC selection commits raw text without BPMFVS leak")
   func test_SS_Composition_003_SCPCSelectionCommitsRawTextWithoutBPMFVSLeak() throws {
     let grams: [Homa.Gram] = [
