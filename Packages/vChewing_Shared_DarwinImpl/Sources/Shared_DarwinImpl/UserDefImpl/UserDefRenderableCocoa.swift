@@ -285,11 +285,7 @@ extension UserDefRenderableCocoa {
         _ = comboBox.makeSimpleConstraint(.width, relation: .equal, value: 128)
         comboBox.font = NSFont.systemFont(ofSize: 12)
         comboBox.suggestions = CandidateKey.suggestions
-        comboBox.bind(
-          .value,
-          to: NSUserDefaultsController.shared,
-          withKeyPath: "values.\(def.rawValue)"
-        )
+        comboBox.stringValue = def.stringValueFromDefaultsStore()
         return comboBox
       case .bool where optionsLocalized.isEmpty:
         // 自繪核取方塊：macOS 26／27 之原生 `NSButton`／`NSSwitch` 於進視窗後會為每顆控制項
@@ -432,7 +428,7 @@ extension UserDef {
     -> NSView? {
     var renderable = toCocoaRenderable()
     extraOps?(&renderable)
-    renderable.installBoolProxyIfNeeded()
+    renderable.installPrefsProxyIfNeeded()
     return renderable.render(fixWidth: fixWidth)
   }
 
@@ -452,6 +448,13 @@ extension UserDefRenderableCocoa {
   nonisolated(unsafe) static var parserSlotProxyKey: UInt8 = 0
   nonisolated(unsafe) static var popupProxyKey: UInt8 = 0
   nonisolated(unsafe) static var boolProxyKey: UInt8 = 0
+  nonisolated(unsafe) static var comboProxyKey: UInt8 = 0
+
+  /// 須於各面板之 `extraOps` 接完 target/action 後呼叫：安裝各控制項之偏好寫回代理。
+  public func installPrefsProxyIfNeeded() {
+    installBoolProxyIfNeeded()
+    installComboProxyIfNeeded()
+  }
 
   /// 須於各面板之 `extraOps` 接完 target/action 後呼叫：那一層保留原動作，
   /// 但先將開關狀態寫回可注入之儲存後端。
@@ -468,6 +471,23 @@ extension UserDefRenderableCocoa {
     checkBox.action = #selector(BoolPrefsActionProxy.toggle(_:))
     objc_setAssociatedObject(
       checkBox, &UserDefRenderableCocoa.boolProxyKey, proxy, .OBJC_ASSOCIATION_RETAIN
+    )
+  }
+
+  /// 位元候選鍵之 combo box 寫回代理：先寫入注入儲存，再轉送既有 target/action。
+  public func installComboProxyIfNeeded() {
+    guard let comboBox = currentControl as? AKComboBox else { return }
+    guard !(comboBox.target is TextPrefsActionProxy) else { return }
+    let proxy = TextPrefsActionProxy(
+      userDef: def,
+      originalTarget: comboBox.target,
+      originalAction: comboBox.action,
+      comboBox: comboBox
+    )
+    comboBox.target = proxy
+    comboBox.action = #selector(TextPrefsActionProxy.commit(_:))
+    objc_setAssociatedObject(
+      comboBox, &UserDefRenderableCocoa.comboProxyKey, proxy, .OBJC_ASSOCIATION_RETAIN
     )
   }
 }
@@ -539,6 +559,65 @@ extension UserDef {
     default: return boolDefaultValue
     }
   }
+
+  /// 自可注入之儲存後端讀取字串偏好；未寫入時退回 `stringDefaultValue`。
+  fileprivate func stringValueFromDefaultsStore() -> String {
+    (OSUtils.defaultsStore.object(forKey: rawValue) as? String) ?? stringDefaultValue
+  }
+}
+
+// MARK: - TextPrefsActionProxy
+
+/// 字串偏好（候選鍵 combo box）之寫回代理：先寫可注入之 `OSUtils.defaultsStore`，
+/// 再轉送既有 target/action。外部改寫（偏好按鈕、JSON 匯入）以通知被動同步。
+final class TextPrefsActionProxy: NSObject {
+  // MARK: Lifecycle
+
+  init(
+    userDef: UserDef,
+    originalTarget: AnyObject?,
+    originalAction: Selector?,
+    comboBox: AKComboBox
+  ) {
+    self.userDef = userDef
+    self.originalTarget = originalTarget
+    self.originalAction = originalAction
+    self.comboBox = comboBox
+    super.init()
+    NotificationCenter.default.addObserver(
+      self,
+      selector: #selector(defaultsDidChange(_:)),
+      name: UserDefaults.didChangeNotification,
+      object: nil
+    )
+  }
+
+  deinit {
+    NotificationCenter.default.removeObserver(self)
+  }
+
+  // MARK: Internal
+
+  @objc
+  func defaultsDidChange(_: Notification) {
+    comboBox?.stringValue = userDef.stringValueFromDefaultsStore()
+  }
+
+  @objc
+  func commit(_ sender: NSControl) {
+    guard let comboBox = sender as? AKComboBox else { return }
+    OSUtils.defaultsStore.set(comboBox.stringValue, forKey: userDef.rawValue)
+    if let originalAction {
+      NSApp.sendAction(originalAction, to: originalTarget, from: sender)
+    }
+  }
+
+  // MARK: Private
+
+  private let userDef: UserDef
+  private weak var originalTarget: AnyObject?
+  private let originalAction: Selector?
+  private weak var comboBox: AKComboBox?
 }
 
 // MARK: - PopupPrefsActionProxy

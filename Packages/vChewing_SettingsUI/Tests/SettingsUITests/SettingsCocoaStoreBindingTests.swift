@@ -67,6 +67,27 @@ final class SettingsCocoaStoreBindingTests {
     #expect(checkBox.isOn == def.boolDefaultValue)
   }
 
+  @Test
+  func testCandidateKeysComboWritesInjectedStore() throws {
+    let def = UserDef.kCandidateKeys
+    OSUtils.defaultsStore.set("asdfgh", forKey: def.rawValue)
+    let oldHost = SettingsUIHost.shared
+    defer { SettingsUIHost.shared = oldHost }
+    SettingsUIHost.shared = SettingsUIHost()
+
+    let pane = SettingsPanesCocoa.Candidates()
+    _ = pane.view
+    let comboBox = try #require(Self.candidateKeysCombo(in: pane.view))
+    #expect(comboBox.cell != nil)
+    #expect(comboBox.stringValue == "asdfgh")
+    comboBox.stringValue = "qwerty"
+    comboBox.controlTextDidEndEditing(Notification(
+      name: NSControl.textDidEndEditingNotification,
+      object: comboBox
+    ))
+    #expect(OSUtils.defaultsStore.string(forKey: def.rawValue) == "qwerty")
+  }
+
   // MARK: Private
 
   private static func firstSwitch(in view: NSView) -> AKSwitch? {
@@ -87,6 +108,16 @@ final class SettingsCocoaStoreBindingTests {
          checkBox.accessibilityLabelText?.contains("UseAftermarketCoreLexicon") == true {
         return checkBox
       }
+      queue.append(contentsOf: current.subviews)
+    }
+    return nil
+  }
+
+  private static func candidateKeysCombo(in view: NSView) -> AKComboBox? {
+    var queue = [view]
+    while !queue.isEmpty {
+      let current = queue.removeFirst()
+      if let comboBox = current as? AKComboBox { return comboBox }
       queue.append(contentsOf: current.subviews)
     }
     return nil

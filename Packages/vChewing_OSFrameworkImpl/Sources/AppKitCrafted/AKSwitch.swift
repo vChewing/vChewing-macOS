@@ -22,10 +22,12 @@ public final class AKSwitch: NSControl, AKAccessibleControl {
 
   override public init(frame frameRect: NSRect) {
     super.init(frame: frameRect)
+    ensureActionCell()
   }
 
   public required init?(coder: NSCoder) {
     super.init(coder: coder)
+    ensureActionCell()
   }
 
   /// 以指定之軌道尺寸建立（尺寸亦即 `intrinsicContentSize`）。
@@ -226,6 +228,10 @@ public final class AKSwitch: NSControl, AKAccessibleControl {
     case let value as Int: return value != 0
     default: return false
     }
+  }
+
+  private func ensureActionCell() {
+    if cell == nil { cell = AKActionCell() }
   }
 
   /// 10.10+ 之現行形制：圓角軌道＋膠囊旋鈕、開啟態取強調色。

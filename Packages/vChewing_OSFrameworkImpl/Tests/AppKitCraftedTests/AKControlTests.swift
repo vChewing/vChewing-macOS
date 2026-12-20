@@ -184,6 +184,24 @@ struct AKPopUpButtonTests {
   }
 }
 
+// MARK: - AKActionCellTests
+
+/// macOS 10.9 之 `NSControl` 將 target/action 轉寄給 `cell`；自繪控制項必須有 action cell。
+@Suite(.serialized)
+struct AKActionCellTests {
+  @Test
+  func testCustomControlsInstallActionCell() {
+    let controls: [NSControl] = [
+      AKSwitch(frame: NSRect(x: 0, y: 0, width: 18, height: 18)),
+      AKPopUpButton(frame: NSRect(x: 0, y: 0, width: 120, height: 22)),
+      AKComboBox(frame: NSRect(x: 0, y: 0, width: 128, height: 22)),
+    ]
+    for control in controls {
+      #expect(control.cell is AKActionCell)
+    }
+  }
+}
+
 // MARK: - Helpers
 
 private func spinRunLoop() {

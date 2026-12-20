@@ -175,6 +175,7 @@ extension SettingsPanesCocoa {
         PrefMgr.shared.candidateKeys = keys
         return
       }
+      PrefMgr.shared.candidateKeys = CandidateKey.defaultKeys
       let alert = NSAlert(error: "i18n:ErrorMessage.InvalidSelectionKeys".i18n)
       alert.informativeText = errorResult
       IMEApp.buzz()

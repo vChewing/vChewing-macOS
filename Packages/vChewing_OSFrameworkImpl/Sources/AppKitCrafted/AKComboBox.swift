@@ -206,6 +206,7 @@ public final class AKComboBox: NSControl, NSTextFieldDelegate, AKAccessibleContr
   }
 
   private func commonInit() {
+    if cell == nil { cell = AKActionCell() }
     editor.isBordered = false
     editor.isBezeled = false
     editor.drawsBackground = false

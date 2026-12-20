@@ -305,6 +305,7 @@ public final class AKPopUpButton: NSControl, AKAccessibleControl, NSMenuDelegate
   private var internalSelectedTag: Int = 0
 
   private func commonInit() {
+    if cell == nil { cell = AKActionCell() }
     font = NSFont.systemFont(ofSize: 12)
     // 與 `NSPopUpButton` 一致：預設就有一個空選單，呼叫端不必先補建。
     if popupMenu == nil { popupMenu = NSMenu() }
