@@ -99,6 +99,12 @@ struct RerankCoordinatorTests {
 
     #expect(coordinator.lastOutcome == .failed(.timeout))
     #expect(assembler.assembledSentence == before)
+    #expect(coordinator.outcomeCounters.failed == 1)
+    #expect(coordinator.outcomeCounters.timeout == 1)
+    #expect(coordinator.latencyDistribution.sampleCount == 1)
+    #expect(coordinator.recentEvents.last?.kind == .completed(.failed(.timeout)))
+    let snapshot = coordinator.diagnosticsSnapshot()
+    #expect(snapshot.lastDiagnostics.first?.failure == .timeout)
   }
 
   // MARK: Private

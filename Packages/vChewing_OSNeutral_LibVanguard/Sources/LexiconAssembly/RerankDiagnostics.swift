@@ -7,7 +7,7 @@ import Homa
 
 extension LXAssembly {
   /// 單一語言段未送交模型或模型不可用的原因。
-  public enum RerankSkipReason: Equatable, Sendable {
+  public enum RerankSkipReason: Equatable, Sendable, Codable {
     /// 沒有跳過。
     case none
     /// 統計首選分差達 `tau`，未呼叫模型。
@@ -25,7 +25,7 @@ extension LXAssembly {
   }
 
   /// 單一語言段的完整診斷快照：統計（DP）分數、模型分數、融合差距與跳過原因。
-  public struct RerankSegmentDiagnostics: Equatable, Sendable {
+  public struct RerankSegmentDiagnostics: Equatable, Sendable, Codable {
     // MARK: Lifecycle
 
     nonisolated public init(
@@ -77,7 +77,7 @@ extension LXAssembly {
   }
 
   /// 一次 rerank 計算的整體診斷快照。
-  public struct RerankDiagnostics: Equatable, Sendable {
+  public struct RerankDiagnostics: Equatable, Sendable, Codable {
     // MARK: Lifecycle
 
     nonisolated public init(

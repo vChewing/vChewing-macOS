@@ -759,6 +759,22 @@ enum EngineHarness {
     """
   }
 
+  /// 匯出目前會話的 DOTF 診斷快照（JSON）；不包含任何 context 原文。
+  static func dotfDiagnosticsSnapshot() -> String {
+    if let failure = prepareSession() {
+      return "[DOTF] ERROR: \(failure)"
+    }
+    guard let session else { return "[DOTF] ERROR: session 不可用" }
+    let runtime = session.host.rerankRuntime()
+    let snapshot = session.rerankCoordinator?.diagnosticsSnapshot()
+      ?? LXAssembly.RerankDiagnosticsSnapshot.inactive(
+        isEnabled: runtime.isEnabled,
+        isPrepared: runtime.isPrepared,
+        candidateLimit: runtime.candidateLimit
+      )
+    return snapshot.jsonString() ?? "[DOTF] ERROR: snapshot encoding failed"
+  }
+
   /// 重建會話（清掉殘留之組字狀態）。
   static func resetSession() {
     session = nil

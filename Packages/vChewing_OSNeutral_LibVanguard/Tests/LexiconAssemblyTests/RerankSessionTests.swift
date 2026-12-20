@@ -333,6 +333,40 @@ extension RerankSessionTests {
     #expect(assembler.assembledSentence == before)
   }
 
+  @Test("Failed computations carry segment failure diagnostics")
+  func failedComputationCarriesFailureDiagnostics() throws {
+    let assembler = try makeAssembler()
+    let candidates = try #require(assembler.eligibleRerankCandidates(limit: 8))
+    let timeoutBackend = FakeRerankBackend(mode: .failure(.timeout))
+    let session = LXAssembly.RerankSession(backend: timeoutBackend, prefs: makeEnabledPrefs())
+    guard case let .ready(snapshot) = session.prepare(assembler, context: "前文") else {
+      Issue.record("expected a ready snapshot")
+      return
+    }
+    let computation = session.compute(snapshot)
+    #expect(computation.result == .failed(.timeout))
+    let diagnostics = try #require(computation.diagnostics.first)
+    #expect(diagnostics.failure == .timeout)
+    #expect(diagnostics.skipReason == .none)
+    #expect(diagnostics.dpScores == candidates.map(\.score))
+    #expect(diagnostics.candidateCount == candidates.count)
+    #expect(diagnostics.modelScores == nil)
+    #expect(diagnostics.baselineText == candidates[0].text)
+
+    let invalidPolicy = LXAssembly.RerankPolicy(weight: .nan, margin: 0, tau: 0)
+    let policyBackend = FakeRerankBackend(mode: .scores([0, 10, 0]), policy: invalidPolicy)
+    let policySession = LXAssembly.RerankSession(backend: policyBackend, prefs: makeEnabledPrefs())
+    guard case let .ready(policySnapshot) = policySession.prepare(assembler, context: "") else {
+      Issue.record("expected a ready snapshot")
+      return
+    }
+    let policyComputation = policySession.compute(policySnapshot)
+    #expect(policyComputation.result == .failed(.rejected))
+    let policyDiagnostics = try #require(policyComputation.diagnostics.first)
+    #expect(policyDiagnostics.failure == .rejected)
+    #expect(policyDiagnostics.skipReason == .none)
+  }
+
   @Test("Literal cursor segment never overwrites the literal punctuation")
   func literalCursorSegmentKeepsBaseline() throws {
     let prefs = makeEnabledPrefs()

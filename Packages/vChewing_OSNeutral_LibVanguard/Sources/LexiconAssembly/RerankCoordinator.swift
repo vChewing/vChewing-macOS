@@ -42,10 +42,21 @@ extension LXAssembly {
     /// commit barrier 的硬上限；僅在乾淨 `.ofInputting` 的 Enter 呼叫。
     public static let commitBarrierTimeout: TimeInterval = 0.15
 
+    /// 最近事件清單的最大長度。
+    public static let recentEventLimit = 24
+
     /// 最後一次「排程後仍有效」的結果；被取消或 generation 已過期的不寫入。
     public private(set) var lastOutcome: RerankOutcome?
     /// 最後一次完成的計算之診斷（DP 分數、模型分數、融合差距、是否因 tau 跳過）。
     public private(set) var lastDiagnostics: [LXAssembly.RerankSegmentDiagnostics] = []
+    /// 最近一次完成計算的耗時（毫秒）。
+    public private(set) var lastLatencyMilliseconds: Double?
+    /// 本會話累計的 outcome 計數。
+    public private(set) var outcomeCounters = LXAssembly.RerankOutcomeCounters()
+    /// 有界的計算延遲分佈。
+    public private(set) var latencyDistribution = LXAssembly.RerankLatencyDistribution()
+    /// 最近 DOTF 事件摘要（有界，最舊在前）。
+    public private(set) var recentEvents = [LXAssembly.RerankEvent]()
     /// 本會話的通用斷路器狀態。
     public private(set) var circuitBreaker: LXAssembly.RerankCircuitBreaker
     /// 最後一次對哪個 generation 完成評估（含跳過）；狂打保留式追加後可據此重排。
@@ -78,6 +89,36 @@ extension LXAssembly {
 
     /// 重置本會話斷路器；下一個合格排程會重新嘗試。
     public func resetCircuitBreaker() { circuitBreaker.reset() }
+
+    /// 匯出目前會話的 DOTF 診斷快照；供 Debuggable、設定頁診斷窗與外部工具消費。
+    public func diagnosticsSnapshot(
+      timestamp: Date = Date()
+    )
+      -> LXAssembly.RerankDiagnosticsSnapshot {
+      LXAssembly.RerankDiagnosticsSnapshot(
+        timestamp: timestamp,
+        isEnabled: session.isEnabled,
+        isPrepared: session.isPrepared,
+        candidateLimit: session.candidateLimit,
+        clientBundleIdentifier: clientBundleIdentifier,
+        lastOutcome: lastOutcome,
+        lastEvaluatedGeneration: lastEvaluatedGeneration,
+        lastDiagnostics: lastDiagnostics,
+        lastLatencyMilliseconds: lastLatencyMilliseconds,
+        counters: outcomeCounters,
+        latency: latencyDistribution,
+        scheduledCount: scheduledCount,
+        completedCount: completedCount,
+        staleDropCount: staleDropCount,
+        circuitBreakerState: circuitBreaker.state,
+        circuitBreakerSampleCount: circuitBreaker.sampleCount,
+        circuitBreakerTimeoutRate: circuitBreaker.timeoutRate,
+        circuitBreakerOverrideRate: circuitBreaker.overrideRate,
+        recentEvents: recentEvents,
+        isDiagnosticMode: isDiagnosticMode
+      )
+    }
+
     /// 排程一次；debounce 到期且 gate 仍開時，才把最新排程交給 session。
     /// `debounceNanoseconds` 非 nil 時覆寫本次排程的等待時間（狂打停手重排用）。
     public func schedule(
@@ -135,6 +176,8 @@ extension LXAssembly {
         scheduleToken &+= 1
         pendingSchedule = nil
         circuitBreaker.recordTimeout()
+        outcomeCounters.recordTimeout()
+        appendEvent(generation: job.generation, kind: .commitBarrierTimeout)
         return .timedOut
       }
       guard let outcome = finishJob(token: job.token, allowNext: false) else {
@@ -160,12 +203,14 @@ extension LXAssembly {
         token: Int,
         assembler: Homa.Assembler,
         generation: Int,
-        clientBundleIdentifier: String?
+        clientBundleIdentifier: String?,
+        startedAtUptimeNanoseconds: UInt64
       ) {
         self.token = token
         self.assembler = assembler
         self.generation = generation
         self.clientBundleIdentifier = clientBundleIdentifier
+        self.startedAtUptimeNanoseconds = startedAtUptimeNanoseconds
       }
 
       // MARK: Internal
@@ -174,6 +219,7 @@ extension LXAssembly {
       let token: Int
       let generation: Int
       let clientBundleIdentifier: String?
+      let startedAtUptimeNanoseconds: UInt64
       let semaphore = DispatchSemaphore(value: 0)
 
       nonisolated func store(_ computation: RerankComputation) {
@@ -209,6 +255,7 @@ extension LXAssembly {
     private let session: RerankSession
     private let debounceNanoseconds: UInt64
     private var scheduleToken = 0
+    private var eventSequence = 0
     private var pendingSchedule: PendingSchedule?
     private var inFlightJob: InFlightJob?
 
@@ -244,6 +291,8 @@ extension LXAssembly {
       guard pending.assembler.rerankGeneration == pending.generation else {
         pendingSchedule = nil
         staleDropCount += 1
+        outcomeCounters.recordStaleDrop()
+        appendEvent(generation: pending.generation, kind: .staleDropped)
         return
       }
       pendingSchedule = nil
@@ -256,13 +305,20 @@ extension LXAssembly {
         lastOutcome = outcome
         lastEvaluatedGeneration = pending.generation
         completedCount += 1
+        outcomeCounters.record(outcome: outcome)
+        appendEvent(
+          generation: pending.generation,
+          kind: .completed(outcome),
+          segmentCount: 0
+        )
         startNextIfIdle()
       case let .ready(snapshot):
         let job = InFlightJob(
           token: pending.token,
           assembler: pending.assembler,
           generation: pending.generation,
-          clientBundleIdentifier: clientBundleIdentifier
+          clientBundleIdentifier: clientBundleIdentifier,
+          startedAtUptimeNanoseconds: DispatchTime.now().uptimeNanoseconds
         )
         inFlightJob = job
         let box = CoordinatorBox(self)
@@ -314,7 +370,19 @@ extension LXAssembly {
         lastOutcome = outcome
         lastEvaluatedGeneration = job.generation
         completedCount += 1
+        let latencyMilliseconds = Double(
+          DispatchTime.now().uptimeNanoseconds &- job.startedAtUptimeNanoseconds
+        ) / 1_000_000
         if let outcome {
+          lastLatencyMilliseconds = latencyMilliseconds
+          latencyDistribution.record(milliseconds: latencyMilliseconds)
+          outcomeCounters.record(outcome: outcome)
+          appendEvent(
+            generation: job.generation,
+            kind: .completed(outcome),
+            latencyMilliseconds: latencyMilliseconds,
+            segmentCount: computation.diagnostics.count
+          )
           let overrode = computation.diagnostics.isEmpty
             ? nil
             : computation.diagnostics.contains { $0.selectedIndex != 0 }
@@ -326,6 +394,8 @@ extension LXAssembly {
         }
       } else {
         staleDropCount += 1
+        outcomeCounters.recordStaleDrop()
+        appendEvent(generation: job.generation, kind: .staleDropped)
       }
       if allowNext {
         startNextIfIdle()
@@ -334,6 +404,26 @@ extension LXAssembly {
         pendingSchedule = nil
       }
       return outcome ?? .failed(.staleGeneration)
+    }
+
+    private func appendEvent(
+      generation: Int?,
+      kind: LXAssembly.RerankEventKind,
+      latencyMilliseconds: Double? = nil,
+      segmentCount: Int = 0
+    ) {
+      eventSequence += 1
+      recentEvents.append(LXAssembly.RerankEvent(
+        sequence: eventSequence,
+        timestamp: Date(),
+        generation: generation,
+        kind: kind,
+        latencyMilliseconds: latencyMilliseconds,
+        segmentCount: segmentCount
+      ))
+      if recentEvents.count > Self.recentEventLimit {
+        recentEvents.removeFirst(recentEvents.count - Self.recentEventLimit)
+      }
     }
   }
 }

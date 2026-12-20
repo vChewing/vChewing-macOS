@@ -32,13 +32,13 @@ extension LXAssembly {
   }
 
   /// 斷路器跳脫原因。
-  public enum RerankCircuitBreakerTripReason: Equatable, Sendable {
+  public enum RerankCircuitBreakerTripReason: Equatable, Sendable, Codable {
     case overrideRate(observed: Double, threshold: Double)
     case timeoutRate(observed: Double, threshold: Double)
   }
 
   /// 斷路器狀態；`open` 期間本會話不再排程或套用 DOTF。
-  public enum RerankCircuitBreakerState: Equatable, Sendable {
+  public enum RerankCircuitBreakerState: Equatable, Sendable, Codable {
     case closed
     case open(RerankCircuitBreakerTripReason)
   }
