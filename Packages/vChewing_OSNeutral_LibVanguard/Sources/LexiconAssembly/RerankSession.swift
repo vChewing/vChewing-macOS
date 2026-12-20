@@ -324,10 +324,16 @@ extension LXAssembly {
         return resolved
       }
 
-      nonisolated func preparedBackend(factory: @Sendable () throws -> RerankBackend) throws
+      nonisolated func preparedBackend(
+        factory: @Sendable () throws -> RerankBackend,
+        expectedEpoch: Int? = nil
+      ) throws
         -> RerankBackend {
         lock.lock()
         defer { lock.unlock() }
+        if let expectedEpoch, epochStorage != expectedEpoch {
+          throw RerankBackendError.disabled
+        }
         if let storage {
           if !isPreparedStorage {
             try storage.prepare()

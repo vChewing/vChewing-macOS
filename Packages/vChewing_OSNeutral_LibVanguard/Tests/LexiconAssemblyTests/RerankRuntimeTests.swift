@@ -105,6 +105,139 @@ extension RerankRuntimeTests {
     #expect(assembler.displayedPathScore == candidates[1].score)
   }
 
+  @Test("Prewarm skips the lazy backend factory while disabled")
+  func prewarmDisabledIsLazy() throws {
+    let counter = Counter()
+    let prefs = PrefMgr(store: InMemoryDefaultsStore())
+    let session = LXAssembly.RerankSession(
+      backendFactory: {
+        counter.increment()
+        return ControlledRerankBackend(scoreBatches: [])
+      },
+      prefs: prefs
+    )
+
+    session.prewarm()
+
+    #expect(counter.value == 0)
+    #expect(session.backend == nil)
+    #expect(!session.isPrepared)
+  }
+
+  @Test("Free cancels a queued prewarm")
+  func prewarmAfterFreeStaysUnprepared() async throws {
+    let backend = ControlledRerankBackend(scoreBatches: [])
+    let session = LXAssembly.RerankSession(backend: backend, prefs: makeEnabledPrefs())
+
+    session.prewarm()
+    session.free()
+    try await Task.sleep(nanoseconds: 50_000_000)
+
+    #expect(!session.isPrepared)
+    #expect(session.backend == nil)
+  }
+
+  @Test("Prewarm prepares the backend before the first rerank")
+  func prewarmPreparesBeforeFirstRerank() async throws {
+    let assembler = try makeAssembler()
+    let candidates = try #require(assembler.eligibleRerankCandidates(limit: 8))
+    let backend = ControlledRerankBackend(
+      scoreBatches: [scoring(candidates: candidates, topIndex: 1)]
+    )
+    let session = LXAssembly.RerankSession(backend: backend, prefs: makeEnabledPrefs())
+    let before = assembler.assembledSentence
+
+    session.prewarm()
+    try await waitUntil { backend.prepareCount == 1 }
+    #expect(session.isPrepared)
+    #expect(assembler.assembledSentence == before)
+    #expect(backend.runCount == 0)
+
+    let outcome = session.rerank(assembler, context: "")
+    #expect(outcome == .applied(selected: 1))
+    #expect(backend.prepareCount == 1)
+    #expect(backend.runCount == 1)
+  }
+
+  @Test("Runtime prewarm respects disabled preference and empty manifest path")
+  func runtimePrewarmRequiresEnabledManifestPath() async throws {
+    let disabledPrefs = PrefMgr(store: InMemoryDefaultsStore())
+    disabledPrefs.externalRerankerManifestPath = "/tmp/vchewing-manifest-\(UUID().uuidString).json"
+    let disabledCounter = Counter()
+    let disabledRuntime = LXAssembly.RerankRuntime(
+      backendFactory: {
+        disabledCounter.increment()
+        return ControlledRerankBackend(scoreBatches: [])
+      },
+      prefs: disabledPrefs
+    )
+    disabledRuntime.prewarmIfNeeded()
+    try await Task.sleep(nanoseconds: 20_000_000)
+    #expect(disabledCounter.value == 0)
+    #expect(!disabledRuntime.isPrepared)
+
+    let prefs = makeEnabledPrefs()
+    let factoryCount = Counter()
+    let backend = ControlledRerankBackend(scoreBatches: [])
+    let runtime = LXAssembly.RerankRuntime(
+      backendFactory: {
+        factoryCount.increment()
+        return backend
+      },
+      prefs: prefs
+    )
+    runtime.prewarmIfNeeded()
+    try await Task.sleep(nanoseconds: 20_000_000)
+    #expect(factoryCount.value == 0)
+    #expect(!runtime.isPrepared)
+
+    runtime.updateManifestPath("/tmp/vchewing-manifest-\(UUID().uuidString).json")
+    runtime.prewarmIfNeeded()
+    try await waitUntil { runtime.isPrepared }
+    #expect(factoryCount.value == 1)
+    #expect(backend.prepareCount == 1)
+
+    runtime.free()
+    #expect(!runtime.isPrepared)
+    runtime.prewarmIfNeeded()
+    try await waitUntil { runtime.isPrepared }
+    #expect(factoryCount.value == 2)
+    #expect(backend.prepareCount == 2)
+  }
+
+  @Test("Prewarm failure leaves the first rerank able to retry")
+  func prewarmFailureDoesNotBlockFirstRerank() async throws {
+    let assembler = try makeAssembler()
+    let candidates = try #require(assembler.eligibleRerankCandidates(limit: 8))
+    let backend = ControlledRerankBackend(
+      scoreBatches: [scoring(candidates: candidates, topIndex: 1)]
+    )
+    let factoryCount = Counter()
+    let prefs = makeEnabledPrefs()
+    prefs.externalRerankerManifestPath = "/tmp/vchewing-manifest-\(UUID().uuidString).json"
+    let runtime = LXAssembly.RerankRuntime(
+      backendFactory: {
+        factoryCount.increment()
+        if factoryCount.value == 1 { throw LXAssembly.RerankBackendError.processFailedToStart }
+        return backend
+      },
+      prefs: prefs
+    )
+
+    runtime.prewarmIfNeeded()
+    try await waitUntil { factoryCount.value == 1 }
+    try await Task.sleep(nanoseconds: 20_000_000)
+    #expect(!runtime.isPrepared)
+    #expect(backend.prepareCount == 0)
+
+    let coordinator = runtime.makeCoordinator(debounceNanoseconds: 5_000_000)
+    coordinator.schedule(assembler, context: "")
+    try await waitUntil { coordinator.completedCount >= 1 }
+    #expect(coordinator.lastOutcome == .applied(selected: 1))
+    #expect(factoryCount.value == 2)
+    #expect(backend.prepareCount == 1)
+  }
+
   @Test("Runtime adopts a manually deployed manifest when no path is set")
   func runtimeImportedManifestFallback() throws {
     let root = FileManager.default.temporaryDirectory
