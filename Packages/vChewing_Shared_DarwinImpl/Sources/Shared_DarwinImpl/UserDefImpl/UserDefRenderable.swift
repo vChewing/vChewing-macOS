@@ -20,7 +20,10 @@
       public init(_ userDef: UserDef, binding: Binding<Value>) {
         self.def = userDef
         self.binding = binding
-        self.options = (def.metaData?.options ?? [:]).sorted(by: { $0.key < $1.key })
+        let descending = userDef.displaysOptionsDescending
+        self.options = (userDef.metaData?.options ?? [:]).sorted(by: {
+          descending ? $0.key > $1.key : $0.key < $1.key
+        })
       }
 
       // MARK: Public

@@ -107,7 +107,7 @@ make audit    # 提交前總檢
 - `make build`——以 `tsc` 編譯 `src/` 至 `dist/js/`。
 - `make bundle`——串接並產出 `dist/` 之全部產物（含單檔 HTML 與目錄入口頁）。
 - `make es5`——只跑 ES5 產物守衛（見 §六）。
-- `make test`——全部單元測試（現有 96 支；`test` 會先 `bundle`）。
+- `make test`——全部單元測試（現有 97 支；`test` 會先 `bundle`）。
 - `make audit`——提交前總檢：型別檢查＋ES5 守衛＋單元測試＋後設資料防漂移＋i18n 稽核＋曝露面防漂移＋版本防漂移＋契約樣本防漂移。
 - `make serve`——本機預覽（產物本身可雙擊開啟，故僅開發期需要）。
 - `make deploy`——複製產物進官網倉（不自動提交；見 §十）。
@@ -210,7 +210,7 @@ osascript -l JavaScript tools/host/run.js --tests
 
 ### 測試
 
-5 支測試檔由 `tools/host/run.js --tests` 掃描執行（現合計 96 支）：
+5 支測試檔由 `tools/host/run.js --tests` 掃描執行（現合計 97 支）：
 
 - `core-loader.js` 載入 `dist/core.js`（無 DOM 的純邏輯），供前四支測試使用；
 - `dom-smoke.test.js` 以 `dom-shim.js` 驅動**完整產物**（`dist/app.js`）走完端到端冒煙：掛載、逐步導覽、作答反映到配置包、摘要產出合法 JSON、切換語言不重置答案、取消對話框可清空作答。
@@ -234,8 +234,8 @@ osascript -l JavaScript tools/host/run.js --tests
 
 助手需要知道唯音全部偏好鍵之名稱、型別、值域、預設值與四語系標籤——這些**一律不手抄**，且以機器守住漂移。
 
-- **後設資料（`assets/userdef-metadata.json`）**：由唯音自己導出（`vChewingSharedCLI dump-userdef-metadata`；四語系之 `.strings` ＋ 兩個 `--extra-label-prefix`，用以收錄「不在 `UserDef` 命名空間內、但助手也需要」之既有 i18n 標籤——如注音／拼音排列之選單名稱）。`make metadata` 重新導出並與入庫版**逐位元組**比對，有差即失敗；`make metadata-update` 更新入庫版；`make metadata-audit` 以 `--strict` 稽核缺鍵與真欠譯。建置一律只走本倉內那份 `Packages/vChewing_OSNeutral_LibVanguard`，不跨倉。
-- **設定介面曝露面（`assets/settings-surface.json`）**：由 `tools/settings-surface.js` 掃描 `SettingsUI`／`SettingsCocoa` 之源碼生成（另含注音／拼音排列之順序、標籤與分組——皆取自 app 源碼，助手不手抄）。`make surface` 更新、`make surface-check` 防漂移。
+- **後設資料（`assets/userdef-metadata.json`）**：由唯音自己導出（`vChewingSharedCLI dump-userdef-metadata`；四語系之 `.strings` ＋ 兩個 `--extra-label-prefix`，用以收錄「不在 `UserDef` 命名空間內、但助手也需要」之既有 i18n 標籤——如注音／拼音排列之選單名稱），並由 `tools/filter-metadata.js` 剔除 DOTF（組句重排模型）相關偏好（清單見 `tools/dotf-exclusions.js`）。`make metadata` 重新導出並與入庫版**逐位元組**比對，有差即失敗；`make metadata-update` 更新入庫版；`make metadata-audit` 以 `--strict` 稽核缺鍵與真欠譯。建置一律只走本倉內那份 `Packages/vChewing_OSNeutral_LibVanguard`，不跨倉。
+- **設定介面曝露面（`assets/settings-surface.json`）**：由 `tools/settings-surface.js` 掃描 `SettingsUI`／`SettingsCocoa` 之源碼生成（另含注音／拼音排列之順序、標籤與分組——皆取自 app 源碼，助手不手抄）；DOTF 相關偏好一律排除（見 `tools/dotf-exclusions.js`），助手僅於歡迎頁提示使用者自行前往唯音偏好設定 →「DOTF 設定」檢查。`make surface` 更新、`make surface-check` 防漂移。
 - **契約樣本（`tests/fixtures/*.json`）**：由 `tools/fixtures.js` 以助手自己的核心邏輯（`dist/core.js`）實際生成，故樣本恆等於助手之真實產物（手抄必然漂移）。`make fixtures` 更新、`make fixtures-check` 防漂移。Swift 側之契約測試 `Packages/vChewing_SettingsUI/Tests/SettingsUITests/AssistantContractTests.swift` 讀取這批樣本，斷言「唯音一概收得下、且不含黑名單鍵」——助手一旦產出唯音不收的包，Swift 側測試即紅。該測試只做純查詢（`UserDef.destructureExchange(_:)` ＋ `UserDef.diffAgainstCurrent(_:)`），不呼叫 `importFromExchangeJSON(_:)`；其 fixture 之定位以 `#filePath` 為錨，故無須改動任何 `Package.swift`。
 - **版本（`version.txt`）**：助手適配之輸入法版本（`key=value` 形制），於首頁顯示為「適配唯音輸入法 〈版本〉 (〈build〉)」。倉庫側之 SSOT 是倉根 `Release-Version.plist`；`make version-check` 比對兩者。發版時由 `Scripts/vchewing-update.swift` 一併更新 `version.txt`（並有驗收；沒寫入即發版流程中止）——平時無須手改。
 

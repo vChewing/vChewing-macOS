@@ -110,6 +110,13 @@ struct BundleAppsLegacyPlugin: CommandPlugin {
       return url
     }
     let executablesByName = Dictionary(uniqueKeysWithValues: zip(executableNames, executableURLs))
+    let rerankerExecutableURL = buildDir.appendingPathComponent(rerankerExecutableName)
+    guard fm.fileExists(atPath: rerankerExecutableURL.path) else {
+      throw PluginError(
+        "Reranker executable not found at \(rerankerExecutableURL.path). Build it together with the "
+          + "legacy app (make debugLegacy / make releaseLegacy)."
+      )
+    }
 
     // ── Step 2: Catalog the Swift runtime dylibs shipped inside the Xcodes ──
     print("🔎 Cataloging Swift runtime dylibs under \(searchRoot.path)…")
@@ -129,7 +136,8 @@ struct BundleAppsLegacyPlugin: CommandPlugin {
     }
 
     // ── Step 3: Read the Swift runtime dependencies of each executable ──
-    let links = try executableURLs.map { url -> (executable: URL, dylibs: [LinkedDylib]) in
+    let linkTargets = executableURLs + [rerankerExecutableURL]
+    let links = try linkTargets.map { url -> (executable: URL, dylibs: [LinkedDylib]) in
       (url, try linkedSwiftRuntimeDylibs(of: url))
     }
 
@@ -216,6 +224,7 @@ struct BundleAppsLegacyPlugin: CommandPlugin {
       packageDir: packageDir,
       buildDir: buildDir,
       executables: executablesByName,
+      rerankerExecutableURL: rerankerExecutableURL,
       copiedDylibs: copied,
       sdkPath: sdkPath
     )
@@ -369,6 +378,7 @@ extension BundleAppsLegacyPlugin {
     packageDir: URL,
     buildDir: URL,
     executables: [String: URL],
+    rerankerExecutableURL: URL,
     copiedDylibs: [String: URL],
     sdkPath: String?
   ) throws
@@ -426,6 +436,7 @@ extension BundleAppsLegacyPlugin {
       packageDir: packageDir,
       buildDir: buildDir,
       executableURL: imeExecutable,
+      rerankerExecutableURL: rerankerExecutableURL,
       copiedDylibs: copiedDylibs,
       lexiconDir: lexiconDir,
       version: version,
@@ -455,6 +466,7 @@ extension BundleAppsLegacyPlugin {
     packageDir: URL,
     buildDir: URL,
     executableURL: URL,
+    rerankerExecutableURL: URL,
     copiedDylibs: [String: URL],
     lexiconDir: URL,
     version: (marketing: String, build: String),
@@ -475,9 +487,12 @@ extension BundleAppsLegacyPlugin {
     // ── Executable ──
     let mainExecutable = macOS.appendingPathComponent(imeExecutableName)
     try fm.copyItem(at: executableURL, to: mainExecutable)
+    let rerankerExecutable = macOS.appendingPathComponent(rerankerExecutableName)
+    try fm.copyItem(at: rerankerExecutableURL, to: rerankerExecutable)
     let embeddedDylibs = try embedRuntimeDylibs(
       copiedDylibs, into: appDir, executable: mainExecutable
     )
+    try installBundleFallbackRPATH(on: rerankerExecutable)
 
     // ── PkgInfo ── (`CFBundleSignature` of the IME target: `MACV`.)
     try Data("APPLMACV".utf8).write(to: contents.appendingPathComponent("PkgInfo"))
@@ -604,6 +619,7 @@ extension BundleAppsLegacyPlugin {
       bundleIdentifier: imeBundleIdentifier,
       additionalEntitlements: additionalEntitlements
     )
+    try codesign(at: rerankerExecutable, hardenedRuntime: false)
     try codesign(at: appDir, entitlements: processedEntitlements, nestedCode: embeddedDylibs)
   }
 
@@ -755,6 +771,19 @@ extension BundleAppsLegacyPlugin {
       "-add_rpath", bundleFallbackRPATH, executable.path,
     ])
     return embedded
+  }
+
+  /// Gives an auxiliary executable the same bundle-relative rpath as the main executable, after
+  /// pruning build-machine toolchain paths. The copied helper lives beside the IME executable in
+  /// `Contents/MacOS`; its Swift runtime is the shared copy in `Contents/Frameworks`, not a file
+  /// next to the helper itself.
+  private func installBundleFallbackRPATH(on executable: URL) throws {
+    try pruneForeignRPATHs(of: executable)
+    let existing = try rpaths(of: executable)
+    guard !existing.contains(bundleFallbackRPATH) else { return }
+    try run("/usr/bin/install_name_tool", arguments: [
+      "-add_rpath", bundleFallbackRPATH, executable.path,
+    ])
   }
 
   /// Drops absolute `LC_RPATH` entries that point outside the system, so the assembled bundle does
@@ -1065,11 +1094,19 @@ extension BundleAppsLegacyPlugin {
     }
   }
 
-  private func codesign(at target: URL, entitlements: URL? = nil, nestedCode: [URL] = []) throws {
+  private func codesign(
+    at target: URL,
+    entitlements: URL? = nil,
+    nestedCode: [URL] = [],
+    hardenedRuntime: Bool = true
+  ) throws {
     for nested in nestedCode {
       try codesign(at: nested)
     }
-    var arguments = ["--sign", "-", "--options", "runtime", "--force"]
+    var arguments = ["--sign", "-", "--force"]
+    if hardenedRuntime {
+      arguments += ["--options", "runtime"]
+    }
     if let entitlements {
       arguments += ["--entitlements", entitlements.path]
     }
@@ -1602,6 +1639,7 @@ private let requestedDylibNames = [
 /// The executables the legacy build produces, and the bundles named after them.
 private let imeExecutableName = "vChewing"
 private let installerExecutableName = "vChewingInstallerLegacy"
+private let rerankerExecutableName = "reranker"
 private let executableNames = [imeExecutableName, installerExecutableName]
 
 /// The `.app` bundles the plugin assembles, and the identifiers their Info.plists and entitlements

@@ -156,9 +156,9 @@
 
     // MARK: - Detail View
 
-    /// P386：只建當前分頁。舊版以 ZStack 預渲染全部 12 頁（並以透明度切換），
+    /// P386：只建當前分頁。舊版以 ZStack 預渲染全部 13 頁（並以透明度切換），
     /// 令 `UserDefRendered.onAppear` 得以完整登記 UserDef→Tab 映射，代價是每次開窗
-    /// 都建滿 12 頁。現在映射改由 `staticUserDefTabs` 靜態提供，分頁即隨選即建；
+    /// 都建滿 13 頁。現在映射改由 `staticUserDefTabs` 靜態提供，分頁即隨選即建；
     /// 語彙編輯頁之未存檔內容由 `PhraseEditorState` 承接，切頁不會遺失。
     @ViewBuilder
     private var detailView: some View {

@@ -423,7 +423,24 @@ enum EngineHarness {
     // 蜂鳴走 `SessionHost.shared.buzz`（＝IMEApp.buzz），實測每次約 5 ms；掛具不需要它。
     theSession.buzzer = {}
     session = theSession
+    // 真實輸入法在客戶端接手時會走 `activateServer`；掛具沒有 IMK 事件，故需手動登記啟用，
+    // 否則 `isRerankGateOpen` 永遠因 `isActivated == false` 而拒絕排程 rerank。
+    theSession.performServerActivation()
     return nil
+  }
+
+  /// 讓主執行緒 RunLoop 運轉一段時間，以完成 debounce 與非同步 rerank。
+  ///
+  /// CLI／MCP 的 `type` 只負責同步送鍵；`RerankCoordinator` 以 `DispatchQueue.main.asyncAfter`
+  /// 排程，若主執行緒不進入 RunLoop，rerank 就不會有機會套用。
+  static func settlePendingWork(milliseconds: Int) -> String {
+    let requested = max(0, milliseconds)
+    let started = DispatchTime.now().uptimeNanoseconds
+    if requested > 0 {
+      RunLoop.main.run(until: Date().addingTimeInterval(Double(requested) / 1_000.0))
+    }
+    let elapsed = Double(DispatchTime.now().uptimeNanoseconds - started) / 1_000_000.0
+    return String(format: "[WAIT] requested=%dms elapsed=%.1fms", requested, elapsed)
   }
 
   /// 以指定之按鍵序列反覆驅動引擎，量測每次 `handleEvent` 之耗時。
@@ -689,7 +706,8 @@ enum EngineHarness {
   }
 
   /// 回報當前組字狀態（供外部確認引擎確實在組字）。
-  static func stateSnapshot() -> String {
+  /// - Parameter sendProbe: 是否送出單鍵 `s` 探針；預設 true 保留既有 URL 診斷行為。
+  static func stateSnapshot(sendProbe: Bool = true) -> String {
     if let failure = prepareSession() {
       return "[STATE] ERROR: \(failure)"
     }
@@ -697,23 +715,30 @@ enum EngineHarness {
     let state = session.state
     let displayed = state.displayedText
     let candidates = state.candidates.map(\.value).joined(separator: "|")
+    let committedText = String(clientProxy.committedText.prefix(120))
     let prefs = session.prefs
-    // 單鍵探針：送一顆 `s` 並回報其結果與前後狀態，用以分辨「未抵達引擎」與「被分診拒絕」。
-    let probe = KBEvent(
-      with: .keyDown,
-      modifierFlags: [],
-      timestamp: nil,
-      windowNumber: 0,
-      characters: "s",
-      charactersIgnoringModifiers: "s",
-      isARepeat: false,
-      keyCode: 1
-    )
-    let before = session.state.type.rawValue
-    let t0 = DispatchTime.now().uptimeNanoseconds
-    let handled = session.handleEvent(probe)
-    let probeUS = Double(DispatchTime.now().uptimeNanoseconds - t0) / 1_000.0
-    let after = session.state.type.rawValue
+    let probeSummary: String
+    if sendProbe {
+      // 單鍵探針：送一顆 `s` 並回報其結果與前後狀態，用以分辨「未抵達引擎」與「被分診拒絕」。
+      let probe = KBEvent(
+        with: .keyDown,
+        modifierFlags: [],
+        timestamp: nil,
+        windowNumber: 0,
+        characters: "s",
+        charactersIgnoringModifiers: "s",
+        isARepeat: false,
+        keyCode: 1
+      )
+      let before = session.state.type.rawValue
+      let t0 = DispatchTime.now().uptimeNanoseconds
+      let handled = session.handleEvent(probe)
+      let probeUS = Double(DispatchTime.now().uptimeNanoseconds - t0) / 1_000.0
+      let after = session.state.type.rawValue
+      probeSummary = "probe(s): handled=\(handled) \(before)->\(after) \(String(format: "%.0fµs", probeUS))"
+    } else {
+      probeSummary = "probe(s): skipped"
+    }
     // 偏好讀取成本：`@AppProperty` 每次取值都向 `defaultsStore` 問一次；沙箱下可能經 cfprefsd。
     let prefProbeCount = 1_000
     let prefT0 = DispatchTime.now().uptimeNanoseconds
@@ -725,9 +750,10 @@ enum EngineHarness {
     [STATE] type=\(state.type.rawValue) displayed="\(displayed)" \
     candidates=\(state.candidates.count) [\(candidates.prefix(120))] \
     marked="\(clientProxy.markedText)" committed=\(clientProxy.committedText.count) \
+    committedText="\(committedText)" \
     | mode=\(session.inputMode.rawValue) handler=\(session.inputHandler != nil) \
     parser=\(prefs.keyboardParser) zhuyinParser=\(prefs.keyboardParser4Zhuyin) \
-    | probe(s): handled=\(handled) \(before)->\(after) \(String(format: "%.0fµs", probeUS)) \
+    | \(probeSummary) \
     | dict=\(dictLoaded) hasUnigram(ㄋ)=\(hasUnigramN) prefRead=\(String(format: "%.2fµs", prefReadUS)) \
     sandboxed=\(ProcessInfo.processInfo.environment["APP_SANDBOX_CONTAINER_ID"] != nil)
     """

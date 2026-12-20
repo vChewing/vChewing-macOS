@@ -152,7 +152,9 @@
       }
     }()
 
-    public static let contentMaxHeight: Double = 650
+    /// 自 650 增至 685（+35pt）。分頁增至 13 頁（含 DOTF）後，側欄在英文介面下之搜尋欄
+    /// 會因文字換行而佔用雙倍高度，原 650pt 容不下全部側欄項目。
+    public static let contentMaxHeight: Double = 685
 
     /// 側欄之理想欄寬（`NavigationSplitView` 之 `.navigationSplitViewColumnWidth`）。
     public static let sidebarWidth: Double = 173

@@ -47,6 +47,7 @@ extension SettingsUIHost {
     // SessionUI / AppDelegate / InputSession 動作依賴。
     host.resyncShiftKeyUpCheckerSettings = { SessionUI.shared.resyncShiftKeyUpCheckerSettings() }
     host.updateDirectoryMonitorPath = { AppDelegate.shared.updateDirectoryMonitorPath() }
+    host.openAppSupportFolder = { FileOpenMethod.finder.open(url: LXMgr.appSupportURL) }
     host.recentClientBundleIdentifiers = { InputSession.recentClientBundleIdentifiers }
     // Notifier 動作依賴。
     host.notify = { Notifier.notify(message: $0) }
