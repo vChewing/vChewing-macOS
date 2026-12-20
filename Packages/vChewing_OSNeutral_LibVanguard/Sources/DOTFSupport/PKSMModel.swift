@@ -1,0 +1,717 @@
+// (c) 2026 and onwards The vChewing Project (LGPL v3.0 License or later).
+// ====================
+// This code is released under the SPDX-License-Identifier: `LGPL-3.0-or-later`.
+
+import Foundation
+
+// MARK: - PKSMConfig
+
+/// Parsed PKSM0001 / PKSM0002 header fields in host byte order.
+public struct PKSMConfig: Equatable, Sendable {
+  // MARK: Lifecycle
+
+  public init(
+    version: Int,
+    vocabSize: Int,
+    layers: Int,
+    heads: Int,
+    embd: Int,
+    context: Int,
+    flags: Int,
+    selfNormLogZ: Float
+  ) {
+    self.version = version
+    self.vocabSize = vocabSize
+    self.layers = layers
+    self.heads = heads
+    self.embd = embd
+    self.context = context
+    self.flags = flags
+    self.selfNormLogZ = selfNormLogZ
+  }
+
+  // MARK: Public
+
+  public let version: Int
+  public let vocabSize: Int
+  public let layers: Int
+  public let heads: Int
+  public let embd: Int
+  public let context: Int
+  public let flags: Int
+  public let selfNormLogZ: Float
+
+  public var dim: Int { embd }
+  public var ctx: Int { context }
+  public var isSelfNormalized: Bool { (flags & (1 << 1)) != 0 }
+}
+
+private let pksmMagicV1 = Array("PKSM0001".utf8)
+private let pksmMagicV2 = Array("PKSM0002".utf8)
+private let pksmClsID = 2
+private let pksmSepID = 3
+private let pksmUnkID = 1
+private let pksmFlagSelfNormalized = 1 << 1
+private let pksmLnEps = 1e-5
+private let pksmLn10 = log(10.0)
+private let pksmMaxFile = 256 << 20
+private let pksmMaxVocab = 1 << 20
+private let pksmMaxLayers = 64
+private let pksmMaxEmbd = 4_096
+private let pksmMaxContext = 4_096
+private let pksmContextPrefixLength = 62
+private let pksmContextStep = 16
+private let pksmSoftScalars: Set<UInt32> = Set(
+  "，、：「」『』（）〈〉《》“”‘’—…·－ 　".unicodeScalars.map(\.value)
+)
+
+private let pksmGeluSqrt2OverPi = 0.7978845608028654
+private let pksmGeluCoeff = 0.044715
+
+private func pksmReadU32(_ b: [UInt8], _ off: Int) -> UInt32 {
+  UInt32(b[off])
+    | (UInt32(b[off + 1]) << 8)
+    | (UInt32(b[off + 2]) << 16)
+    | (UInt32(b[off + 3]) << 24)
+}
+
+private func pksmReadF32(_ b: [UInt8], _ off: Int) -> Float {
+  Float(bitPattern: pksmReadU32(b, off))
+}
+
+private func pksmHalfToFloat(_ h: UInt16) -> Float {
+  let sign = UInt32(h & 0x8000) << 16
+  var exponent = Int((h >> 10) & 0x1F)
+  var mantissa = UInt32(h & 0x3FF)
+  var bits: UInt32
+  if exponent == 0 {
+    if mantissa == 0 {
+      bits = sign
+    } else {
+      exponent = 127 - 15 + 1
+      while (mantissa & 0x400) == 0 {
+        mantissa <<= 1
+        exponent -= 1
+      }
+      bits = sign | (UInt32(exponent) << 23) | ((mantissa & 0x3FF) << 13)
+    }
+  } else if exponent == 31 {
+    bits = sign | 0x7F80_0000 | (mantissa << 13)
+  } else {
+    bits = sign | (UInt32(exponent + 127 - 15) << 23) | (mantissa << 13)
+  }
+  return Float(bitPattern: bits)
+}
+
+private func pksmIsHan(_ value: UInt32) -> Bool {
+  (value >= 0x3400 && value <= 0x9FFF)
+    || (value >= 0xF900 && value <= 0xFAFF)
+    || (value >= 0x20000 && value <= 0x2FFFF)
+}
+
+private func pksmValidateDimensions(
+  vocab: Int, layers: Int, heads: Int, embd: Int, context: Int
+) throws {
+  guard vocab > 4, layers > 0, heads > 0, embd > 0, embd % heads == 0, context > 1 else {
+    throw makeError("pksm: invalid model dimensions")
+  }
+  guard vocab <= pksmMaxVocab, layers <= pksmMaxLayers, embd <= pksmMaxEmbd,
+        context <= pksmMaxContext
+  else {
+    throw makeError("pksm: model dimensions exceed limits")
+  }
+}
+
+// MARK: - PKSMCursor
+
+private struct PKSMCursor {
+  let bytes: [UInt8]
+  var offset: Int
+  let int8Matrices: Bool
+
+  mutating func vector(_ count: Int) throws -> [Float] {
+    guard count >= 0 else { throw makeError("pksm: negative tensor size") }
+    var out = [Float](repeating: 0, count: count)
+    for i in 0 ..< count {
+      let value: Float
+      if int8Matrices {
+        value = try readF32()
+      } else {
+        value = pksmHalfToFloat(try readHalf())
+      }
+      guard value.isFinite else { throw makeError("pksm: non-finite weight") }
+      out[i] = value
+    }
+    return out
+  }
+
+  mutating func matrix(rows: Int, cols: Int) throws -> [Float] {
+    guard rows >= 0, cols >= 0 else { throw makeError("pksm: negative tensor shape") }
+    let count = rows * cols
+    if !int8Matrices {
+      return try vector(count)
+    }
+    var scales = [Float](repeating: 0, count: rows)
+    for i in 0 ..< rows {
+      let scale = try readF32()
+      guard scale.isFinite else { throw makeError("pksm: non-finite int8 scale") }
+      scales[i] = scale
+    }
+    var out = [Float](repeating: 0, count: count)
+    for row in 0 ..< rows {
+      let scale = scales[row]
+      for col in 0 ..< cols {
+        let value = Float(try readInt8()) * scale
+        guard value.isFinite else { throw makeError("pksm: non-finite dequantized weight") }
+        out[row * cols + col] = value
+      }
+    }
+    return out
+  }
+
+  mutating func readHalf() throws -> UInt16 {
+    guard offset + 2 <= bytes.count else { throw makeError("pksm: truncated tensor data") }
+    let value = UInt16(bytes[offset]) | (UInt16(bytes[offset + 1]) << 8)
+    offset += 2
+    return value
+  }
+
+  mutating func readInt8() throws -> Int8 {
+    guard offset < bytes.count else { throw makeError("pksm: truncated tensor data") }
+    let value = Int8(bitPattern: bytes[offset])
+    offset += 1
+    return value
+  }
+
+  mutating func readF32() throws -> Float {
+    guard offset + 4 <= bytes.count else { throw makeError("pksm: truncated tensor data") }
+    let value = pksmReadF32(bytes, offset)
+    offset += 4
+    return value
+  }
+}
+
+// MARK: - PKSMLayer
+
+private struct PKSMLayer {
+  let ln1W: [Float]
+  let ln1B: [Float]
+  let attnW: [Float]
+  let attnB: [Float]
+  let projW: [Float]
+  let projB: [Float]
+  let ln2W: [Float]
+  let ln2B: [Float]
+  let fcW: [Float]
+  let fcB: [Float]
+  let fcProjW: [Float]
+  let fcProjB: [Float]
+}
+
+// MARK: - PKSMModel
+
+/// Reader and forward pass for Project Key's sentence model files
+/// (PKSM0001 FP16 and PKSM0002 per-row symmetric INT8).
+/// Scores are returned in log10 probability units.
+public final class PKSMModel: ModelScorer {
+  // MARK: Lifecycle
+
+  public init(data: Data) throws {
+    let parsed = try Self.parse(data)
+    self.config = parsed.config
+    self.ids = parsed.ids
+    self.tokenEmbedding = parsed.tokenEmbedding
+    self.positionEmbedding = parsed.positionEmbedding
+    self.layers = parsed.layers
+    self.lnfW = parsed.lnfW
+    self.lnfB = parsed.lnfB
+  }
+
+  // MARK: Public
+
+  public let config: PKSMConfig
+
+  /// Reads the header fields needed for a draft manifest without expanding tensors.
+  public static func inspect(data: Data) throws -> PKSMConfig {
+    let blob = [UInt8](data)
+    guard blob.count >= 8 else { throw makeError("pksm: file is too short") }
+    let magic = Array(blob[0 ..< 8])
+    let isV1 = magic == pksmMagicV1
+    let isV2 = magic == pksmMagicV2
+    guard isV1 || isV2 else { throw makeError("pksm: bad magic") }
+    let headerSize = isV1 ? 28 : 32
+    guard blob.count >= headerSize else { throw makeError("pksm: truncated header") }
+    let vocab = Int(pksmReadU32(blob, 8))
+    let layers = Int(pksmReadU32(blob, 12))
+    let heads = Int(pksmReadU32(blob, 16))
+    let embd = Int(pksmReadU32(blob, 20))
+    let context = Int(pksmReadU32(blob, 24))
+    try pksmValidateDimensions(
+      vocab: vocab, layers: layers, heads: heads, embd: embd, context: context
+    )
+    let flags = isV2 ? Int(pksmReadU32(blob, 28)) : 0
+    guard flags & ~pksmFlagSelfNormalized == 0 else {
+      throw makeError("pksm: unsupported flags \(flags)")
+    }
+    guard headerSize + vocab * 4 <= blob.count else {
+      throw makeError("pksm: truncated vocabulary")
+    }
+    var selfNormLogZ = Float(0)
+    if (flags & pksmFlagSelfNormalized) != 0 {
+      guard blob.count >= 4 else { throw makeError("pksm: truncated self-normalized logZ") }
+      selfNormLogZ = pksmReadF32(blob, blob.count - 4)
+      guard selfNormLogZ.isFinite else {
+        throw makeError("pksm: non-finite self-normalized logZ")
+      }
+    }
+    return PKSMConfig(
+      version: isV2 ? 2 : 1,
+      vocabSize: vocab, layers: layers, heads: heads, embd: embd,
+      context: context, flags: flags, selfNormLogZ: selfNormLogZ
+    )
+  }
+
+  /// Tokenizes the context the way Project Key's LatticeDecoder does:
+  /// last 62 Han characters, soft punctuation dropped, other non-Han runs as
+  /// one boundary pair `[SEP][CLS]`, then trimmed to fit the longest candidate.
+  public func contextTokens(for context: String, longestCandidateLength: Int) -> [Int] {
+    let maxTokens = max(0, config.context - 1 - longestCandidateLength)
+    let scalars = Array(context.unicodeScalars)
+    var backward: [UInt32] = []
+    backward.reserveCapacity(min(scalars.count, pksmContextPrefixLength * 2))
+    var hanCount = 0
+    for scalar in scalars.reversed() {
+      if hanCount >= pksmContextPrefixLength { break }
+      let value = scalar.value
+      if pksmIsHan(value) {
+        backward.append(value)
+        hanCount += 1
+      } else if !pksmSoftScalars.contains(value), (backward.last ?? 1) != 0 {
+        backward.append(0)
+      }
+    }
+    guard hanCount > 0 else { return [] }
+    var prefix = [Int]()
+    prefix.reserveCapacity(backward.count * 2)
+    for value in backward {
+      if value == 0 {
+        // Built nearest-first then reversed below, matching Project Key's LatticeDecoder.
+        prefix.append(pksmClsID)
+        prefix.append(pksmSepID)
+      } else {
+        guard let scalar = Unicode.Scalar(value), let token = ids[scalar] else { break }
+        prefix.append(token)
+      }
+    }
+    prefix.reverse()
+    if prefix.count > maxTokens {
+      let rawStart = prefix.count - maxTokens
+      let start = min(
+        prefix.count,
+        ((rawStart + pksmContextStep - 1) / pksmContextStep) * pksmContextStep
+      )
+      prefix = Array(prefix[start...])
+    }
+    return prefix
+  }
+
+  public func score(
+    context: String, readingChain _: [String], candidates: [String]
+  ) throws
+    -> [Double] {
+    if candidates.isEmpty { return [] }
+    let longest = candidates.map(\.unicodeScalars.count).max() ?? 0
+    if longest > config.context - 1 {
+      throw makeError("pksm: candidate too long: \(longest) exceeds context \(config.context)")
+    }
+    let prefix = contextTokens(for: context, longestCandidateLength: longest)
+    if prefix.count > max(0, config.context - 1 - longest) {
+      throw makeError("pksm: context prefix overflow")
+    }
+    var out = [Double](repeating: 0, count: candidates.count)
+    for (index, candidate) in candidates.enumerated() {
+      if candidate.isEmpty {
+        out[index] = 0
+        continue
+      }
+      let candidateTokens = candidate.unicodeScalars.map { scalar in
+        ids[scalar] ?? pksmUnkID
+      }
+      let targets = prefix + candidateTokens
+      if targets.count > config.context - 1 {
+        throw makeError("pksm: sequence too long for context \(config.context)")
+      }
+      let input = [pksmClsID] + targets
+      let hidden = forwardHidden(input)
+      var total = 0.0
+      for position in 0 ... targets.count {
+        let target = position < targets.count ? targets[position] : pksmSepID
+        let dot = dotHiddenTarget(hidden, position: position, target: target)
+        let logZ: Double
+        if config.isSelfNormalized {
+          logZ = Double(config.selfNormLogZ)
+        } else {
+          logZ = logSumExpLogits(hidden, position: position)
+        }
+        total += (dot - logZ) / pksmLn10
+      }
+      guard total.isFinite else { throw makeError("pksm: non-finite score") }
+      out[index] = total
+    }
+    return out
+  }
+
+  // MARK: Private
+
+  private struct Parsed {
+    let config: PKSMConfig
+    let ids: [Unicode.Scalar: Int]
+    let tokenEmbedding: [Float]
+    let positionEmbedding: [Float]
+    let layers: [PKSMLayer]
+    let lnfW: [Float]
+    let lnfB: [Float]
+  }
+
+  private let ids: [Unicode.Scalar: Int]
+  private let tokenEmbedding: [Float]
+  private let positionEmbedding: [Float]
+  private let layers: [PKSMLayer]
+  private let lnfW: [Float]
+  private let lnfB: [Float]
+
+  private static func parse(_ data: Data) throws -> Parsed {
+    let blob = [UInt8](data)
+    guard !blob.isEmpty, blob.count <= pksmMaxFile else {
+      throw makeError("pksm: file is empty or too large")
+    }
+    guard blob.count >= 8 else { throw makeError("pksm: file is too short") }
+    let magic = Array(blob[0 ..< 8])
+    let isV1 = magic == pksmMagicV1
+    let isV2 = magic == pksmMagicV2
+    guard isV1 || isV2 else { throw makeError("pksm: bad magic") }
+    let headerSize = isV1 ? 28 : 32
+    guard blob.count >= headerSize else { throw makeError("pksm: truncated header") }
+    let vocab = Int(pksmReadU32(blob, 8))
+    let layerCount = Int(pksmReadU32(blob, 12))
+    let heads = Int(pksmReadU32(blob, 16))
+    let embd = Int(pksmReadU32(blob, 20))
+    let context = Int(pksmReadU32(blob, 24))
+    try pksmValidateDimensions(
+      vocab: vocab, layers: layerCount, heads: heads, embd: embd, context: context
+    )
+    var flags = 0
+    if isV2 {
+      flags = Int(pksmReadU32(blob, 28))
+      guard flags & ~pksmFlagSelfNormalized == 0 else {
+        throw makeError("pksm: unsupported flags \(flags)")
+      }
+    }
+    let int8 = isV2
+    let selfNormalized = (flags & pksmFlagSelfNormalized) != 0
+
+    var offset = headerSize
+    let codePointBytes = vocab * 4
+    guard offset + codePointBytes <= blob.count else {
+      throw makeError("pksm: truncated vocabulary")
+    }
+    var ids = [Unicode.Scalar: Int]()
+    ids.reserveCapacity(vocab)
+    for index in 0 ..< vocab {
+      let value = pksmReadU32(blob, offset + index * 4)
+      if value == 0 { continue }
+      guard let scalar = Unicode.Scalar(value) else {
+        throw makeError("pksm: invalid code point")
+      }
+      guard ids[scalar] == nil else {
+        throw makeError("pksm: duplicate vocabulary entry")
+      }
+      ids[scalar] = index
+    }
+    offset += codePointBytes
+
+    func elementBytes(_ rows: Int, _ cols: Int, matrix: Bool) throws -> UInt64 {
+      if matrix {
+        if !isV2 {
+          return UInt64(rows) * UInt64(cols) * 2
+        }
+        return UInt64(rows) * 4 + UInt64(rows) * UInt64(cols)
+      }
+      let count = cols == 0 ? rows : rows * cols
+      return UInt64(count) * (isV2 ? 4 : 2)
+    }
+
+    var expected = UInt64(offset)
+    func add(_ rows: Int, _ cols: Int, matrix: Bool) throws {
+      let (size, overflow) = expected.addingReportingOverflow(
+        try elementBytes(rows, cols, matrix: matrix)
+      )
+      guard !overflow, size <= UInt64(pksmMaxFile) else {
+        throw makeError("pksm: file length overflow")
+      }
+      expected = size
+    }
+    try add(vocab, embd, matrix: true)
+    try add(context, embd, matrix: false)
+    for _ in 0 ..< layerCount {
+      try add(embd, 0, matrix: false)
+      try add(embd, 0, matrix: false)
+      try add(embd, 3 * embd, matrix: true)
+      try add(3 * embd, 0, matrix: false)
+      try add(embd, embd, matrix: true)
+      try add(embd, 0, matrix: false)
+      try add(embd, 0, matrix: false)
+      try add(embd, 0, matrix: false)
+      try add(embd, 4 * embd, matrix: true)
+      try add(4 * embd, 0, matrix: false)
+      try add(4 * embd, embd, matrix: true)
+      try add(embd, 0, matrix: false)
+    }
+    try add(embd, 0, matrix: false)
+    try add(embd, 0, matrix: false)
+    if selfNormalized {
+      let (withTail, overflow) = expected.addingReportingOverflow(4)
+      guard !overflow, withTail <= UInt64(pksmMaxFile) else {
+        throw makeError("pksm: file length overflow")
+      }
+      expected = withTail
+    }
+    guard UInt64(blob.count) == expected else {
+      throw makeError("pksm: file length mismatch: got \(blob.count), want \(expected)")
+    }
+
+    var selfNormLogZ = Float(0)
+    var cursor = PKSMCursor(bytes: blob, offset: offset, int8Matrices: int8)
+    let tokenEmbedding = try cursor.matrix(rows: vocab, cols: embd)
+    let positionEmbedding = try cursor.vector(context * embd)
+    var layers = [PKSMLayer]()
+    layers.reserveCapacity(layerCount)
+    for _ in 0 ..< layerCount {
+      let ln1W = try cursor.vector(embd)
+      let ln1B = try cursor.vector(embd)
+      let attnW = try cursor.matrix(rows: embd, cols: 3 * embd)
+      let attnB = try cursor.vector(3 * embd)
+      let projW = try cursor.matrix(rows: embd, cols: embd)
+      let projB = try cursor.vector(embd)
+      let ln2W = try cursor.vector(embd)
+      let ln2B = try cursor.vector(embd)
+      let fcW = try cursor.matrix(rows: embd, cols: 4 * embd)
+      let fcB = try cursor.vector(4 * embd)
+      let fcProjW = try cursor.matrix(rows: 4 * embd, cols: embd)
+      let fcProjB = try cursor.vector(embd)
+      layers.append(PKSMLayer(
+        ln1W: ln1W, ln1B: ln1B, attnW: attnW, attnB: attnB,
+        projW: projW, projB: projB, ln2W: ln2W, ln2B: ln2B,
+        fcW: fcW, fcB: fcB, fcProjW: fcProjW, fcProjB: fcProjB
+      ))
+    }
+    let lnfW = try cursor.vector(embd)
+    let lnfB = try cursor.vector(embd)
+    if selfNormalized {
+      let value = try cursor.readF32()
+      guard value.isFinite else { throw makeError("pksm: non-finite self-normalized logZ") }
+      selfNormLogZ = value
+    }
+    guard cursor.offset == blob.count else {
+      throw makeError("pksm: trailing bytes after tensors")
+    }
+    let config = PKSMConfig(
+      version: isV2 ? 2 : 1,
+      vocabSize: vocab, layers: layerCount, heads: heads, embd: embd,
+      context: context, flags: flags, selfNormLogZ: selfNormLogZ
+    )
+    return Parsed(
+      config: config, ids: ids,
+      tokenEmbedding: tokenEmbedding, positionEmbedding: positionEmbedding,
+      layers: layers, lnfW: lnfW, lnfB: lnfB
+    )
+  }
+
+  private func layerNorm(
+    _ x: [Double], offset: Int, weight: [Float], bias: [Float], dim: Int
+  )
+    -> [Double] {
+    var mean = 0.0
+    for i in 0 ..< dim {
+      mean += x[offset + i]
+    }
+    mean /= Double(dim)
+    var variance = 0.0
+    for i in 0 ..< dim {
+      let delta = x[offset + i] - mean
+      variance += delta * delta
+    }
+    variance /= Double(dim)
+    let inv = 1.0 / sqrt(variance + pksmLnEps)
+    var out = [Double](repeating: 0, count: dim)
+    for i in 0 ..< dim {
+      out[i] = (x[offset + i] - mean) * inv * Double(weight[i]) + Double(bias[i])
+    }
+    return out
+  }
+
+  private func affine(
+    _ x: [Double], offset: Int, weight: [Float], bias: [Float], inDim: Int, outDim: Int
+  )
+    -> [Double] {
+    var out = [Double](repeating: 0, count: outDim)
+    for j in 0 ..< outDim {
+      out[j] = Double(bias[j])
+    }
+    for i in 0 ..< inDim {
+      let xi = x[offset + i]
+      if xi == 0 { continue }
+      let row = i * outDim
+      for j in 0 ..< outDim {
+        out[j] += xi * Double(weight[row + j])
+      }
+    }
+    return out
+  }
+
+  private func gelu(_ value: Double) -> Double {
+    0.5 * value * (1.0 + tanh(pksmGeluSqrt2OverPi * (value + pksmGeluCoeff * value * value * value)))
+  }
+
+  private func forwardHidden(_ tokens: [Int]) -> [Double] {
+    let dim = config.embd
+    let heads = config.heads
+    let headDim = dim / heads
+    let tokenCount = tokens.count
+    let ffDim = 4 * dim
+    let headScale = sqrt(Double(headDim))
+
+    var h = [Double](repeating: 0, count: tokenCount * dim)
+    for token in 0 ..< tokenCount {
+      let id = tokens[token]
+      let tokenBase = id * dim
+      let posBase = token * dim
+      let row = token * dim
+      for j in 0 ..< dim {
+        h[row + j] = Double(tokenEmbedding[tokenBase + j])
+          + Double(positionEmbedding[posBase + j])
+      }
+    }
+
+    for layer in layers {
+      var qkv = [Double](repeating: 0, count: tokenCount * 3 * dim)
+      for token in 0 ..< tokenCount {
+        let normalized = layerNorm(
+          h, offset: token * dim, weight: layer.ln1W, bias: layer.ln1B, dim: dim
+        )
+        let values = affine(
+          normalized, offset: 0, weight: layer.attnW, bias: layer.attnB,
+          inDim: dim, outDim: 3 * dim
+        )
+        let base = token * 3 * dim
+        for j in 0 ..< (3 * dim) {
+          qkv[base + j] = values[j]
+        }
+      }
+      var attended = [Double](repeating: 0, count: tokenCount * dim)
+      for token in 0 ..< tokenCount {
+        let qkvRow = token * 3 * dim
+        for head in 0 ..< heads {
+          let off = head * headDim
+          var scores = [Double](repeating: 0, count: token + 1)
+          var best = -Double.infinity
+          for j in 0 ... token {
+            let keyBase = j * 3 * dim + dim + off
+            var dot = 0.0
+            for z in 0 ..< headDim {
+              dot += qkv[qkvRow + off + z] * qkv[keyBase + z]
+            }
+            let score = dot / headScale
+            scores[j] = score
+            if score > best { best = score }
+          }
+          var sum = 0.0
+          for j in 0 ... token {
+            let value = exp(scores[j] - best)
+            scores[j] = value
+            sum += value
+          }
+          for z in 0 ..< headDim {
+            var acc = 0.0
+            for j in 0 ... token {
+              let valueBase = j * 3 * dim + 2 * dim + off + z
+              acc += (scores[j] / sum) * qkv[valueBase]
+            }
+            attended[token * dim + off + z] = acc
+          }
+        }
+      }
+      var next = [Double](repeating: 0, count: tokenCount * dim)
+      for token in 0 ..< tokenCount {
+        let projected = affine(
+          attended, offset: token * dim, weight: layer.projW, bias: layer.projB,
+          inDim: dim, outDim: dim
+        )
+        var h2 = [Double](repeating: 0, count: dim)
+        for j in 0 ..< dim {
+          h2[j] = h[token * dim + j] + projected[j]
+        }
+        let normalized = layerNorm(h2, offset: 0, weight: layer.ln2W, bias: layer.ln2B, dim: dim)
+        var expanded = affine(
+          normalized, offset: 0, weight: layer.fcW, bias: layer.fcB,
+          inDim: dim, outDim: ffDim
+        )
+        for j in 0 ..< ffDim {
+          expanded[j] = gelu(expanded[j])
+        }
+        let reduced = affine(
+          expanded, offset: 0, weight: layer.fcProjW, bias: layer.fcProjB,
+          inDim: ffDim, outDim: dim
+        )
+        for j in 0 ..< dim {
+          next[token * dim + j] = h2[j] + reduced[j]
+        }
+      }
+      h = next
+    }
+
+    var result = [Double](repeating: 0, count: tokenCount * dim)
+    for token in 0 ..< tokenCount {
+      let normalized = layerNorm(
+        h, offset: token * dim, weight: lnfW, bias: lnfB, dim: dim
+      )
+      for j in 0 ..< dim {
+        result[token * dim + j] = normalized[j]
+      }
+    }
+    return result
+  }
+
+  private func dotHiddenTarget(_ hidden: [Double], position: Int, target: Int) -> Double {
+    let dim = config.embd
+    let base = position * dim
+    let weightBase = target * dim
+    var total = 0.0
+    for j in 0 ..< dim {
+      total += hidden[base + j] * Double(tokenEmbedding[weightBase + j])
+    }
+    return total
+  }
+
+  private func logSumExpLogits(_ hidden: [Double], position: Int) -> Double {
+    let dim = config.embd
+    let vocab = config.vocabSize
+    let base = position * dim
+    var maximum = -Double.infinity
+    var logits = [Double](repeating: 0, count: vocab)
+    for token in 0 ..< vocab {
+      let weightBase = token * dim
+      var sum = 0.0
+      for j in 0 ..< dim {
+        sum += hidden[base + j] * Double(tokenEmbedding[weightBase + j])
+      }
+      logits[token] = sum
+      if sum > maximum { maximum = sum }
+    }
+    var scale = 0.0
+    for value in logits {
+      scale += exp(value - maximum)
+    }
+    return maximum + log(scale)
+  }
+}

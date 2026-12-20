@@ -1,0 +1,15 @@
+{
+  "schema": "vchewing-rerank-v1",
+  "weight": 1.0,
+  "margin": 0.0,
+  "tau": 0.0,
+  "context_runes": 16,
+  "max_candidates": 8,
+  "min_syllables": 1,
+  "max_syllables": 15,
+  "score_base": "log10",
+  "identifier": "org.vchewing.rerank.pksm.fixture.favored",
+  "model": "synthetic-v1-favored.pksm",
+  "model_crc32": "e487cede",
+  "model_version": "1"
+}

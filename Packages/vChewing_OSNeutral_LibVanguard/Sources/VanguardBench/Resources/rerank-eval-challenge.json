@@ -1,0 +1,29 @@
+{
+  "cases": [
+    {
+      "id": "kunming-shi",
+      "keys": "djpau/6g4vus06xu06284vul453nji3y942u4",
+      "expected": "昆明是西南聯大校址所在地"
+    },
+    {
+      "id": "gaosongdeng",
+      "keys": "elnj/2/e",
+      "expected": "高松燈"
+    },
+    {
+      "id": "fanying",
+      "keys": "5k4z03u/4xk7jp4wu6",
+      "expected": "這反映了問題"
+    },
+    {
+      "id": "quanli",
+      "keys": "5k4g4ji3ap7fm06xu4",
+      "expected": "這是我們的權利"
+    },
+    {
+      "id": "weiqu",
+      "keys": "5k4wul6xj4cp3jo3fme",
+      "expected": "這條路很委曲"
+    }
+  ]
+}

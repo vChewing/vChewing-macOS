@@ -1,0 +1,15 @@
+{
+  "schema": "vchewing-rerank-v1",
+  "weight": 2.5,
+  "margin": 3.0,
+  "tau": 1.5,
+  "context_runes": 64,
+  "max_candidates": 16,
+  "min_syllables": 1,
+  "max_syllables": 64,
+  "score_base": "log10",
+  "identifier": "org.vchewing.rerank.dotf.sample",
+  "model": "model/dotf.bin",
+  "model_crc32": "19d7a866",
+  "model_version": "1"
+}
