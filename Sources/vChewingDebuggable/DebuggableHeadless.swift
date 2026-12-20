@@ -388,10 +388,18 @@ enum DebuggableHeadless {
       report.hasPrefix($0)
     }
   }
+}
 
+extension DebuggableHeadless {
   private static func parseCLI(tokens: [String], command: String) throws -> DebuggableEngineParameters {
-    var positionals: [String] = []
-    var options: [String: String] = [:]
+    let (positionals, rawOptions) = try parseCLIOptions(tokens)
+    let options = try applyingCLIPositionals(positionals, command: command, options: rawOptions)
+    return try makeCLIParameters(options: options, command: command)
+  }
+
+  private static func parseCLIOptions(_ tokens: [String]) throws -> ([String], [String: String]) {
+    var positionals = [String]()
+    var options = [String: String]()
     var index = 0
     while index < tokens.count {
       let token = tokens[index]
@@ -404,54 +412,121 @@ enum DebuggableHeadless {
         positionals.append(token)
         continue
       }
-      let body = String(token.dropFirst(2))
-      let name: String
-      var inlineValue: String?
-      if let equal = body.firstIndex(of: "=") {
-        name = String(body[..<equal])
-        inlineValue = String(body[body.index(after: equal)...])
-      } else {
-        name = body
-      }
-      if name.isEmpty { throw DebuggableHeadlessError.unknownOption(token) }
-      if booleanOptionNames.contains(name) {
-        if let inlineValue {
-          guard let value = parseBool(inlineValue) else {
-            throw DebuggableHeadlessError.invalidArgument(name, inlineValue)
-          }
-          options[name] = value ? "1" : "0"
-        } else if index < tokens.count, let value = parseBool(tokens[index]) {
-          options[name] = value ? "1" : "0"
-          index += 1
-        } else {
-          options[name] = "1"
-        }
-      } else if valueOptionNames.contains(name) {
-        if let inlineValue {
-          options[name] = inlineValue
-        } else {
-          guard index < tokens.count else {
-            throw DebuggableHeadlessError.missingArgument(name)
-          }
-          options[name] = tokens[index]
-          index += 1
-        }
-      } else {
-        throw DebuggableHeadlessError.unknownOption("--\(name)")
-      }
+      let (name, inlineValue) = try splitCLIOption(token)
+      try consumeCLIOption(
+        name: name,
+        inlineValue: inlineValue,
+        tokens: tokens,
+        index: &index,
+        options: &options
+      )
     }
-    if !positionals.isEmpty {
-      if command == "type" || command == "bench" {
-        if options["keys"] == nil {
-          options["keys"] = positionals.joined(separator: " ")
-        } else {
-          throw DebuggableHeadlessError.unexpectedPositional(positionals.joined(separator: " "))
-        }
-      } else {
-        throw DebuggableHeadlessError.unexpectedPositional(positionals.joined(separator: " "))
-      }
-    }
+    return (positionals, options)
+  }
 
+  private static func splitCLIOption(_ token: String) throws -> (name: String, inlineValue: String?) {
+    let body = String(token.dropFirst(2))
+    if let equal = body.firstIndex(of: "=") {
+      let name = String(body[..<equal])
+      let value = String(body[body.index(after: equal)...])
+      guard !name.isEmpty else { throw DebuggableHeadlessError.unknownOption(token) }
+      return (name, value)
+    }
+    guard !body.isEmpty else { throw DebuggableHeadlessError.unknownOption(token) }
+    return (body, nil)
+  }
+
+  private static func consumeCLIOption(
+    name: String,
+    inlineValue: String?,
+    tokens: [String],
+    index: inout Int,
+    options: inout [String: String]
+  ) throws {
+    if booleanOptionNames.contains(name) {
+      try consumeBooleanOption(
+        name: name,
+        inlineValue: inlineValue,
+        tokens: tokens,
+        index: &index,
+        options: &options
+      )
+    } else if valueOptionNames.contains(name) {
+      try consumeValueOption(
+        name: name,
+        inlineValue: inlineValue,
+        tokens: tokens,
+        index: &index,
+        options: &options
+      )
+    } else {
+      throw DebuggableHeadlessError.unknownOption("--\(name)")
+    }
+  }
+
+  private static func consumeBooleanOption(
+    name: String,
+    inlineValue: String?,
+    tokens: [String],
+    index: inout Int,
+    options: inout [String: String]
+  ) throws {
+    if let inlineValue {
+      guard let value = parseBool(inlineValue) else {
+        throw DebuggableHeadlessError.invalidArgument(name, inlineValue)
+      }
+      options[name] = value ? "1" : "0"
+      return
+    }
+    if index < tokens.count, let value = parseBool(tokens[index]) {
+      options[name] = value ? "1" : "0"
+      index += 1
+    } else {
+      options[name] = "1"
+    }
+  }
+
+  private static func consumeValueOption(
+    name: String,
+    inlineValue: String?,
+    tokens: [String],
+    index: inout Int,
+    options: inout [String: String]
+  ) throws {
+    if let inlineValue {
+      options[name] = inlineValue
+      return
+    }
+    guard index < tokens.count else {
+      throw DebuggableHeadlessError.missingArgument(name)
+    }
+    options[name] = tokens[index]
+    index += 1
+  }
+
+  private static func applyingCLIPositionals(
+    _ positionals: [String],
+    command: String,
+    options: [String: String]
+  ) throws
+    -> [String: String] {
+    var options = options
+    guard !positionals.isEmpty else { return options }
+    guard command == "type" || command == "bench" else {
+      throw DebuggableHeadlessError.unexpectedPositional(positionals.joined(separator: " "))
+    }
+    guard options["keys"] == nil else {
+      throw DebuggableHeadlessError.unexpectedPositional(positionals.joined(separator: " "))
+    }
+    options["keys"] = positionals.joined(separator: " ")
+    return options
+  }
+
+  private static func makeCLIParameters(
+    options: [String: String],
+    command: String
+  ) throws
+    -> DebuggableEngineParameters {
     var parameters = DebuggableEngineParameters()
     parameters.keys = options["keys"]
     parameters.parser = options["parser"]
@@ -463,20 +538,29 @@ enum DebuggableHeadless {
     parameters.cold = options["cold"] == "1"
     parameters.memo = options["memo"] == "1"
     parameters.probe = options["probe"] == "1"
-    if let rawCount = options["count"], let count = Int(rawCount), count > 0 {
-      parameters.count = count
-    } else if options["count"] != nil {
-      throw DebuggableHeadlessError.invalidArgument("count", options["count"] ?? "")
-    }
-    if let rawMS = options["ms"], let ms = Int(rawMS), ms >= 0 {
-      parameters.ms = ms
-    } else if options["ms"] != nil {
-      throw DebuggableHeadlessError.invalidArgument("ms", options["ms"] ?? "")
-    }
+    try applyNumericCLIOptions(options: options, to: &parameters)
     if command == "type" || command == "bench" {
       guard parameters.keys != nil else { throw DebuggableHeadlessError.missingKeys }
     }
     return parameters
+  }
+
+  private static func applyNumericCLIOptions(
+    options: [String: String],
+    to parameters: inout DebuggableEngineParameters
+  ) throws {
+    if let rawCount = options["count"] {
+      guard let count = Int(rawCount), count > 0 else {
+        throw DebuggableHeadlessError.invalidArgument("count", rawCount)
+      }
+      parameters.count = count
+    }
+    if let rawMS = options["ms"] {
+      guard let ms = Int(rawMS), ms >= 0 else {
+        throw DebuggableHeadlessError.invalidArgument("ms", rawMS)
+      }
+      parameters.ms = ms
+    }
   }
 
   private static func parseBool(_ value: String) -> Bool? {

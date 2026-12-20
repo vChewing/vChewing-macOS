@@ -261,10 +261,10 @@ enum EngineHarness {
 
     // MARK: Private
 
-    private func percentile(_ q: Double) -> Double {
+    private func percentile(_ quantile: Double) -> Double {
       guard !samples.isEmpty else { return 0 }
       let sorted = samples.sorted()
-      let index = Swift.min(sorted.count - 1, Int(Double(sorted.count - 1) * q))
+      let index = Swift.min(sorted.count - 1, Int(Double(sorted.count - 1) * quantile))
       return sorted[index]
     }
   }
@@ -486,21 +486,7 @@ enum EngineHarness {
     }
     clientProxy.resetRecording()
 
-    var sourceChars: [Character] = []
-    let sequence: [KBEvent] = keys.compactMap { character in
-      guard let entry = keyCodeMap[character] else { return nil }
-      sourceChars.append(character)
-      return KBEvent(
-        with: .keyDown,
-        modifierFlags: entry.flags,
-        timestamp: nil,
-        windowNumber: 0,
-        characters: String(character),
-        charactersIgnoringModifiers: String(character),
-        isARepeat: false,
-        keyCode: entry.code
-      )
-    }
+    let (sequence, sourceChars) = benchEvents(for: keys)
     guard !sequence.isEmpty else {
       return ("[BENCH] ERROR: 無可用之按鍵（keys=\(keys)）", Stats(samples: []))
     }
@@ -591,6 +577,28 @@ enum EngineHarness {
       + " sample=\"\(committedSample)\""
     return (report, stats)
   }
+}
+
+extension EngineHarness {
+  /// 將按鍵字串轉成掛具用之鍵盤事件序列與對應字元。
+  private static func benchEvents(for keys: String) -> (events: [KBEvent], sourceChars: [Character]) {
+    var sourceChars: [Character] = []
+    let events: [KBEvent] = keys.compactMap { character in
+      guard let entry = keyCodeMap[character] else { return nil }
+      sourceChars.append(character)
+      return KBEvent(
+        with: .keyDown,
+        modifierFlags: entry.flags,
+        timestamp: nil,
+        windowNumber: 0,
+        characters: String(character),
+        charactersIgnoringModifiers: String(character),
+        isARepeat: false,
+        keyCode: entry.code
+      )
+    }
+    return (events, sourceChars)
+  }
 
   /// 延後執行之 bench：供外部先起取樣器、再讓 bench 落在取樣窗口內。
   static func scheduleBench(
@@ -667,8 +675,8 @@ enum EngineHarness {
     let args = CommandLine.arguments
     guard let index = args.firstIndex(of: "--bench"), index + 1 < args.count else { return }
     func value(_ flag: String) -> String? {
-      guard let i = args.firstIndex(of: flag), i + 1 < args.count else { return nil }
-      return args[i + 1]
+      guard let flagIndex = args.firstIndex(of: flag), flagIndex + 1 < args.count else { return nil }
+      return args[flagIndex + 1]
     }
     let keys = args[index + 1]
     let repeats = Int(value("--count") ?? "100") ?? 100

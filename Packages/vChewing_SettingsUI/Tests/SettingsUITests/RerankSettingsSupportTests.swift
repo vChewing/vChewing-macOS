@@ -281,6 +281,19 @@ struct RerankSettingsSupportTests {
     #expect(rows == [[0, 1], [2]])
   }
 
+  @Test
+  func testDOTFDiagnosticsPaletteUsesHostClosure() {
+    let oldHost = SettingsUIHost.shared
+    defer { SettingsUIHost.shared = oldHost }
+    let host = SettingsUIHost()
+    var invocationCount = 0
+    host.showDOTFDiagnosticsPalette = { invocationCount += 1 }
+    SettingsUIHost.shared = host
+
+    RerankSettingsSupport.showDOTFDiagnosticsPalette()
+    #expect(invocationCount == 1)
+  }
+
   // MARK: Private
 
   private enum ImportTestError: Error {
