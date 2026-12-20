@@ -106,8 +106,11 @@ public final class AKPopUpButton: NSControl, AKAccessibleControl, NSMenuDelegate
   /// 選單項目（`NSPopUpButton` 相容）。
   public var itemArray: [NSMenuItem] { popupMenu?.items ?? [] }
 
-  /// 目前選取項目之索引；未選取時為 -1。
-  public var indexOfSelectedItem: Int { selectedItem?.tag ?? -1 }
+  /// 目前選取項目在選單中之索引；未選取時為 -1（與 `NSPopUpButton` 同旨，不看 `tag`）。
+  public var indexOfSelectedItem: Int {
+    guard let selectedItem else { return -1 }
+    return popupMenu?.items.firstIndex { $0 === selectedItem } ?? -1
+  }
 
   /// 目前選取項目之標題（`NSPopUpButton` 相容）。
   public var titleOfSelectedItem: String? { selectedTitle }

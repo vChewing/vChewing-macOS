@@ -112,6 +112,26 @@ struct AKPopUpButtonTests {
   }
 
   @Test
+  func testIndexOfSelectedItemReturnsMenuIndexForUntaggedItems() {
+    let popup = AKPopUpButton(frame: NSRect(x: 0, y: 0, width: 120, height: 22))
+    let menu = NSMenu()
+    let languages = ["auto", "en", "zh-Hans", "zh-Hant", "ja"]
+    for language in languages {
+      let item = NSMenuItem(title: language, action: nil, keyEquivalent: "")
+      item.representedObject = language
+      menu.addItem(item)
+    }
+    popup.popupMenu = menu
+    popup.select(menu.items[3])
+    #expect(popup.indexOfSelectedItem == 3)
+    #expect(popup.selectedObject as? String == "zh-Hant")
+    popup.menuItemSelected(menu.items[4])
+    #expect(popup.indexOfSelectedItem == 4)
+    #expect(popup.selectedObject as? String == "ja")
+    #expect(popup.selectedTag() == 0, "tag 未設定時仍是 0；index 不得回報 tag")
+  }
+
+  @Test
   func testSelectedItemIsCheckedInTheMenu() {
     defer { AKDrawingSupport.shapeHintOverride = nil }
     // 勾選與「不以顏色區分」無關：即使強制關閉形狀提示，選中項仍要打勾。

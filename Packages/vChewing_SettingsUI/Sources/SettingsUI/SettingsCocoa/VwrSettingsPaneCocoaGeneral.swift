@@ -115,19 +115,21 @@ extension SettingsPanesCocoa {
     }
 
     // Credit: Hiraku (in ObjC; 2022); Refactored by Shiki (2024).
-    func prepareLangSelectorButton() {
-      let chosenLangObj = PrefMgr.shared.appleLanguages.first ?? "auto"
+    func prepareLangSelectorButton(chosenLanguage: String? = nil) {
+      let chosenLangObj = chosenLanguage ?? PrefMgr.shared.appleLanguages.first ?? "auto"
       btnLangSelector.popupMenu?.removeAllItems()
       // 嚴重警告：NSMenu.items 在 macOS 10.13 為止的系統下是唯讀的！！
       // 往這個 property 裡面直接寫東西會導致整個視窗叫不出來！！！
       btnLangSelector.popupMenu?.appendItems {
-        for language in languages {
-          NSMenuItem(languageDisplayMap[language, default: language].i18n)?.represent(language)
+        for (index, language) in languages.enumerated() {
+          NSMenuItem(languageDisplayMap[language, default: language].i18n)?
+            .tag(index)
+            .represent(language)
         }
       }
-      currentLanguageSelectItem = btnLangSelector.menu?.items.first {
+      currentLanguageSelectItem = btnLangSelector.itemArray.first {
         $0.representedObject as? String == chosenLangObj
-      } ?? btnLangSelector.popupMenu?.items.first
+      } ?? btnLangSelector.itemArray.first
       btnLangSelector.select(currentLanguageSelectItem)
       btnLangSelector.reloadMenuTargets()
       btnLangSelector.action = #selector(updateUiLanguageAction(_:))
@@ -251,9 +253,15 @@ extension SettingsPanesCocoa {
       SpeechSputnik.shared.refreshStatus()
     }
 
+    func languageForUiLanguageSwitcher(_ popup: AKPopUpButton) -> String? {
+      let index = popup.indexOfSelectedItem
+      guard languages.indices.contains(index) else { return nil }
+      return languages[index]
+    }
+
     @IBAction
     func updateUiLanguageAction(_ sender: AKPopUpButton) {
-      let language = languages[sender.indexOfSelectedItem]
+      guard let language = languageForUiLanguageSwitcher(sender) else { return }
       guard let bundleID = Bundle.main.bundleIdentifier, bundleID.contains("vChewing") else {
         print("App Language Changed to \(language).")
         return
