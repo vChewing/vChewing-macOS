@@ -116,6 +116,8 @@ enum DebuggableHeadless {
       Run the latency bench synchronously and print its report.
     load [--lexicon PATH] [--fallback PATH]
       Load the bundled or specified factory dictionary and reset the harness session.
+    dotf
+      Print the DOTF diagnostics snapshot for the current harness session as JSON.
 
   Options may use --name value or --name=value. Boolean options accept an optional
   1/0, true/false, yes/no, or on/off value; otherwise their presence means true.
@@ -161,7 +163,7 @@ enum DebuggableHeadless {
         guard !segment.isEmpty else { throw DebuggableHeadlessError.missingCommand }
         var segmentTokens = segment
         let command = segmentTokens.removeFirst()
-        guard ["type", "state", "reset", "wait", "bench", "load"].contains(command) else {
+        guard ["type", "state", "reset", "wait", "bench", "load", "dotf"].contains(command) else {
           throw DebuggableHeadlessError.unknownCommand(command)
         }
         runs.append((command, try parseCLI(tokens: segmentTokens, command: command)))
@@ -321,6 +323,11 @@ enum DebuggableHeadless {
           ]
         ),
       ],
+      [
+        "name": "dotf",
+        "description": "Return the DOTF diagnostics snapshot for the current harness session as JSON.",
+        "inputSchema": objectSchema(required: [], properties: [:]),
+      ],
     ]
   }
 
@@ -369,13 +376,15 @@ enum DebuggableHeadless {
       return result.report
     case "load":
       return EngineHarness.loadFactoryDictionary(lexicon: parameters.lexicon, fallback: parameters.fallback)
+    case "dotf":
+      return EngineHarness.dotfDiagnosticsSnapshot()
     default:
       throw DebuggableHeadlessError.unknownCommand(tool)
     }
   }
 
   private static func isEngineError(_ report: String) -> Bool {
-    ["[TYPE] ERROR", "[STATE] ERROR", "[BENCH] ERROR", "[LOAD] ERROR"].contains {
+    ["[TYPE] ERROR", "[STATE] ERROR", "[BENCH] ERROR", "[LOAD] ERROR", "[DOTF] ERROR"].contains {
       report.hasPrefix($0)
     }
   }
@@ -484,7 +493,7 @@ enum DebuggableHeadless {
   private static func handleToolsCall(id: Any, params: Any?) -> String? {
     guard let params = params as? [String: Any],
           let name = params["name"] as? String,
-          ["type", "state", "reset", "wait", "bench", "load"].contains(name) else {
+          ["type", "state", "reset", "wait", "bench", "load", "dotf"].contains(name) else {
       return errorResponse(id: id, code: -32_602, message: "Invalid params")
     }
     let arguments = (params["arguments"] as? [String: Any]) ?? [:]
@@ -516,7 +525,7 @@ enum DebuggableHeadless {
       parameters.furious = try optionalString(arguments, "furious")
     case "state":
       parameters.probe = try optionalBool(arguments, "probe") ?? false
-    case "reset":
+    case "dotf", "reset":
       break
     case "wait":
       parameters.ms = try optionalInt(arguments, "ms")
