@@ -67,15 +67,17 @@ es5: bundle      ## 只跑 ES5 語法守衛（目標環境含 macOS 10.9 之 Saf
 test: bundle     ## 單元測試（自建宿主；既有 5 支測試檔一字未改）
 	$(HOST_RUN) --tests
 
-metadata: bundle ## 自 UserDef 重新導出後設資料，並驗證與入庫版一致（防漂移）
+metadata: bundle ## 自 UserDef 重新導出後設資料（排除 DOTF 偏好），並驗證與入庫版一致（防漂移）
 	@mkdir -p dist
 	@$(DUMP) > "$(METADATA_TMP)"
+	@$(HOST_RUN) tools/filter-metadata.js "$(METADATA_TMP)"
 	@cmp -s "$(METADATA_TMP)" "$(METADATA)" || { \
 		echo "後設資料已漂移。請以 dist/userdef-metadata.json 覆蓋 assets/userdef-metadata.json（或跑 make metadata-update）。"; exit 1; }
 
-metadata-update: ## 重新導出後設資料並寫入 assets/（僅在 Swift 側確有變更時執行）
+metadata-update: ## 重新導出後設資料（排除 DOTF 偏好）並寫入 assets/（僅在 Swift 側確有變更時執行）
 	@mkdir -p dist assets
 	@$(DUMP) > "$(METADATA_TMP)"
+	@$(HOST_RUN) tools/filter-metadata.js "$(METADATA_TMP)"
 	@cp "$(METADATA_TMP)" "$(METADATA)"
 	@echo "已更新 $(METADATA)"
 

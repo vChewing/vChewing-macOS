@@ -3,6 +3,7 @@
 // This code is released under the SPDX-License-Identifier: `MulanPSL-2.0`.
 
 import AppKit
+import BookmarkManager
 #if canImport(UserNotifications)
   import UserNotifications
 #endif
@@ -119,6 +120,10 @@ extension AppDelegate {
     // `fixOddPreferencesCore()` 之保險（見 `LXMgr.connectCoreDB`）。
     PrefMgr.shared.fixOddPreferences()
 
+    // 外部重排模型的 manifest 所在資料夾也是 security-scoped bookmark；
+    // 在此統一還原，避免重開 App 後 runtime 首次讀 manifest 時被沙盒擋下。
+    BookmarkManager.shared.loadBookmarks()
+
     // 先註冊允許的 selector 白名單，再啟用最終完整性檢查。
     // （檔案層級的 private let 惰性初期化技巧無法在 Swift 中自動觸發。）
     CandidateTextService.registerAllowedSelectors
@@ -181,6 +186,8 @@ extension AppDelegate {
   public func applicationWillTerminate(_: Notification) {
     // 確保應用終止時停止所有已啟動的 security-scoped 資源
     BookmarkManager.shared.stopAllSecurityScopedAccesses()
+    // 關閉共享的外部重排子行程，避免行程結束後留下孤兒。
+    LXAssembly.RerankRuntime.shared.shutdown()
     // 留下「乾淨結束」之墓碑：否則下一輪起動無從分辨本輪係正常終結抑或死於非命。
     SecurityAgentHelper.shared.recordCleanExit()
     // 系統記錄之寫入係非同步（見 `OSUtils.consoleLog`）：正常終結前端明排空，免得上輪之尾段

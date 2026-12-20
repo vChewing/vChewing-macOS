@@ -10,7 +10,7 @@
 /// 故單靠「渲染時登記」不足以支撐搜尋——搜尋須涵蓋未曾拜訪之分頁。此表即該映射之靜態真源。
 /// 執行期仍會以「渲染時登記」補上表外者：漏列之代價只是該項之搜尋結果不帶分頁，不會崩。
 public enum SettingsUserDefTabs {
-  /// SwiftUI 側之分頁歸屬（P386 自十二個 `SettingsUI/VwrSettingsPane*.swift` 掃得）。
+  /// SwiftUI 側之分頁歸屬（P386 自十三個 `SettingsUI/VwrSettingsPane*.swift` 掃得）。
   public static let swiftUI: [UserDef: Set<PrefUITabs>] = [
     .kAcceptLeadingIntonations: [.tabBehavior],
     .kAllowRescoringSingleKanjiCandidates: [.tabDevZone],
@@ -109,6 +109,11 @@ public enum SettingsUserDefTabs {
     .kUpperCaseLetterKeyBehavior: [.tabBehavior],
     .kUseAftermarketCoreLexicon: [.tabDictionary],
     .kUseDynamicCandidateWindowOrigin: [.tabCandidates],
+    .kExternalRerankerChineseModeLimit: [.tabDOTF],
+    .kExternalRerankerDisabledClients: [.tabDOTF],
+    .kExternalRerankerEffectivenessRate: [.tabDOTF],
+    .kExternalRerankerManifestPath: [.tabDOTF],
+    .kUseExternalReranker: [.tabDOTF],
     .kUseFixedCandidateOrderOnSelection: [.tabCandidates],
     .kUseHorizontalCandidateList: [.tabCandidates],
     .kUseRearCursorMode: [.tabCandidates],

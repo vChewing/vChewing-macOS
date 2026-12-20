@@ -255,6 +255,7 @@
 				5BC0A1072FA1000100D0AA01 /* Sources */,
 				5BC0A1042FA1000100D0AA01 /* Frameworks */,
 				5BC0A1062FA1000100D0AA01 /* Resources */,
+				5BC0A10D2FA1000100D0AA01 /* Run Script (Embed Reranker CLI) */,
 			);
 			buildRules = (
 			);
@@ -457,6 +458,25 @@
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
 			shellScript = "# 收錄「教學文章」（＝配置助手之產物）進輸入法之 main bundle（Phase 246）。\n# 紀律（事主 2026-09-25 明示）：當且僅當偵測到 tsc 時才編譯並收錄；否則給警告、\n# 但**絕不中斷輸入法之建置**。三條建置路徑共用同一支腳本——SwiftPM 現代側與 5.10\n# legacy 側分別由 BundleApps／BundleAppsLegacy plugin 在**簽章之前**呼叫，Xcode 側即本 phase。\nSCRIPT=\"${SRCROOT}/ValueAdd/WebConfigAssistant/tools/embed-into-bundle.sh\"\nif [ -x \"$SCRIPT\" ]; then\n  \"$SCRIPT\" \"${TARGET_BUILD_DIR}/${WRAPPER_NAME}\" || echo \"warning: [教學文章] 收錄腳本以非零狀態收場（不中斷建置）。\"\nelse\n  echo \"warning: [教學文章] 找不到收錄腳本：$SCRIPT\"\nfi\n";
+		};
+		5BC0A10D2FA1000100D0AA01 /* Run Script (Embed Reranker CLI) */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+			);
+			name = "Run Script (Embed Reranker CLI)";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "SCRIPT=\"${SRCROOT}/Scripts/embed-reranker-into-debuggable.sh\"\nif [ ! -x \"$SCRIPT\" ]; then\n  echo \"error: missing Scripts/embed-reranker-into-debuggable.sh\" >&2\n  exit 1\nfi\n/bin/sh \"$SCRIPT\"\n";
 		};
 /* End PBXShellScriptBuildPhase section */
 

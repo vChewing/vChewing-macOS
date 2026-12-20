@@ -34,12 +34,20 @@ struct SettingsUserDefTabsTests {
     ) { source, match in
       (source, match.range(at: 1), match.range(at: 3))
     }
-    #expect(scanned.count == 115, "掃得 \(scanned.count) 筆，應為 115 筆")
+    #expect(scanned.count == 118, "掃得 \(scanned.count) 筆，應為 118 筆")
     let table = SettingsUserDefTabs.appKit
+    // 兩條 DOTF 偏好由自訂控件承載（不經 `renderCocoa`），故不在掃描命中內，但須保留搜尋跳頁映射。
+    let customMapped: [UserDef: Set<PrefUITabs>] = [
+      .kExternalRerankerDisabledClients: [.tabDOTF],
+      .kExternalRerankerManifestPath: [.tabDOTF],
+    ]
     let missing = Set(scanned.keys).subtracting(table.keys)
-    let extra = Set(table.keys).subtracting(scanned.keys)
+    let extra = Set(table.keys).subtracting(scanned.keys).subtracting(customMapped.keys)
     #expect(missing.isEmpty, "面板有繪製、表中卻沒有：\(missing.map(\.rawValue).sorted())")
     #expect(extra.isEmpty, "表中有、面板卻沒有繪製：\(extra.map(\.rawValue).sorted())")
+    for (userDef, tabs) in customMapped {
+      #expect(table[userDef] == tabs, "\(userDef) 之自訂映射不符：表 \(table[userDef] ?? [])")
+    }
     for (userDef, tabs) in scanned {
       #expect(table[userDef] == tabs, "\(userDef) 之分頁歸屬不符：表 \(table[userDef] ?? [])／源碼 \(tabs)")
     }

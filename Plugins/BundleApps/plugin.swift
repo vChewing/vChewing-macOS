@@ -91,11 +91,18 @@ struct BundleAppsPlugin: CommandPlugin {
     // Locate built executables.
     let vChewingExeURL = spmBuildDir.appending(path: "vChewing")
     let installerExeURL = spmBuildDir.appending(path: "vChewingInstaller")
+    let rerankerExeURL = spmBuildDir.appending(path: "reranker")
     guard fm.fileExists(atPath: vChewingExeURL.path) else {
       throw PluginError("vChewing executable not found at \(vChewingExeURL.path)")
     }
     guard fm.fileExists(atPath: installerExeURL.path) else {
       throw PluginError("vChewingInstaller executable not found at \(installerExeURL.path)")
+    }
+    guard fm.fileExists(atPath: rerankerExeURL.path) else {
+      throw PluginError(
+        "reranker executable not found at \(rerankerExeURL.path). "
+          + "Build the LibVanguard reranker product first (see the Makefile's release/debug targets)."
+      )
     }
 
     // Discover SPM resource bundles and dynamic libraries next to the built executables.
@@ -129,6 +136,7 @@ struct BundleAppsPlugin: CommandPlugin {
       executableURL: vChewingExeURL,
       spmBundles: spmBundles,
       spmDylibs: spmDylibs,
+      rerankerExecutableURL: rerankerExeURL,
       marketingVersion: marketingVersion,
       buildVersion: buildVersion,
       deploymentTarget: deploymentTarget,
@@ -178,6 +186,7 @@ extension BundleAppsPlugin {
     executableURL: URL,
     spmBundles: [URL],
     spmDylibs: [URL],
+    rerankerExecutableURL: URL,
     marketingVersion: String,
     buildVersion: String,
     deploymentTarget: String,
@@ -196,10 +205,21 @@ extension BundleAppsPlugin {
     let mainExecutable = macOS.appending(path: "vChewing")
     try fm.copyItem(at: executableURL, to: mainExecutable)
 
+    // ── Bundled reranker helper ──
+    let rerankerExecutable = macOS.appending(path: "reranker")
+    try fm.copyItem(at: rerankerExecutableURL, to: rerankerExecutable)
+
     // ── Frameworks (SwiftPM dynamic products) ──
-    let embeddedDylibs = try embedLinkedDylibs(
+    let mainEmbeddedDylibs = try embedLinkedDylibs(
       of: mainExecutable, into: appDir, availableDylibs: spmDylibs
     )
+    let rerankerEmbeddedDylibs = try embedLinkedDylibs(
+      of: rerankerExecutable, into: appDir, availableDylibs: spmDylibs
+    )
+    var embeddedDylibs = mainEmbeddedDylibs
+    for dylib in rerankerEmbeddedDylibs where !embeddedDylibs.contains(dylib) {
+      embeddedDylibs.append(dylib)
+    }
 
     // ── PkgInfo ──
     try Data("APPLMACV".utf8).write(to: contents.appending(path: "PkgInfo"))
@@ -345,6 +365,10 @@ extension BundleAppsPlugin {
       bundleIdentifier: "org.atelierInmu.inputmethod.vChewing",
       additionalEntitlements: additionalEntitlements
     )
+    // 同綑 helper 與 app 共用 ad-hoc 簽章；它只載入 app 之 dynamic product，
+    // 故不比照 app 套用 hardened runtime（避免 library validation 拒絕同一 ad-hoc 簽章之 dylib）。
+    // 正式發行版由 BuildPKG.sh 以發行 Team ID 重簽所有巢狀程式碼。
+    try codesign(at: rerankerExecutable, hardenedRuntime: false)
     try codesign(at: appDir, entitlements: processedEntitlements, nestedCode: embeddedDylibs)
   }
 
@@ -716,7 +740,9 @@ extension BundleAppsPlugin {
         try fm.createDirectory(at: frameworks, withIntermediateDirectories: true)
       }
       let destination = frameworks.appending(path: name)
-      try fm.copyItem(at: source, to: destination)
+      if !fm.fileExists(atPath: destination.path) {
+        try fm.copyItem(at: source, to: destination)
+      }
       embedded.append(destination)
     }
     guard unmatched.isEmpty else {
@@ -774,11 +800,19 @@ extension BundleAppsPlugin {
     }
   }
 
-  private func codesign(at target: URL, entitlements: URL? = nil, nestedCode: [URL] = []) throws {
+  private func codesign(
+    at target: URL,
+    entitlements: URL? = nil,
+    nestedCode: [URL] = [],
+    hardenedRuntime: Bool = true
+  ) throws {
     for nested in nestedCode {
       try codesign(at: nested)
     }
-    var arguments = ["--sign", "-", "--options", "runtime", "--force"]
+    var arguments = ["--sign", "-", "--force"]
+    if hardenedRuntime {
+      arguments += ["--options", "runtime"]
+    }
     if let entitlements {
       arguments += ["--entitlements", entitlements.path]
     }

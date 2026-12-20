@@ -20,7 +20,10 @@ public final class UserDefRenderableCocoa: NSObject, Identifiable {
       rawOptions.forEach { key, value in
         newOptions[key] = value.i18n
       }
-      self.optionsLocalized = rawOptions.sorted(by: { $0.key < $1.key })
+      let descending = def.displaysOptionsDescending
+      self.optionsLocalized = rawOptions.sorted(by: {
+        descending ? $0.key > $1.key : $0.key < $1.key
+      })
     } else {
       self.optionsLocalized = []
     }

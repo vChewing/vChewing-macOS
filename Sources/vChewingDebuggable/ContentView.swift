@@ -348,22 +348,6 @@ final class DiagnosticsViewModel {
     logsDirectory.appendingPathComponent("vChewingDebuggable.log")
   }
 
-  private let suiteName = "org.atelierInmu.vChewing.vChewingDebuggable.Diagnostics"
-
-  private static func bootstrapSandbox(suiteName: String) throws {
-    OSUtils.defaultsStore = UserDefaultsStore(UserDefaults(suiteName: suiteName) ?? .standard)
-    OSUtils.isRunningUnitTests = true
-    UserDef.resetAll()
-    LXMgr.prepareForUnitTests()
-    LXAssembly.LXFacade.asyncLoadingUserData = false
-    SettingsUIHost.wireUp()
-    SessionHost.wireUp()
-    guard let bundledPath = LXMgr.bundledCoreLexiconPath() else {
-      throw DiagnosticsError.factoryLexiconNotFound
-    }
-    LXMgr.connectCoreDB(dbPath: bundledPath)
-  }
-
   nonisolated private static func privateAnonymousMB() -> Double {
     var info = task_vm_info_data_t()
     var count = mach_msg_type_number_t(
@@ -464,9 +448,12 @@ final class DiagnosticsViewModel {
     Task { @MainActor in
       defer { isBusy = false }
       do {
-        try Self.bootstrapSandbox(suiteName: suiteName)
+        try DebuggableEnvironment.prepare(resetPreferences: true)
         Self.isBootstrapped = true
-        log("Environment ready (unit-test suite: \(suiteName)). Factory lexicon connected.")
+        log(
+          "Environment ready (unit-test suite: \(DebuggableEnvironment.defaultsSuiteName)). "
+            + "Factory lexicon connected."
+        )
         log("pendingUnitTests=\(OSUtils.isRunningUnitTests) (settings-window front/level bypass active).")
         log("Log file: \(Self.logFileURL.path)")
         log(
@@ -515,21 +502,6 @@ final class DiagnosticsViewModel {
 
   private func appendLogFile(_ line: String) {
     Self.appendLogFileSync(Self.lineFormatter.string(from: Date()) + "  " + line)
-  }
-}
-
-// MARK: - DiagnosticsError
-
-private enum DiagnosticsError: LocalizedError {
-  case factoryLexiconNotFound
-
-  // MARK: Internal
-
-  var errorDescription: String? {
-    switch self {
-    case .factoryLexiconNotFound:
-      return "Bundled factory lexicon was not found in MainAssembly4Darwin resources."
-    }
   }
 }
 

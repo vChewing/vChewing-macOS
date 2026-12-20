@@ -130,6 +130,7 @@ namespace VCA {
     container.appendChild(el("div", "vca-p", t("welcome.p4")));
     container.appendChild(el("div", "vca-p", t("welcome.p2")));
     container.appendChild(el("div", "vca-p", t("welcome.p3")));
+    container.appendChild(el("div", "vca-hint", t("welcome.dotfNote")));
 
     // 適配之輸入法版本（#114514 之小字；值來自本目錄之 version.txt）。
     container.appendChild(

@@ -63,6 +63,7 @@ test('冒煙：掛載後之 DOM 結構（Win2000 外框）', function () {
   assert.ok(win.textContent.indexOf('唯音輸入法配置助手') >= 0, '標題帶應顯示助手之全稱');
   assert.strictEqual(win.textContent.indexOf('唯音配置助手'), -1, '不得再出現舊的簡稱');
   assert.ok(win.textContent.indexOf('歡迎使用唯音輸入法配置助手') >= 0, '首頁應為歡迎頁');
+  assert.ok(win.textContent.indexOf('DOTF') >= 0, '歡迎頁應提示 DOTF 相關設定請自行檢查');
 
   // 進度字樣與分段方塊：快速路線之四頁。
   // 類名一律以**逐詞**比對——`.vca-seg-host`（分段方塊之容器）含 `vca-seg` 之前綴，

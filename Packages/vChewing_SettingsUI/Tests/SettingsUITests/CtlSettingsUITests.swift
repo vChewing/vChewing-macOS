@@ -57,6 +57,13 @@ final class CtlSettingsUITests {
     #expect(window.collectionBehavior.contains(.moveToActiveSpace), "設定窗須跟到當前 Space")
   }
 
+  /// 分頁增至 13 頁且英文介面之搜尋欄會換行佔用雙倍高度，故視窗高度須自 650 增至 685。
+  @Test
+  func testSettingsWindowHeightAccommodatesSidebar() {
+    guard #available(macOS 14, *) else { return }
+    #expect(CtlSettingsUI.contentMaxHeight == 685)
+  }
+
   /// 視窗所宣告之寬度不得短於內容之實需寬。
   ///
   /// 內容之實需寬即 `NavigationSplitView` 之 `NSSplitView` 的 fitting 寬

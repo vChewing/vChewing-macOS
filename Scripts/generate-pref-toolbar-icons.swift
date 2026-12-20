@@ -24,6 +24,7 @@ let tabs: [(name: String, symbol: String)] = [
   ("Behavior", "switch.2"),
   ("Output", "text.append"),
   ("Dictionary", "text.book.closed.fill"),
+  ("DOTF", "point.3.connected.trianglepath.dotted"),
   ("Phrases", "tablecells.badge.ellipsis"),
   ("Cassette", "externaldrive.fill.badge.plus"),
   ("Keyboard", "keyboard.macwindow"),

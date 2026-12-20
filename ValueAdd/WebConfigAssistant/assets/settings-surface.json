@@ -4,7 +4,7 @@
     "../../Packages/vChewing_SettingsUI/Sources/SettingsUI/SettingsUI",
     "../../Packages/vChewing_SettingsUI/Sources/SettingsUI/SettingsCocoa"
   ],
-  "scannedFileCount": 35,
+  "scannedFileCount": 39,
   "count": 116,
   "keys": [
     "kAcceptLeadingIntonations",

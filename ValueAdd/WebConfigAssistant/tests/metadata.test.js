@@ -28,6 +28,7 @@ const PARSER_LABEL_KEYS = [
 test('後設資料：基本不變式', function () {
   const { metadata } = loadCore();
   assert.strictEqual(metadata.schemaVersion, 1);
+  // P405：DOTF 相關偏好一律不進入配置助手（見 tools/dotf-exclusions.js），故為 136 − 5 = 131。
   assert.strictEqual(metadata.count, 131);
   assert.strictEqual(metadata.count, metadata.entries.length);
   assert.deepStrictEqual(metadata.locales, ['zh-Hant', 'zh-Hans', 'en', 'ja']);
@@ -205,4 +206,34 @@ test('後設資料：狂打與混輸回退之相容性敘述（P273 之裁定）
         key + '/' + loc + ' 之 description 未載明與對方（' + token + '）並存時之分工');
     }
   }
+});
+
+test('後設資料：DOTF 相關偏好一律不進入配置助手（P405）', function () {
+  const { VCA, metadata } = loadCore();
+  const excluded = [
+    'kUseExternalReranker', 'kExternalRerankerEffectivenessRate',
+    'kExternalRerankerChineseModeLimit', 'kExternalRerankerManifestPath',
+    'kExternalRerankerDisabledClients',
+  ];
+  const metadataKeys = metadata.entries.map(function (e) { return e.key; });
+  const surface = JSON.parse(require('node:fs').readFileSync(
+    require('node:path').join(__dirname, '..', 'assets', 'settings-surface.json'), 'utf8'));
+  const asked = VCA.allQuestionKeys();
+  const universe = VCA.starterUniverse(2700).map(function (q) { return q.entry.key; });
+  const fixtureDir = require('node:path').join(__dirname, '..', 'tests', 'fixtures');
+  const fixtureKeys = [];
+  for (const name of require('node:fs').readdirSync(fixtureDir)) {
+    if (!/\.json$/.test(name)) continue;
+    const root = JSON.parse(require('node:fs').readFileSync(require('node:path').join(fixtureDir, name), 'utf8'));
+    for (const key of Object.keys(root)) fixtureKeys.push(key);
+  }
+  for (const key of excluded) {
+    assert.strictEqual(metadataKeys.indexOf(key), -1, '後設資料仍含 DOTF 鍵：' + key);
+    assert.strictEqual(surface.keys.indexOf(key), -1, '曝露面仍含 DOTF 鍵：' + key);
+    assert.strictEqual(asked.indexOf(key), -1, '題庫仍含 DOTF 鍵：' + key);
+    assert.strictEqual(universe.indexOf(key), -1, '起始配置全集仍含 DOTF 鍵：' + key);
+    assert.strictEqual(fixtureKeys.indexOf(key.slice(1)), -1, '契約 fixture 仍含 DOTF 鍵：' + key);
+  }
+  const note = VCA.UI_STRINGS['zh-Hant']['welcome.dotfNote'];
+  assert.ok(typeof note === 'string' && note.indexOf('DOTF') >= 0, '歡迎頁應提示 DOTF 設定請自行檢查');
 });

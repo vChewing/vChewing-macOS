@@ -9,6 +9,7 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
+const dotfExclusions = require('./dotf-exclusions.js');
 const ROOT = path.resolve(path.dirname(__filename), '..');
 const ASSET_PATH = path.join(ROOT, 'assets', 'settings-surface.json');
 // 助手目錄位於 vChewing-macOS/ValueAdd/WebConfigAssistant ⇒ 往上三層即倉根。
@@ -106,7 +107,7 @@ function main() {
     const text = fs.readFileSync(file, 'utf8');
     let match = pattern.exec(text);
     while (match !== null) {
-      keys.add(match[1]);
+      if (!dotfExclusions.isDOTFExcludedKey(match[1])) keys.add(match[1]);
       match = pattern.exec(text);
     }
     pattern.lastIndex = 0;

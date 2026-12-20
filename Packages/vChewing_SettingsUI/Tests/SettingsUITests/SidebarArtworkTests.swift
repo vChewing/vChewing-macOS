@@ -352,8 +352,10 @@ struct SidebarArtworkTests {
         var opaqueCount = 0
         for y in 0 ..< bitmap.pixelsHigh {
           for x in 0 ..< bitmap.pixelsWide {
+            // 細線符號（如 DOTF 之 `point.3.connected.trianglepath.dotted`）於 1x 16px 之最大 alpha
+            // 可能僅約 0.83；此處只判「確實有落筆且為純白」，不以近不透明為門檻。
             guard let color = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB),
-                  color.alphaComponent > 0.9 else { continue }
+                  color.alphaComponent > 0.5 else { continue }
             opaqueCount += 1
             #expect(
               color.redComponent > 0.99 && color.greenComponent > 0.99 && color.blueComponent > 0.99,

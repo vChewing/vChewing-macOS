@@ -34,6 +34,7 @@ public final class SettingsPanesCocoa {
   public let ctlPageBehavior = SettingsPanesCocoa.Behavior()
   public let ctlPageOutput = SettingsPanesCocoa.Output()
   public let ctlPageDictionary = SettingsPanesCocoa.Dictionary()
+  public let ctlPageDOTF = SettingsPanesCocoa.DOTF()
   public let ctlPagePhrases = SettingsPanesCocoa.Phrases()
   public let ctlPageCassette = SettingsPanesCocoa.Cassette()
   public let ctlPageKeyboard = SettingsPanesCocoa.Keyboard()
@@ -54,6 +55,7 @@ extension SettingsPanesCocoa {
     case .tabBehavior: return ctlPageBehavior
     case .tabOutput: return ctlPageOutput
     case .tabDictionary: return ctlPageDictionary
+    case .tabDOTF: return ctlPageDOTF
     case .tabPhrases: return ctlPagePhrases
     case .tabCassette: return ctlPageCassette
     case .tabKeyboard: return ctlPageKeyboard
@@ -93,6 +95,7 @@ final class SettingsPreview: NSViewController {
       addChild(panes.ctlPageBehavior)
       addChild(panes.ctlPageOutput)
       addChild(panes.ctlPageDictionary)
+      addChild(panes.ctlPageDOTF)
       addChild(panes.ctlPagePhrases)
       addChild(panes.ctlPageCassette)
       addChild(panes.ctlPageKeyboard)
@@ -104,6 +107,7 @@ final class SettingsPreview: NSViewController {
       NSTabView.TabPage(title: "BEHAVIOR", view: panes.ctlPageBehavior.view)
       NSTabView.TabPage(title: "OUTPUT", view: panes.ctlPageOutput.view)
       NSTabView.TabPage(title: "DICT", view: panes.ctlPageDictionary.view)
+      NSTabView.TabPage(title: "DOTF", view: panes.ctlPageDOTF.view)
       NSTabView.TabPage(title: "PHRASES", view: panes.ctlPagePhrases.view)
       NSTabView.TabPage(title: "CASSETTE", view: panes.ctlPageCassette.view)
       NSTabView.TabPage(title: "KEYBOARD", view: panes.ctlPageKeyboard.view)
