@@ -29,6 +29,16 @@ extension LibVanguardTestsRoot.InputHandlerTests.Session {
     #expect(resetCount == 1)
   }
 
+  @Test("SS-Lifecycle-000B Activation requests reranker prewarm")
+  func test_SS_Lifecycle_000B_ActivationRequestsRerankPrewarm() throws {
+    let env = try #require(testEnv)
+    var prewarmCount = 0
+    env.host.rerankBackendPrewarm = { prewarmCount += 1 }
+    InputSession.current = testSession
+    testSession.performServerActivation()
+    #expect(prewarmCount == 1)
+  }
+
   /// 測試 CapsLock 中英切換場景下 performServerActivation 的快速路徑。
   ///
   /// 當副本已處於活動狀態、為當前副本、且 inputHandler 存在時，

@@ -241,6 +241,7 @@ extension SessionProtocol {
     resetRerankScheduling()
     clearRerankContext()
     host.rerankBackendResetFailureState()
+    host.rerankBackendPrewarm()
     // 延遲 0.05s 執行打字模式提示，以避免 flickering、避免被緊跟著 Server Activation 執行
     // 的 setValue 連續技打斷（所有操作都在 MainActor 上，不會有時序錯亂）。
     // 快速路徑與完整路徑皆由此 defer 收尾，僅需撰寫一次；單元測試環境同步執行（bypass）。

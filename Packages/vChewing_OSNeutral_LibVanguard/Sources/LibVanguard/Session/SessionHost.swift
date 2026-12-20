@@ -121,6 +121,8 @@ public final class SessionHost {
   public var rerankRuntime: () -> LXAssembly.RerankRuntime = { .shared }
   /// 新客體啟用時解除 rerank backend 的連續失敗鎖定；測試與非 rerank 宿主預設 no-op。
   public var rerankBackendResetFailureState: () -> () = {}
+  /// 工作階段啟用時於背景預先暖機 rerank backend；測試與非 rerank 宿主預設 no-op。
+  public var rerankBackendPrewarm: () -> () = {}
 
   // MARK: - Lexicon 動作依賴
 

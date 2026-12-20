@@ -155,6 +155,14 @@ extension LXAssembly {
       session.free()
     }
 
+    /// 在 DOTF 已啟用、manifest 路徑存在且 backend 尚未準備時，於背景先行暖機。
+    ///
+    /// 關閉或路徑為空時不啟動子行程；已準備時不重複準備；暖機失敗留待首次 rerank 重試。
+    public func prewarmIfNeeded() {
+      guard session.isEnabled, !manifestPathBox.path.isEmpty, !session.isPrepared else { return }
+      session.prewarm()
+    }
+
     /// 關閉或工作階段結束時 free 共享子行程；不影響之後重新啟用。
     public func free() {
       session.free()

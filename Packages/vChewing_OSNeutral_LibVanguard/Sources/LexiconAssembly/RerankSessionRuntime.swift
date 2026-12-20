@@ -73,6 +73,20 @@ extension LXAssembly.RerankSession {
     return .ready(snapshot)
   }
 
+  /// 背景暖機：在首次 rerank 前先建立 backend 並 `prepare`（啟動子行程、載入模型）。
+  ///
+  /// 偏好關閉時不建立 backend、不啟動子行程；已 prepare 時不重複準備。
+  /// 暖機失敗不拋出、不影響後續 rerank；下一次合格 rerank 仍照原路徑重試。
+  public func prewarm() {
+    guard isEnabled else { return }
+    let holder = holder
+    let factory = backendFactory
+    let epoch = holder.epoch
+    workQueue.async {
+      _ = try? holder.preparedBackend(factory: factory, expectedEpoch: epoch)
+    }
+  }
+
   /// 純背景 compute（同步回傳供測試與呼叫端自行排程）。不碰組字器、不 apply。
   nonisolated public func compute(_ snapshot: LXAssembly.RerankRequestSnapshot) -> LXAssembly.RerankComputation {
     Self.makeComputation(snapshot: snapshot, holder: holder, factory: backendFactory)

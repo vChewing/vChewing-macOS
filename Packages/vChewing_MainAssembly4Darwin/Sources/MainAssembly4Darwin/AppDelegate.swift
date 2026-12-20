@@ -174,6 +174,8 @@ extension AppDelegate {
       LXMgr.connectCoreDB()
       LXMgr.loadCassetteData()
       LXMgr.initUserLexicons()
+      // 已啟用 DOTF 時於背景先行暖機 rerank helper，避免首次組字把冷啟動算進逾時預算。
+      LXAssembly.RerankRuntime.shared.prewarmIfNeeded()
       Self.folderMonitor.withLock { lockedMonitor in
         lockedMonitor.folderDidChange = { Self.reloadOnFolderChangeHappens() }
         if LXMgr.userDataFolderExists { lockedMonitor.startMonitoring() }

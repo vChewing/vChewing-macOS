@@ -219,19 +219,29 @@ enum RerankSettingsSupport {
     LXAssembly.RerankRuntime.shared.updateManifestPath("")
   }
 
-  /// 開關變更時同步 runtime：關閉即 free 子行程，開啟則重新讀取目前的 manifest 路徑。
-  static func rerankerPreferenceDidChange() {
-    let runtime = LXAssembly.RerankRuntime.shared
-    if PrefMgr.shared.useExternalReranker {
+  /// 開關變更時同步 runtime：關閉即 free 子行程，開啟則重新讀取目前的 manifest 路徑並背景預熱。
+  static func rerankerPreferenceDidChange(
+    prefs: any PrefMgrProtocol = PrefMgr.shared,
+    runtime: LXAssembly.RerankRuntime = .shared
+  ) {
+    if prefs.useExternalReranker {
       runtime.reloadManifest()
+      runtime.prewarmIfNeeded()
     } else {
       runtime.free()
     }
   }
 
-  /// manifest 路徑變更時立刻讓舊子行程失效；下一個合格的 rerank 才重建 backend。
-  static func manifestPathDidChange(_ path: String) {
-    LXAssembly.RerankRuntime.shared.updateManifestPath(path)
+  /// manifest 路徑變更時立刻讓舊子行程失效；若 DOTF 已啟用則背景預熱新 backend。
+  static func manifestPathDidChange(
+    _ path: String,
+    prefs: any PrefMgrProtocol = PrefMgr.shared,
+    runtime: LXAssembly.RerankRuntime = .shared
+  ) {
+    runtime.updateManifestPath(path)
+    if prefs.useExternalReranker {
+      runtime.prewarmIfNeeded()
+    }
   }
 
   /// 開啟 Application Support 目錄；沿用輸入法選單既有的 Finder 開啟動作（由宿主注入）。

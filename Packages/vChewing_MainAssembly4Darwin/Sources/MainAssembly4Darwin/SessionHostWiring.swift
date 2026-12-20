@@ -87,6 +87,9 @@ extension SessionHost {
     host.rerankBackendResetFailureState = {
       host.rerankRuntime().resetFailureState()
     }
+    host.rerankBackendPrewarm = {
+      host.rerankRuntime().prewarmIfNeeded()
+    }
     // Lexicon 動作依賴。
     host.pomDataURL = { LXMgr.perceptionOverrideModelDataURL($0) }
     host.validateCandidateKeys = { prefs, keys in
