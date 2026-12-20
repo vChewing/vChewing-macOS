@@ -75,6 +75,7 @@ extension HomaTestsRoot {
       #expect(summary.expectedPresentCount == 0)
       #expect(summary.coverageRate == 0)
       #expect(summary.recallAtK == ["1": 0, "2": 0, "4": 0])
+      #expect(summary.rankingAtK == ["1": 0, "2": 0, "4": 0])
       #expect(summary.p50Milliseconds == 2)
       #expect(summary.p95Milliseconds == 4)
       #expect(summary.meanCandidateCount == 0)
@@ -97,6 +98,25 @@ extension HomaTestsRoot {
 
       #expect(summary.coverageRate == 0.5)
       #expect(summary.recallAtK["1"] == 0.5)
+      #expect(summary.rankingAtK["1"] == 1)
+    }
+
+    @Test("Summary computes conditional ranking separately from recall")
+    func testConditionalRanking() throws {
+      let assembler = try makeAssembler()
+      let paths = assembler.nBest(limit: 8)
+      try #require(paths.count >= 2)
+      let results = [
+        Homa.RerankEvalResult(caseID: "covered-rank-2", expectedText: paths[1].text, candidates: paths),
+        Homa.RerankEvalResult(caseID: "missing", expectedText: "不存在的句子", candidates: paths),
+      ]
+      let summary = Homa.RerankEvalSummary(results: results, ks: [1, 2])
+
+      #expect(summary.coverageRate == 0.5)
+      #expect(summary.recallAtK["1"] == 0)
+      #expect(summary.recallAtK["2"] == 0.5)
+      #expect(summary.rankingAtK["1"] == 0)
+      #expect(summary.rankingAtK["2"] == 1)
     }
 
     @Test("Summary reports eligibility rate and candidate-count histogram")

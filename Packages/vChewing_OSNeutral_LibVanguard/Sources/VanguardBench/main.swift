@@ -373,13 +373,18 @@ if var corpusPath = options.evalCorpusPath {
       .sorted { (Int($0.key) ?? 0) < (Int($1.key) ?? 0) }
       .map { "@\($0.key)=\(String(format: "%.2f", $0.value))" }
       .joined(separator: " ")
+    let ranking = report.summary.rankingAtK
+      .sorted { (Int($0.key) ?? 0) < (Int($1.key) ?? 0) }
+      .map { "@\($0.key)=\(String(format: "%.2f", $0.value))" }
+      .joined(separator: " ")
     print(
       String(
-        format: "[eval] coverage=%.2f covered=%d/%d ranking=%@ eligible=%.2f nHist=%@ meanDistinct=%.2f p50=%.3fms p95=%.3fms",
+        format: "[eval] coverage=%.2f covered=%d/%d recall=%@ ranking=%@ eligible=%.2f nHist=%@ meanDistinct=%.2f p50=%.3fms p95=%.3fms",
         report.summary.coverageRate,
         report.summary.expectedPresentCount,
         report.summary.expectedCaseCount,
         recall,
+        ranking,
         report.summary.eligibleRate,
         report.summary.candidateCountHistogram
           .sorted { (Int($0.key) ?? 0) < (Int($1.key) ?? 0) }
