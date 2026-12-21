@@ -544,6 +544,53 @@ extension Homa.Assembler {
     )
   }
 
+  /// 回傳目前有效 overlay 在指定語言段內的完整候選路徑（段外釘住 baseline）。
+  /// 無有效 overlay、或 overlay 在該段內無法通過 eligibility 驗證時回 `nil`。
+  public func retainedRerankOverlayCandidate(
+    for segment: Homa.RerankSegment
+  )
+    -> Homa.CandidatePath? {
+    guard let baseline = nBest(limit: 1).first else { return nil }
+    return activeRerankOverlayCandidate(baseline: baseline, range: segment.keyRange)
+  }
+
+  /// 將目前有效 overlay 裁剪到指定語言段並補回 baseline 的段外內容；同時保留
+  /// 分段候選（只改本段）與多段 overlay 的語意。
+  private func activeRerankOverlayCandidate(
+    baseline: Homa.CandidatePath,
+    range: Range<Int>
+  )
+    -> Homa.CandidatePath? {
+    guard !range.isEmpty,
+          isEligibleForRerank(baseline, baseline: baseline, range: range),
+          isRerankOverlayActive,
+          let overlay = rerankOverlay,
+          overlay.steps.count == overlay.grams.count
+    else { return nil }
+    if isEligibleForRerank(overlay, baseline: baseline, range: range) {
+      return overlay
+    }
+    guard let slice = rerankSegmentSlice(of: overlay, in: range) else { return nil }
+    var steps = [Homa.PathStep]()
+    var grams = [Homa.GramInPath]()
+    for (step, gram) in zip(baseline.steps, baseline.grams)
+      where step.position + step.segLength <= range.lowerBound {
+      steps.append(step)
+      grams.append(gram)
+    }
+    steps.append(contentsOf: slice.steps)
+    grams.append(contentsOf: slice.grams)
+    for (step, gram) in zip(baseline.steps, baseline.grams)
+      where step.position >= range.upperBound {
+      steps.append(step)
+      grams.append(gram)
+    }
+    guard let combined = validatedCandidatePath(steps: steps, grams: grams),
+          isEligibleForRerank(combined, baseline: baseline, range: range)
+    else { return nil }
+    return combined
+  }
+
   private func eligibleRerankCandidates(
     in range: Range<Int>,
     baseline: Homa.CandidatePath,
@@ -555,6 +602,7 @@ extension Homa.Assembler {
           isEligibleForRerank(baseline, baseline: baseline, range: range)
     else { return nil }
 
+    let overlayCandidate = activeRerankOverlayCandidate(baseline: baseline, range: range)
     var collected = [Homa.CandidatePath]()
     var seen = Set<String>()
     let baselineKey = rerankCandidateKey(baseline)
@@ -629,11 +677,49 @@ extension Homa.Assembler {
         }
       }
       if result.count > limit { result.removeLast(result.count - limit) }
-      return sortRerankCandidates(result, baseline: baseline, baselineKey: baselineKey)
+      let sortedResult = sortRerankCandidates(result, baseline: baseline, baselineKey: baselineKey)
+      return includingOverlayCandidate(
+        sortedResult,
+        overlay: overlayCandidate,
+        baseline: baseline,
+        baselineKey: baselineKey,
+        limit: limit
+      )
     }
     // 預設 8 個候選維持既有同分延遲行為；跨位置／切段配額僅用於放寬的 top16。
     let result = selectRerankCandidates(from: sorted, baseline: baseline, limit: limit)
-    return result.isEmpty ? nil : result
+    guard !result.isEmpty else { return nil }
+    return includingOverlayCandidate(
+      result,
+      overlay: overlayCandidate,
+      baseline: baseline,
+      baselineKey: baselineKey,
+      limit: limit
+    )
+  }
+
+  /// 在不逾上限的前提下保留目前有效 overlay 候選；名額已滿時淘汰最低序候選。
+  private func includingOverlayCandidate(
+    _ candidates: [Homa.CandidatePath],
+    overlay: Homa.CandidatePath?,
+    baseline: Homa.CandidatePath,
+    baselineKey: String,
+    limit: Int
+  )
+    -> [Homa.CandidatePath] {
+    guard limit > 1, let overlay else { return candidates }
+    let overlayKey = rerankCandidateKey(overlay)
+    guard !candidates.contains(where: { rerankCandidateKey($0) == overlayKey }) else {
+      return candidates
+    }
+    var result = candidates
+    if result.count >= limit,
+       let dropIndex = result.lastIndex(where: { rerankCandidateKey($0) != baselineKey }) {
+      result.remove(at: dropIndex)
+    }
+    guard result.count < limit else { return candidates }
+    result.append(overlay)
+    return sortRerankCandidates(result, baseline: baseline, baselineKey: baselineKey)
   }
 
   /// 同一候選集合按 `key` 分群：先輪流取每群第一條，再取每群第二條，確保

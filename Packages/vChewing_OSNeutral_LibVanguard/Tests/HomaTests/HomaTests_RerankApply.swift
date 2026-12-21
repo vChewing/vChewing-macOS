@@ -394,6 +394,53 @@ extension HomaTestsRoot {
       })
     }
 
+    /// 目前有效的 overlay 必須留在候選集內，且不得因名額已滿被擠掉。
+    @Test("Active overlay candidate stays in the candidate set within the limit")
+    func testActiveOverlayCandidateIncluded() throws {
+      let assembler = try makeAssembler()
+      assembler.assemble()
+      let baseline = try #require(assembler.nBest(limit: 1).first)
+      let paths = try #require(assembler.eligibleRerankCandidates(limit: 8))
+      let target = try #require(paths.first(where: { $0.text == "丁甲乙戊" }))
+      try assembler.apply(path: target, generation: assembler.rerankGeneration)
+
+      let narrow = try #require(assembler.eligibleRerankCandidates(limit: 2))
+      #expect(narrow.count == 2)
+      #expect(narrow.first?.text == baseline.text)
+      #expect(narrow.contains { $0.text == target.text })
+      #expect(narrow.allSatisfy(assembler.isEligibleForRerank))
+
+      let single = try #require(assembler.eligibleRerankCandidates(limit: 1))
+      #expect(single.count == 1)
+      #expect(single.first?.text == baseline.text)
+    }
+
+    /// 保留式追加後的新 overlay 路徑同樣須進候選集。
+    @Test("Preserved append overlay candidate stays in the candidate set")
+    func testPreservedAppendOverlayCandidateIncluded() throws {
+      let assembler = try makeAssembler(rawData: """
+      ㄉㄧㄥ 丁 -1
+      ㄐㄧㄚˇ 甲 -1
+      ㄧˇ 乙 -1
+      ㄅㄧㄥˇ 丙 -1
+      ㄅㄧㄥˇ 丁 -2
+      ㄅㄧㄥˇ 戊 -3
+      ㄋㄧˇ 你 -1
+      """, keys: ["ㄉㄧㄥ", "ㄐㄧㄚˇ", "ㄧˇ", "ㄅㄧㄥˇ"])
+      assembler.assemble()
+      let paths = try #require(assembler.eligibleRerankCandidates(limit: 8))
+      let target = try #require(paths.first(where: { $0.text == "丁甲乙丁" }))
+      try assembler.apply(path: target, generation: assembler.rerankGeneration)
+      try assembler.insertKeyPreservingRerankOverlay("ㄋㄧˇ")
+      let overlay = try #require(assembler.rerankOverlay)
+
+      let candidates = try #require(assembler.eligibleRerankCandidates(limit: 2))
+      #expect(candidates.count == 2)
+      #expect(candidates.first?.text != overlay.text)
+      #expect(candidates.contains { $0.text == overlay.text })
+      #expect(candidates.allSatisfy(assembler.isEligibleForRerank))
+    }
+
     /// 游標移動即清 overlay；下一次 assemble 回 DP 首選。
     @Test("Cursor edit clears the overlay")
     func testCursorClearsOverlay() throws {

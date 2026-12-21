@@ -802,6 +802,63 @@ extension LibVanguardTestsRoot.InputHandlerTests {
       #expect(coordinator.lastEvaluatedGeneration == assembler.rerankGeneration)
     }
 
+    @Test("P403 furious preserved append keeps the DOTF overlay when baseline wins idle rerank")
+    func p403FuriousPreservedAppendKeepsOverlayOnBaseline() async throws {
+      let env = testEnv!
+      let backend = RerankTestBackend(selectingIndices: [1, 0])
+      let runtime = LXAssembly.RerankRuntime(backendFactory: { backend }, prefs: env.prefs)
+      env.host.rerankRuntime = { runtime }
+      env.prefs.useExternalReranker = true
+      defer {
+        testSession.resetRerankScheduling()
+        testSession.clearRerankContext()
+        env.prefs.useExternalReranker = false
+        testHandler.prefs.furiousTypingEnabled4Zhuyin = false
+        testHandler.prefs.furiousTypingEnabled4Pinyin = false
+        testHandler.prefs.fetchSuggestionsFromPerceptionOverrideModel = true
+        runtime.free()
+      }
+      enableFuriousZhuyinForRerank()
+
+      let assembler = try prepareSessionRerankFixture()
+      testSession.rerankScheduleAfterTriage()
+      let coordinator = try #require(testSession.rerankCoordinator)
+      for _ in 0 ..< 300 {
+        if coordinator.completedCount == 1 { break }
+        try await Task.sleep(nanoseconds: 10_000_000)
+      }
+      #expect(coordinator.completedCount == 1)
+      #expect(backend.runCount == 1)
+      #expect(coordinator.lastOutcome == .applied(selected: 1))
+      let firstOverlay = try #require(assembler.rerankOverlay)
+      let firstGeneration = assembler.rerankGeneration
+      #expect(testSession.state.displayedText == firstOverlay.text)
+
+      try assembler.insertKeyPreservingRerankOverlay("ㄉㄜ˙")
+      testSession.switchState(testHandler.generateStateOfInputting())
+      let extendedOverlay = try #require(assembler.rerankOverlay)
+      let extendedText = assembler.assembledSentence.values.joined()
+      let baselineText = try #require(assembler.nBest(limit: 1).first?.text)
+      #expect(extendedOverlay.text == extendedText)
+      #expect(extendedText != baselineText)
+      #expect(assembler.rerankGeneration != firstGeneration)
+
+      testSession.rerankScheduleAfterTriage()
+      #expect(coordinator.scheduledCount == 2)
+      for _ in 0 ..< 300 {
+        if coordinator.completedCount == 2 { break }
+        try await Task.sleep(nanoseconds: 10_000_000)
+      }
+      #expect(coordinator.completedCount == 2)
+      #expect(backend.runCount == 2)
+      #expect(coordinator.lastOutcome == .applied(selected: 0))
+      #expect(assembler.isRerankOverlayActive)
+      #expect(assembler.rerankOverlay?.text == extendedText)
+      #expect(assembler.assembledSentence.values.joined() == extendedText)
+      #expect(testSession.state.displayedText == extendedText)
+      #expect(testSession.state.displayedText != baselineText)
+    }
+
     @Test("P403 furious commit commits visible text without waiting for rerank")
     func p403FuriousCommitUsesVisibleTextOnly() async throws {
       let env = testEnv!
@@ -1406,8 +1463,13 @@ extension LibVanguardTestsRoot.InputHandlerTests {
 private final class RerankTestBackend: LXAssembly.RerankBackend, @unchecked Sendable {
   // MARK: Lifecycle
 
-  nonisolated init(selectingIndex: Int = 1, runGate: DispatchSemaphore? = nil) {
+  nonisolated init(
+    selectingIndex: Int = 1,
+    selectingIndices: [Int]? = nil,
+    runGate: DispatchSemaphore? = nil
+  ) {
     self.selectingIndex = selectingIndex
+    self.selectingIndices = selectingIndices
     self.runGate = runGate
   }
 
@@ -1444,10 +1506,17 @@ private final class RerankTestBackend: LXAssembly.RerankBackend, @unchecked Send
 
   nonisolated func run(_ job: LXAssembly.RerankJob) throws -> LXAssembly.RerankResult {
     lock.lock()
+    let runIndex = runCountStorage
     runCountStorage += 1
     lastContextStorage = job.request.context
     let count = job.request.candidates.count
-    let index = min(selectingIndex, max(count - 1, 0))
+    let preferredIndex: Int
+    if let selectingIndices, !selectingIndices.isEmpty {
+      preferredIndex = selectingIndices[min(runIndex, selectingIndices.count - 1)]
+    } else {
+      preferredIndex = selectingIndex
+    }
+    let index = min(preferredIndex, max(count - 1, 0))
     var scores = Array(repeating: 0.0, count: count)
     if count > 0 { scores[index] = 10 }
     lock.unlock()
@@ -1469,6 +1538,7 @@ private final class RerankTestBackend: LXAssembly.RerankBackend, @unchecked Send
   // MARK: Private
 
   nonisolated private let selectingIndex: Int
+  nonisolated private let selectingIndices: [Int]?
   nonisolated private let runGate: DispatchSemaphore?
   private let lock = NSLock()
   nonisolated(unsafe) private var runCountStorage = 0

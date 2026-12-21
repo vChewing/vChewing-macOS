@@ -139,6 +139,10 @@ extension LXAssembly.RerankSession {
       else {
         return .failed(.invalidOutput)
       }
+      // 既有有效 overlay（例如狂打保留式追加後）不得被 baseline 候選覆寫回 DP。
+      if selected == 0, assembler.isRerankOverlayActive {
+        return .applied(selected: 0)
+      }
       return applySelections(
         [(task.segment, task.candidates[selected])],
         selected: selected,
@@ -150,12 +154,21 @@ extension LXAssembly.RerankSession {
       guard indices.count == computation.tasks.count else {
         return .failed(.invalidOutput)
       }
+      let overlayActive = assembler.isRerankOverlayActive
+      if overlayActive, indices.allSatisfy({ $0 == 0 }) {
+        return .applied(selected: 0)
+      }
       var selections = [(Homa.RerankSegment, Homa.CandidatePath)]()
       for (task, index) in zip(computation.tasks, indices) {
         guard task.candidates.indices.contains(index) else {
           return .failed(.invalidOutput)
         }
-        selections.append((task.segment, task.candidates[index]))
+        if overlayActive, index == 0,
+           let retained = assembler.retainedRerankOverlayCandidate(for: task.segment) {
+          selections.append((task.segment, retained))
+        } else {
+          selections.append((task.segment, task.candidates[index]))
+        }
       }
       return applySelections(
         selections,

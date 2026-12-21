@@ -33,6 +33,28 @@ struct RerankSessionTests {
     try ["ㄉㄧㄥ", "ㄐㄧㄚˇ", "ㄧˇ", "ㄅㄧㄥˇ"].forEach { try assembler.insertKey($0) }
     return assembler
   }
+
+  /// 狂打保留式追加後的既有 DOTF overlay 測試夾具。
+  private func makePreservedOverlayFixture() throws -> (Homa.Assembler, Homa.CandidatePath) {
+    let mockLX = TestLX(rawData: """
+    ㄉㄧㄥ 丁 -1
+    ㄐㄧㄚˇ 甲 -1
+    ㄧˇ 乙 -1
+    ㄅㄧㄥˇ 丙 -1
+    ㄅㄧㄥˇ 丁 -2
+    ㄅㄧㄥˇ 戊 -3
+    ㄋㄧˇ 你 -1
+    """)
+    let assembler = Homa.Assembler(gramQuerier: { mockLX.queryGrams($0) })
+    try ["ㄉㄧㄥ", "ㄐㄧㄚˇ", "ㄧˇ", "ㄅㄧㄥˇ"].forEach { try assembler.insertKey($0) }
+    assembler.assemble()
+    let paths = try #require(assembler.eligibleRerankCandidates(limit: 8))
+    let target = try #require(paths.first(where: { $0.text == "丁甲乙丁" }))
+    try assembler.apply(path: target, generation: assembler.rerankGeneration)
+    try assembler.insertKeyPreservingRerankOverlay("ㄋㄧˇ")
+    let overlay = try #require(assembler.rerankOverlay)
+    return (assembler, overlay)
+  }
 }
 
 extension RerankSessionTests {
@@ -625,6 +647,126 @@ extension RerankSessionTests {
     #expect(strictComputation.result == .selected(0))
     let strictDiagnostic = try #require(strictComputation.diagnostics.first)
     #expect(strictDiagnostic.skipReason == .modelMarginNotMet(gap: 10, threshold: 100))
+  }
+
+  @Test("Preserved overlay survives non-positive rerank selections after append")
+  func preservedOverlaySurvivesNonPositiveSelections() throws {
+    let (assembler, overlay) = try makePreservedOverlayFixture()
+    let baseline = try #require(assembler.nBest(limit: 1).first)
+    #expect(overlay.text != baseline.text)
+    let candidates = try #require(assembler.eligibleRerankCandidates(limit: 8))
+    #expect(candidates.first?.text == baseline.text)
+    #expect(candidates.contains { $0.text == overlay.text })
+
+    let baselineBackend = FakeRerankBackend(
+      mode: .scores(Array(repeating: 0, count: candidates.count))
+    )
+    let baselineSession = LXAssembly.RerankSession(
+      backend: baselineBackend,
+      prefs: makeEnabledPrefs()
+    )
+    #expect(baselineSession.rerank(assembler, context: "") == .applied(selected: 0))
+    #expect(assembler.isRerankOverlayActive)
+    #expect(assembler.rerankOverlay?.text == overlay.text)
+    #expect(assembler.assembledSentence.values.joined() == overlay.text)
+
+    var marginScores = Array(repeating: 0.0, count: candidates.count)
+    marginScores[1] = 10
+    let strictPolicy = LXAssembly.RerankPolicy(
+      weight: 1.8,
+      margin: 0,
+      tau: 0,
+      scoreBase: "log10",
+      modelMargin: 100
+    )
+    let marginBackend = FakeRerankBackend(mode: .scores(marginScores), policy: strictPolicy)
+    let marginSession = LXAssembly.RerankSession(
+      backend: marginBackend,
+      prefs: makeEnabledPrefs()
+    )
+    #expect(marginSession.rerank(assembler, context: "") == .applied(selected: 0))
+    #expect(assembler.isRerankOverlayActive)
+    #expect(assembler.rerankOverlay?.text == overlay.text)
+    #expect(assembler.assembledSentence.values.joined() == overlay.text)
+
+    let flatBackend = FakeRerankBackend(
+      mode: .scores(Array(repeating: 1.5, count: candidates.count))
+    )
+    let flatSession = LXAssembly.RerankSession(
+      backend: flatBackend,
+      prefs: makeEnabledPrefs()
+    )
+    #expect(flatSession.rerank(assembler, context: "") == .applied(selected: 0))
+    #expect(assembler.isRerankOverlayActive)
+    #expect(assembler.rerankOverlay?.text == overlay.text)
+    #expect(assembler.assembledSentence.values.joined() == overlay.text)
+  }
+
+  @Test("Preserved overlay still updates when the model chooses another candidate")
+  func preservedOverlayStillUpdatesOnPositiveSelection() throws {
+    let (assembler, overlay) = try makePreservedOverlayFixture()
+    let candidates = try #require(assembler.eligibleRerankCandidates(limit: 8))
+    let baselineText = try #require(candidates.first?.text)
+    let targetIndex = try #require(candidates.firstIndex {
+      $0.text != overlay.text && $0.text != baselineText
+    })
+    var scores = Array(repeating: 0.0, count: candidates.count)
+    scores[targetIndex] = 10
+    let backend = FakeRerankBackend(mode: .scores(scores))
+    let session = LXAssembly.RerankSession(backend: backend, prefs: makeEnabledPrefs())
+
+    let outcome = session.rerank(assembler, context: "")
+
+    #expect(outcome == .applied(selected: targetIndex))
+    #expect(assembler.isRerankOverlayActive)
+    #expect(assembler.assembledSentence.values.joined() == candidates[targetIndex].text)
+    #expect(assembler.rerankOverlay?.text == candidates[targetIndex].text)
+    #expect(assembler.rerankOverlay?.text != overlay.text)
+  }
+
+  @Test("Multi-sentence rerank retains the overlay segment when baseline wins there")
+  func multiSentenceRerankRetainsOverlaySegment() throws {
+    let prefs = makeEnabledPrefs()
+    let mockLX = TestLX(rawData: """
+    ㄋㄧˇ 你 -1
+    ㄏㄠˇ 好 -1
+    ㄏㄠˇ 郝 -2
+    _punct_。 。 -1
+    _punct_。 、 -1
+    """)
+    let assembler = Homa.Assembler(gramQuerier: { mockLX.queryGrams($0) })
+    try ["ㄋㄧˇ", "ㄏㄠˇ", "_punct_。", "ㄋㄧˇ", "ㄏㄠˇ", "_punct_。"].forEach {
+      try assembler.insertKey($0)
+    }
+    assembler.assemble()
+    let segments = assembler.rerankSegments()
+    let firstCandidates = try #require(
+      assembler.eligibleRerankCandidates(for: segments[0], limit: 16)
+    )
+    let secondCandidates = try #require(
+      assembler.eligibleRerankCandidates(for: segments[1], limit: 16)
+    )
+    let firstTarget = try #require(firstCandidates.firstIndex { $0.text == "你郝。你好。" })
+    let secondTarget = try #require(secondCandidates.firstIndex { $0.text == "你好。你郝。" })
+    var firstScores = Array(repeating: 0.0, count: firstCandidates.count)
+    firstScores[firstTarget] = 10
+    var secondScores = Array(repeating: 0.0, count: secondCandidates.count)
+    secondScores[secondTarget] = 10
+    let baselineFirstScores = Array(repeating: 0.0, count: firstCandidates.count)
+    let backend = FakeRerankBackend(
+      mode: .batches([firstScores, secondScores, baselineFirstScores, secondScores])
+    )
+    let session = LXAssembly.RerankSession(backend: backend, prefs: prefs)
+    #expect(session.rerank(assembler, context: "") == .applied(selected: firstTarget))
+    #expect(assembler.assembledSentence.values.joined() == "你郝。你郝。")
+
+    // 第二次：第一段模型選 baseline（0），第二段選 overlay 的後段；第一段舊 overlay 必須保留。
+    let outcome = session.rerank(assembler, context: "")
+
+    #expect(outcome == .applied(selected: 0))
+    #expect(assembler.isRerankOverlayActive)
+    #expect(assembler.assembledSentence.values.joined() == "你郝。你郝。")
+    #expect(assembler.rerankOverlay?.text == "你郝。你郝。")
   }
 
   @Test("Multi-sentence rerank scopes each request to its segment and chains context")
