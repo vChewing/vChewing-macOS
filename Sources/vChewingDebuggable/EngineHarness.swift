@@ -22,6 +22,8 @@ final class HarnessClientProxy: SessionClientProxy {
   private(set) var markedText: String = ""
   /// 假客體之 bundle identifier。
   var clientBundleID: String = "com.apple.TextEdit"
+  /// 假客體既有之文件內容（組字起點之前的文字）；rerank 之 context 來源。
+  private(set) var contextText: String = ""
   /// 已接收之標記文字寫入次數（真實輸入法每一次都是一趟 IMK 客體呼叫）。
   private(set) var markedTextSetupCount = 0
   /// 已接收之文字遞交次數。
@@ -30,8 +32,14 @@ final class HarnessClientProxy: SessionClientProxy {
   func resetRecording() {
     committedText = ""
     markedText = ""
+    contextText = ""
     markedTextSetupCount = 0
     textInsertionCount = 0
+  }
+
+  /// 設定本次組字前客體文件內既有的前文。
+  func setContext(_ text: String) {
+    contextText = text
   }
 
   // MARK: - SessionClientProxy
@@ -41,6 +49,8 @@ final class HarnessClientProxy: SessionClientProxy {
   func clientTextInsertion(with text: String, replacementRange _: NSRange) {
     committedText += text
     textInsertionCount += 1
+    markedText = ""
+    contextText += text
   }
 
   func clientMarkedTextSetup(
@@ -50,6 +60,24 @@ final class HarnessClientProxy: SessionClientProxy {
   ) {
     markedText = text.string
     markedTextSetupCount += 1
+  }
+
+  func clientMarkedRange() -> NSRange {
+    NSRange(location: contextText.utf16.count, length: markedText.utf16.count)
+  }
+
+  func clientSelectedRange() -> NSRange {
+    let marked = clientMarkedRange()
+    return NSRange(location: marked.location + marked.length, length: 0)
+  }
+
+  func clientAttributedSubstring(fromRange range: NSRange) -> NSAttributedString? {
+    guard range.location != NSNotFound else { return nil }
+    let source = contextText as NSString
+    guard range.location >= 0, range.length >= 0,
+          range.location + range.length <= source.length
+    else { return nil }
+    return NSAttributedString(string: source.substring(with: range))
   }
 
   func clientBundleIdentifier() -> String? { clientBundleID }
@@ -377,10 +405,15 @@ enum EngineHarness {
   }
 
   /// 確保辭典與會話就緒。回傳 nil 表示成功，否則回傳失敗原因。
+  /// - Parameters:
+  ///   - preferences: 指定會話使用之偏好實例（benchmark 用其隔離之記憶體容器）。
+  ///   - rerankRuntime: 指定會話使用之 rerank runtime（與上列偏好實例配套）。
   static func prepareSession(
     forceRebuild: Bool = false,
     lexicon: String? = nil,
-    fallback: String? = nil
+    fallback: String? = nil,
+    preferences: (any PrefMgrProtocol)? = nil,
+    rerankRuntime: LXAssembly.RerankRuntime? = nil
   )
     -> String? {
     SessionHost.wireUp()
@@ -412,6 +445,19 @@ enum EngineHarness {
     host.buzz = {}
     host.notify = { _ in }
     host.ui = { harnessUI }
+    if let preferences {
+      host.prefs = { preferences }
+    }
+    if let rerankRuntime {
+      host.rerankRuntime = { rerankRuntime }
+      host.rerankBackendResetFailureState = { rerankRuntime.resetFailureState() }
+      host.rerankBackendPrewarm = { rerankRuntime.prewarmIfNeeded() }
+    }
+    // 借用共享宿主上已接線之唯讀轉換；不借用任何會寫入使用者資料或發出通知之閉包。
+    let sharedHost = SessionHost.shared
+    host.crossConvert = sharedHost.crossConvert
+    host.kanjiConversionIfRequired = sharedHost.kanjiConversionIfRequired
+    host.validateCandidateKeys = sharedHost.validateCandidateKeys
     let theSession = InputSession(
       preallocated: (),
       manuallyAssignedClientProxy: clientProxy,
