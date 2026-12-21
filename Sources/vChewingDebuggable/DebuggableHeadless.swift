@@ -43,6 +43,7 @@ enum DebuggableHeadlessError: LocalizedError {
   case unknownCommand(String)
   case unknownOption(String)
   case missingKeys
+  case missingRequest
   case missingCommand
   case engineFailed
 
@@ -62,6 +63,8 @@ enum DebuggableHeadlessError: LocalizedError {
       return "Unknown option: \(option)."
     case .missingKeys:
       return "A keys string is required."
+    case .missingRequest:
+      return "A benchmark request JSON path is required (--request PATH)."
     case .missingCommand:
       return "A command is required after --cli."
     case .engineFailed:
@@ -85,6 +88,8 @@ struct DebuggableEngineParameters {
   var cold = false
   var memo = false
   var probe = false
+  var requestPath: String?
+  var outputPath: String?
 }
 
 // MARK: - DebuggableHeadless
@@ -118,6 +123,12 @@ enum DebuggableHeadless {
       Load the bundled or specified factory dictionary and reset the harness session.
     dotf
       Print the DOTF diagnostics snapshot for the current harness session as JSON.
+    benchmark --request PATH [--output PATH]
+      Run the JSON benchmark request through a fresh InputSession with an isolated
+      in-memory preference store and print the JSON report. DOTF manifest paths
+      may be absolute, relative to the request file, or relative to the Debuggable
+      container Application Support directory. The report is also written to PATH
+      when --output is supplied.
 
   Options may use --name value or --name=value. Boolean options accept an optional
   1/0, true/false, yes/no, or on/off value; otherwise their presence means true.
@@ -136,7 +147,7 @@ enum DebuggableHeadless {
     try? FileHandle.standardOutput.write(contentsOf: data)
   }
 
-  static func runCLI(arguments: [String]) -> Int32 {
+  static func runCLI(arguments: [String]) async -> Int32 {
     let output = DebuggableHeadlessOutput()
     if arguments.isEmpty || arguments.contains("--help") || arguments.contains("-h") {
       output.writeLine(helpText)
@@ -163,7 +174,9 @@ enum DebuggableHeadless {
         guard !segment.isEmpty else { throw DebuggableHeadlessError.missingCommand }
         var segmentTokens = segment
         let command = segmentTokens.removeFirst()
-        guard ["type", "state", "reset", "wait", "bench", "load", "dotf"].contains(command) else {
+        guard [
+          "type", "state", "reset", "wait", "bench", "load", "dotf", "benchmark",
+        ].contains(command) else {
           throw DebuggableHeadlessError.unknownCommand(command)
         }
         runs.append((command, try parseCLI(tokens: segmentTokens, command: command)))
@@ -171,7 +184,7 @@ enum DebuggableHeadless {
       try DebuggableEnvironment.prepare(resetPreferences: resetPreferences)
       var resultCode: Int32 = 0
       for run in runs {
-        let result = try execute(tool: run.command, parameters: run.parameters)
+        let result = try await execute(tool: run.command, parameters: run.parameters)
         output.writeLine(result)
         if isEngineError(result) {
           resultCode = 1
@@ -185,7 +198,7 @@ enum DebuggableHeadless {
     }
   }
 
-  static func runMCP(arguments: [String]) -> Int32 {
+  static func runMCP(arguments: [String]) async -> Int32 {
     let output = DebuggableHeadlessOutput()
     do {
       try DebuggableEnvironment.prepare(resetPreferences: arguments.contains("--reset-prefs"))
@@ -194,14 +207,14 @@ enum DebuggableHeadless {
       return 1
     }
     while let line = readLine() {
-      if let response = handleLine(line) {
+      if let response = await handleLine(line) {
         output.writeLine(response)
       }
     }
     return 0
   }
 
-  static func handleLine(_ line: String) -> String? {
+  static func handleLine(_ line: String) async -> String? {
     let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
     if trimmed.isEmpty { return nil }
     guard let lineData = trimmed.data(using: .utf8) else { return nil }
@@ -247,7 +260,7 @@ enum DebuggableHeadless {
     case "tools/list":
       return resultResponse(id: idValue ?? NSNull(), result: ["tools": toolDefinitions])
     case "tools/call":
-      return handleToolsCall(id: idValue ?? NSNull(), params: raw["params"])
+      return await handleToolsCall(id: idValue ?? NSNull(), params: raw["params"])
     default:
       return errorResponse(id: idValue, code: -32_601, message: "Method not found")
     }
@@ -256,7 +269,9 @@ enum DebuggableHeadless {
   // MARK: Private
 
   private static let booleanOptionNames: Set<String> = ["reset", "logging", "cold", "memo", "probe"]
-  private static let valueOptionNames: Set<String> = ["keys", "parser", "furious", "lexicon", "fallback", "count", "ms"]
+  private static let valueOptionNames: Set<String> = [
+    "keys", "parser", "furious", "lexicon", "fallback", "count", "ms", "request", "output",
+  ]
 
   private static var toolDefinitions: [[String: Any]] {
     [
@@ -328,6 +343,17 @@ enum DebuggableHeadless {
         "description": "Return the DOTF diagnostics snapshot for the current harness session as JSON.",
         "inputSchema": objectSchema(required: [], properties: [:]),
       ],
+      [
+        "name": "benchmark",
+        "description": "Run a JSON benchmark request through a fresh InputSession with isolated preferences and return the JSON report.",
+        "inputSchema": objectSchema(
+          required: ["request"],
+          properties: [
+            "request": ["type": "string"],
+            "output": ["type": "string"],
+          ]
+        ),
+      ],
     ]
   }
 
@@ -339,7 +365,11 @@ enum DebuggableHeadless {
     return schema
   }
 
-  private static func execute(tool: String, parameters: DebuggableEngineParameters) throws -> String {
+  private static func execute(
+    tool: String,
+    parameters: DebuggableEngineParameters
+  ) async throws
+    -> String {
     switch tool {
     case "type":
       guard let keys = parameters.keys else { throw DebuggableHeadlessError.missingKeys }
@@ -378,6 +408,14 @@ enum DebuggableHeadless {
       return EngineHarness.loadFactoryDictionary(lexicon: parameters.lexicon, fallback: parameters.fallback)
     case "dotf":
       return EngineHarness.dotfDiagnosticsSnapshot()
+    case "benchmark":
+      guard let requestPath = parameters.requestPath else {
+        throw DebuggableHeadlessError.missingRequest
+      }
+      return try await DebuggableBenchmark.run(
+        requestPath: requestPath,
+        outputPath: parameters.outputPath
+      )
     default:
       throw DebuggableHeadlessError.unknownCommand(tool)
     }
@@ -538,9 +576,16 @@ extension DebuggableHeadless {
     parameters.cold = options["cold"] == "1"
     parameters.memo = options["memo"] == "1"
     parameters.probe = options["probe"] == "1"
+    parameters.requestPath = options["request"]
+    parameters.outputPath = options["output"]
     try applyNumericCLIOptions(options: options, to: &parameters)
     if command == "type" || command == "bench" {
       guard parameters.keys != nil else { throw DebuggableHeadlessError.missingKeys }
+    }
+    if command == "benchmark" {
+      guard parameters.requestPath != nil else {
+        throw DebuggableHeadlessError.missingRequest
+      }
     }
     return parameters
   }
@@ -574,16 +619,18 @@ extension DebuggableHeadless {
     }
   }
 
-  private static func handleToolsCall(id: Any, params: Any?) -> String? {
+  private static func handleToolsCall(id: Any, params: Any?) async -> String? {
     guard let params = params as? [String: Any],
           let name = params["name"] as? String,
-          ["type", "state", "reset", "wait", "bench", "load", "dotf"].contains(name) else {
+          [
+            "type", "state", "reset", "wait", "bench", "load", "dotf", "benchmark",
+          ].contains(name) else {
       return errorResponse(id: id, code: -32_602, message: "Invalid params")
     }
     let arguments = (params["arguments"] as? [String: Any]) ?? [:]
     do {
       let parameters = try parameters(from: arguments, tool: name)
-      let report = try execute(tool: name, parameters: parameters)
+      let report = try await execute(tool: name, parameters: parameters)
       return resultResponse(id: id, result: [
         "content": [["type": "text", "text": report]],
         "isError": isEngineError(report),
@@ -627,6 +674,9 @@ extension DebuggableHeadless {
     case "load":
       parameters.lexicon = try optionalString(arguments, "lexicon")
       parameters.fallback = try optionalString(arguments, "fallback")
+    case "benchmark":
+      parameters.requestPath = try requiredString(arguments, "request")
+      parameters.outputPath = try optionalString(arguments, "output")
     default:
       throw DebuggableHeadlessError.unknownCommand(tool)
     }
