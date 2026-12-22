@@ -59,6 +59,11 @@
               .fixedSize(horizontal: false, vertical: true)
             HStack(alignment: .firstTextBaseline) {
               Button {
+                isShowingDualpinSchemaEditor = true
+              } label: {
+                Text(DualpinEditorText.openSchema)
+              }
+              Button {
                 isShowingDualpinSchemaImporter = true
               } label: {
                 Text("i18n:Settings.DualpinScheme.Import".i18n)
@@ -70,11 +75,6 @@
               Spacer()
             }
           }
-        }
-        Section {
-          VwrDualpinSchemaEditor()
-        } header: {
-          Text(DualpinEditorText.sectionTitle)
         }
       }.formStyled()
         .frame(
@@ -96,6 +96,9 @@
             dualpinSchemaImportOutcome = .failure(.unreadable)
             IMEApp.buzz()
           }
+        }
+        .sheet(isPresented: $isShowingDualpinSchemaEditor) {
+          VwrDualpinSchemaEditor()
         }
     }
 
@@ -120,6 +123,8 @@
 
     @State
     private var isShowingDualpinSchemaImporter = false
+    @State
+    private var isShowingDualpinSchemaEditor = false
     @State
     private var dualpinSchemaImportOutcome: DualpinImportOutcome?
 

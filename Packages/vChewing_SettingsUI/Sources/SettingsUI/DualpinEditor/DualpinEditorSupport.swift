@@ -20,6 +20,19 @@ public enum DualpinEditorKeyboard {
   ]
 
   public static let allKeys: [Character] = rows.flatMap { $0 }
+
+  /// 兩表與固定零聲母鍵可指派之全部按鍵：以 27 鍵格為先，其後補可列印 ASCII 之其餘可用鍵
+  /// （排除聲調鍵與大寫字母——輸入法將碼鍵一律小寫化）。
+  public static let assignableKeys: [Character] = {
+    let standard = allKeys
+    let extra = (33 ... 126).compactMap(UnicodeScalar.init).map(Character.init).filter { ch in
+      !standard.contains(ch)
+        && !DualpinParser.intonationCollidingKeys.contains(ch)
+        && !ch.isUppercase
+        && (ch.isLetter || ch.isNumber || ch.isPunctuation || ch.isSymbol)
+    }
+    return standard + extra.sorted()
+  }()
 }
 
 // MARK: - DualpinNullOnsetMode
@@ -65,6 +78,44 @@ extension DualpinParser.NullOnsetPolicy {
   public var fixedKeyCharacter: Character? {
     guard case let .fixedKey(key) = self else { return nil }
     return key
+  }
+}
+
+// MARK: - DualpinKeyInterceptionMode
+
+/// 保留鍵攔截政策之「界面可編輯」形。引擎之 `.explicit(_:)` 另帶一組鍵，故不與其關聯值一一對位。
+public enum DualpinKeyInterceptionMode: String, CaseIterable, Sendable {
+  case none
+  case schemeAlphabet
+  case explicit
+
+  // MARK: Lifecycle
+
+  /// 自引擎之政策對位。
+  public init(_ policy: DualpinParser.KeyInterception) {
+    switch policy {
+    case .none: self = .none
+    case .schemeAlphabet: self = .schemeAlphabet
+    case .explicit: self = .explicit
+    }
+  }
+
+  // MARK: Public
+
+  public func policy(explicitKeys: Set<Character> = []) -> DualpinParser.KeyInterception {
+    switch self {
+    case .none: return .none
+    case .schemeAlphabet: return .schemeAlphabet
+    case .explicit: return .explicit(explicitKeys)
+    }
+  }
+}
+
+extension DualpinParser.KeyInterception {
+  /// 本政策若為 `.explicit(_:)`，其鍵集；否則為 `nil`。
+  public var explicitKeys: Set<Character>? {
+    guard case let .explicit(keys) = self else { return nil }
+    return keys
   }
 }
 
@@ -137,13 +188,13 @@ public enum DualpinEditorText {
   // MARK: 區塊與動作
 
   public static var sectionTitle: String { "i18n:Settings.DualpinEditor.SectionTitle".i18n }
+  public static var sheetTitle: String { "i18n:Settings.DualpinEditor.SheetTitle".i18n }
+  public static var openSchema: String { "i18n:Settings.DualpinEditor.Action.Open".i18n }
+  public static var close: String { "i18n:Common.Close".i18n }
   public static var save: String { "i18n:Settings.DualpinEditor.Action.Save".i18n }
   public static var revert: String { "i18n:Settings.DualpinEditor.Action.Revert".i18n }
   public static var export: String { "i18n:Settings.DualpinEditor.Action.Export".i18n }
   public static var importSchema: String { "i18n:Settings.DualpinEditor.Action.Import".i18n }
-  public static var saveAsBuiltinCopy: String {
-    "i18n:Settings.DualpinEditor.Action.SaveAsBuiltinCopy".i18n
-  }
 
   // MARK: 身分
 
@@ -158,6 +209,13 @@ public enum DualpinEditorText {
   public static var templateNone: String { "i18n:Settings.DualpinEditor.Template.None".i18n }
   public static var templateBuiltin: String { "i18n:Settings.DualpinEditor.Template.Builtin".i18n }
   public static var templateCurrent: String { "i18n:Settings.DualpinEditor.Template.Current".i18n }
+  public static var templateApplyButton: String {
+    "i18n:Settings.DualpinEditor.Template.Confirm.Apply".i18n
+  }
+
+  public static var templateApplyMessage: String {
+    "i18n:Settings.DualpinEditor.Template.Confirm.Message".i18n
+  }
 
   // MARK: 零聲母
 
@@ -187,6 +245,65 @@ public enum DualpinEditorText {
   public static var validationDetails: String { "i18n:Settings.DualpinEditor.Validation.Details".i18n }
   public static var validationDIPENote: String { "i18n:Settings.DualpinEditor.Validation.DIPENote".i18n }
 
+  // MARK: 多語言標題
+
+  public static var localizedTitleSection: String {
+    "i18n:Settings.DualpinEditor.LocalizedTitle.Section".i18n
+  }
+
+  public static var localeCode: String { "i18n:Settings.DualpinEditor.LocalizedTitle.Locale".i18n }
+  public static var localizedTitleText: String {
+    "i18n:Settings.DualpinEditor.LocalizedTitle.Text".i18n
+  }
+
+  // MARK: 逐音節零聲母
+
+  public static var explicitNullOnsetSyllable: String {
+    "i18n:Settings.DualpinEditor.NullOnset.Explicit.Syllable".i18n
+  }
+
+  public static var explicitNullOnsetCode: String {
+    "i18n:Settings.DualpinEditor.NullOnset.Explicit.Code".i18n
+  }
+
+  // MARK: 進階欄位
+
+  public static var advancedSection: String { "i18n:Settings.DualpinEditor.Advanced.Section".i18n }
+  public static var keyInterceptionMode: String {
+    "i18n:Settings.DualpinEditor.KeyInterception.Mode".i18n
+  }
+
+  public static var keyInterceptionKeys: String {
+    "i18n:Settings.DualpinEditor.KeyInterception.Keys".i18n
+  }
+
+  public static var keyInterceptionHint: String {
+    "i18n:Settings.DualpinEditor.KeyInterception.Hint".i18n
+  }
+
+  public static var autochopPolicyMode: String {
+    "i18n:Settings.DualpinEditor.Autochop.Mode".i18n
+  }
+
+  public static var overridesSection: String { "i18n:Settings.DualpinEditor.Overrides.Section".i18n }
+  public static var aliasesSection: String { "i18n:Settings.DualpinEditor.Aliases.Section".i18n }
+  public static var unreachableSection: String {
+    "i18n:Settings.DualpinEditor.Unreachable.Section".i18n
+  }
+
+  public static var stemColumn: String { "i18n:Settings.DualpinEditor.Column.Stem".i18n }
+  public static var codeColumn: String { "i18n:Settings.DualpinEditor.Column.Code".i18n }
+  public static var addEntry: String { "i18n:Common.Add".i18n }
+  public static var removeEntry: String { "i18n:Settings.DualpinEditor.Action.Remove".i18n }
+
+  /// 切換範本之確認對話框標題（含所選範本名）。
+  public static func templateApplyTitle(_ template: DualpinSchemaTemplate) -> String {
+    String(
+      format: "i18n:Settings.DualpinEditor.Template.Confirm.Title:%@".i18n,
+      arguments: [templateName(template)]
+    )
+  }
+
   /// 範本之顯示名。
   public static func templateName(_ template: DualpinSchemaTemplate) -> String {
     switch template {
@@ -215,6 +332,28 @@ public enum DualpinEditorText {
       return "i18n:Settings.DualpinEditor.NullOnset.FinalInitialOrVerbatimDigraph".i18n
     case .explicit:
       return "i18n:Settings.DualpinEditor.NullOnset.Explicit".i18n
+    }
+  }
+
+  /// 保留鍵攔截模式之顯示名。
+  public static func keyInterceptionModeName(_ mode: DualpinKeyInterceptionMode) -> String {
+    switch mode {
+    case .none: return "i18n:Settings.DualpinEditor.KeyInterception.None".i18n
+    case .schemeAlphabet: return "i18n:Settings.DualpinEditor.KeyInterception.SchemeAlphabet".i18n
+    case .explicit: return "i18n:Settings.DualpinEditor.KeyInterception.Explicit".i18n
+    }
+  }
+
+  /// 自動斷詞政策之顯示名。
+  public static func autochopPolicyName(_ policy: DualpinParser.AutochopPolicy) -> String {
+    switch policy {
+    case .disabled: return "i18n:Settings.DualpinEditor.Autochop.Disabled".i18n
+    case .backtrackToShorterReading:
+      return "i18n:Settings.DualpinEditor.Autochop.Backtrack".i18n
+    case .prefixCandidates:
+      return "i18n:Settings.DualpinEditor.Autochop.PrefixCandidates".i18n
+    case .passThroughVerbatim:
+      return "i18n:Settings.DualpinEditor.Autochop.PassThroughVerbatim".i18n
     }
   }
 

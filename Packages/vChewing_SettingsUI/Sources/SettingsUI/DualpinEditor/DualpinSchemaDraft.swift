@@ -40,9 +40,9 @@ public enum DualpinEditorTable: String, CaseIterable, Sendable {
 /// 一份「正在編輯中」之雙拼方案。
 ///
 /// 欄位與 `DualpinParser` 逐一對位，故可無損往返；惟 `alphabet` 係引擎之推導值、
-/// 不在此存續。序號欄位（`overrides`／`aliases`／`acknowledgedUnreachable`／
-/// `keyInterception`／`autochopPolicy`）本版界面不開放編輯，惟一律照原樣攜帶，
-/// 以免儲存時被靜默丟棄。
+/// 不在此存續。兩版編輯器覆蓋 schema 之全部可編輯欄位（含 `localizedTitle`、
+/// `nullOnset.explicit`、`keyInterception`、`autochopPolicy`、`overrides`、`aliases`
+/// 與 `acknowledgedUnreachable`）。
 public struct DualpinSchemaDraft: Equatable, Sendable {
   // MARK: Lifecycle
 
@@ -100,7 +100,7 @@ public struct DualpinSchemaDraft: Equatable, Sendable {
   public var rawID: String
   /// 方案名稱（各語系標題之 fallback 源）。
   public var rawTitle: String
-  /// 各語系標題（本版界面不開放編輯，惟照原樣攜帶）。
+  /// 各語系標題。
   public var localizedTitle: [String: String]
   /// 聲母表。
   public var initials: [String: Character]
@@ -138,6 +138,20 @@ public struct DualpinSchemaDraft: Equatable, Sendable {
       aliases: aliases,
       acknowledgedUnreachable: acknowledgedUnreachable
     )
+  }
+
+  // MARK: - 逐音節零聲母表
+
+  /// 當前 `.explicit` 零聲母表；非 explicit 政策時為空。
+  public var nullOnsetExplicitTable: [String: String] {
+    guard case let .explicit(table) = nullOnset else { return [:] }
+    return table
+  }
+
+  /// 當前 `.explicit` 保留鍵清單（依字元升冪串接）；其他模式為空字串。
+  public var keyInterceptionExplicitKeysText: String {
+    guard case let .explicit(keys) = keyInterception else { return "" }
+    return String(keys.sorted())
   }
 
   // MARK: - 起稿
@@ -264,6 +278,82 @@ public struct DualpinSchemaDraft: Equatable, Sendable {
   /// 改動零聲母政策。
   public mutating func updateNullOnset(_ newPolicy: DualpinParser.NullOnsetPolicy) {
     nullOnset = newPolicy
+  }
+
+  // MARK: - 多語言標題
+
+  /// 設定指定語系標籤之標題。空語系標籤會被忽略。
+  public mutating func setLocalizedTitle(_ title: String, forLocale locale: String) {
+    guard !locale.isEmpty else { return }
+    localizedTitle[locale] = title
+  }
+
+  /// 移除指定語系標籤之標題。
+  public mutating func removeLocalizedTitle(forLocale locale: String) {
+    localizedTitle.removeValue(forKey: locale)
+  }
+
+  /// 設定 `.explicit` 零聲母表內指定音節之二鍵碼。非 explicit 政策時不生效。
+  public mutating func setNullOnsetExplicitCode(_ code: String, forSyllable syllable: String) {
+    let trimmed = syllable.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !trimmed.isEmpty, case var .explicit(table) = nullOnset else { return }
+    table[trimmed] = code
+    nullOnset = .explicit(table)
+  }
+
+  /// 移除 `.explicit` 零聲母表內指定音節。非 explicit 政策時不生效。
+  public mutating func removeNullOnsetExplicitEntry(forSyllable syllable: String) {
+    guard case var .explicit(table) = nullOnset else { return }
+    table.removeValue(forKey: syllable)
+    nullOnset = .explicit(table)
+  }
+
+  // MARK: - 進階欄位
+
+  /// 改動保留鍵攔截政策。
+  public mutating func updateKeyInterception(_ newPolicy: DualpinParser.KeyInterception) {
+    keyInterception = newPolicy
+  }
+
+  /// 改動自動斷詞政策。
+  public mutating func updateAutochopPolicy(_ newPolicy: DualpinParser.AutochopPolicy) {
+    autochopPolicy = newPolicy
+  }
+
+  /// 設定指定詞幹之覆寫碼。空詞幹會被忽略。
+  public mutating func setOverride(_ code: String, forStem stem: String) {
+    let trimmed = stem.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !trimmed.isEmpty else { return }
+    overrides[trimmed] = code
+  }
+
+  /// 移除指定詞幹之覆寫碼。
+  public mutating func removeOverride(forStem stem: String) {
+    overrides.removeValue(forKey: stem)
+  }
+
+  /// 設定指定別名碼對應之詞幹。空碼會被忽略。
+  public mutating func setAlias(_ stem: String, forCode code: String) {
+    let trimmed = code.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !trimmed.isEmpty else { return }
+    aliases[trimmed] = stem
+  }
+
+  /// 移除指定別名碼。
+  public mutating func removeAlias(forCode code: String) {
+    aliases.removeValue(forKey: code)
+  }
+
+  /// 將詞幹列入 `acknowledgedUnreachable`。空白詞幹會被忽略。
+  public mutating func addAcknowledgedUnreachable(_ stem: String) {
+    let trimmed = stem.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !trimmed.isEmpty else { return }
+    acknowledgedUnreachable.insert(trimmed)
+  }
+
+  /// 自 `acknowledgedUnreachable` 移除詞幹。
+  public mutating func removeAcknowledgedUnreachable(_ stem: String) {
+    acknowledgedUnreachable.remove(stem)
   }
 
   // MARK: Private

@@ -10,7 +10,8 @@ import UniformTypeIdentifiers
 
 /// 雙拼方案編輯器（AppKit 版）。
 ///
-/// 始終展開、落於「鍵盤設定 → 雙拼方案」Section 之底端；素材全取自引擎之公開面與
+/// 以 sheet 呈現：本類只負責可捲動之內容本體，底部操作列與 sheet 窗由
+/// `DualpinSchemaEditorSheetCocoa` 管理；素材全取自引擎之公開面與
 /// `DualpinSchemaStore` 之序列化，界面不自算任何檢證結論。
 ///
 /// - Attention: 檔案對話框一律遵守唯音之全域約定：**macOS 10.13 之前不開
@@ -19,16 +20,34 @@ import UniformTypeIdentifiers
 public final class DualpinSchemaEditorCocoa: NSView, NSTextFieldDelegate {
   // MARK: Lifecycle
 
-  public init(width: CGFloat, onChange: (() -> ())? = nil) {
+  public init(
+    width: CGFloat,
+    onValidationChange: ((DualpinValidationReport) -> ())? = nil,
+    onStatusChange: ((String?) -> ())? = nil,
+    onSaveSuccess: (() -> ())? = nil,
+    onChange: (() -> ())? = nil
+  ) {
     self.contentWidth = width
+    self.onValidationChange = onValidationChange
+    self.onStatusChange = onStatusChange
+    self.onSaveSuccess = onSaveSuccess
     self.onChange = onChange
     super.init(frame: .zero)
     translatesAutoresizingMaskIntoConstraints = false
     configureControls()
-    let built = buildBody() ?? NSView()
-    addSubview(built)
-    built.pinEdges(to: self)
+    addSubview(bodyStack)
     _ = makeSimpleConstraint(.width, relation: .equal, value: width)
+    let heightConstraint = NSLayoutConstraint(
+      item: self,
+      attribute: .height,
+      relatedBy: .equal,
+      toItem: nil,
+      attribute: .notAnAttribute,
+      multiplier: 1,
+      constant: 0
+    )
+    addConstraint(heightConstraint)
+    self.bodyHeightConstraint = heightConstraint
     loadFromPreferences()
   }
 
@@ -39,6 +58,12 @@ public final class DualpinSchemaEditorCocoa: NSView, NSTextFieldDelegate {
 
   // MARK: Public
 
+  override public func layout() {
+    super.layout()
+    bodyStack.frame = bounds
+    layoutManualHierarchy(bodyStack)
+  }
+
   public func controlTextDidChange(_ obj: Notification) {
     guard let field = obj.object as? NSTextField else { return }
     switch field {
@@ -46,20 +71,120 @@ public final class DualpinSchemaEditorCocoa: NSView, NSTextFieldDelegate {
       draft.updateTitle(String(nameField.stringValue.prefix(32)))
     case rawIDField:
       draft.updateRawID(rawIDField.stringValue)
+    case keyInterceptionKeysField:
+      explicitKeyInterceptionKeys = field.stringValue
+      draft.updateKeyInterception(.explicit(Set(field.stringValue)))
     default:
       return
     }
     refreshUI()
   }
 
+  // MARK: Internal
+
+  var onValidationChange: ((DualpinValidationReport) -> ())?
+  var onStatusChange: ((String?) -> ())?
+  var onSaveSuccess: (() -> ())?
+  var onChange: (() -> ())?
+
+  // MARK: 起稿與動作
+
+  /// 由外部重新載入現行偏好（sheet 接上回呼後、或還原時呼叫）。
+  func reloadFromPreferences() {
+    loadFromPreferences()
+  }
+
+  func revertDraft() {
+    loadFromPreferences()
+  }
+
+  func saveDraft() {
+    let outcome = DualpinSchemaStore.save(draft.parser, schemaURLString: draft.schemaURLString)
+    guard case .success = outcome else {
+      setStatus(DualpinEditorText.statusText(outcome))
+      return
+    }
+    if let saved = DualpinSchemaStore.currentParser {
+      draft = DualpinSchemaDraft(
+        parser: saved,
+        schemaURLString: DualpinSchemaStore.currentSchemaURLString
+      )
+      appliedTemplate = .current
+      fixedNullOnsetKey = draft.nullOnset.fixedKeyCharacter ?? fixedNullOnsetKey
+      if case let .explicit(table) = draft.nullOnset {
+        explicitNullOnsetTable = table
+      } else {
+        explicitNullOnsetTable = [:]
+      }
+      if case let .explicit(keys) = draft.keyInterception {
+        explicitKeyInterceptionKeys = String(keys.sorted())
+      } else {
+        explicitKeyInterceptionKeys = ""
+      }
+      syncEditorsFromDraft()
+    }
+    refreshUI()
+    layoutContent()
+    setStatus(DualpinEditorText.statusText(outcome))
+    onChange?()
+    onSaveSuccess?()
+  }
+
+  // MARK: 匯出
+
+  func exportSchema() {
+    guard let text = DualpinSchemaStore.serialize(
+      draft.parser,
+      schemaURLString: draft.schemaURLString
+    )
+    else {
+      setStatus(DualpinEditorText.exportFailedText(reason: ""))
+      return
+    }
+    guard #available(macOS 10.13, *) else {
+      // macOS 10.12 與更早版本（ComDlg32 不可用）：不開面板，改走路徑傾印。
+      exportSchemaToFileDump(text)
+      return
+    }
+    let dlgSave = NSSavePanel()
+    dlgSave.title = DualpinEditorText.export
+    dlgSave.nameFieldStringValue = DualpinEditorText.suggestedFileName(rawTitle: draft.rawTitle)
+    if #unavailable(macOS 11) {
+      dlgSave.allowedFileTypes = ["json"]
+    } else {
+      dlgSave.allowedContentTypes = [.json]
+    }
+    let targetWindow = window ?? CtlSettingsCocoa.shared?.window
+    dlgSave.beginSheetModal(at: targetWindow) { [weak self] result in
+      guard let self else { return }
+      guard result == .OK, let url = dlgSave.url else { return }
+      do {
+        try text.write(to: url, atomically: true, encoding: .utf8)
+        setStatus(DualpinEditorText.exportSucceededText(destination: url.path))
+      } catch {
+        setStatus(DualpinEditorText.exportFailedText(reason: error.localizedDescription))
+      }
+    }
+  }
+
   // MARK: Private
+
+  // MARK: 版面
+
+  private struct ManualItem {
+    let view: NSView
+    let size: NSSize
+    let flexible: Bool
+  }
 
   /// 指派列標題列之第一欄寬（對齊「聲母」「尾綴」兩列之表名）。
   private static let assignmentTableLabelWidth: CGFloat = 64
 
-  private let contentWidth: CGFloat
-  private let onChange: (() -> ())?
+  private static let cardMargin: CGFloat = 10
 
+  private let contentWidth: CGFloat
+  private let bodyStack = AKManualStackView(.vertical, spacing: 10)
+  private var bodyHeightConstraint: NSLayoutConstraint?
   private var draft: DualpinSchemaDraft = .init(
     rawID: DualpinSchemaDraft.autoRawID(forTitle: ""),
     rawTitle: "",
@@ -71,6 +196,7 @@ public final class DualpinSchemaEditorCocoa: NSView, NSTextFieldDelegate {
   private var appliedTemplate: DualpinSchemaTemplate = .blank
   private var fixedNullOnsetKey: Character = "o"
   private var explicitNullOnsetTable: [String: String] = [:]
+  private var explicitKeyInterceptionKeys = ""
   private var selectedInitialSyllable = ""
   private var selectedFinalSyllable = ""
 
@@ -79,6 +205,10 @@ public final class DualpinSchemaEditorCocoa: NSView, NSTextFieldDelegate {
   private let templatePopup = AKPopUpButton()
   private let nullOnsetModePopup = AKPopUpButton()
   private let nullOnsetKeyPopup = AKPopUpButton()
+  private let keyInterceptionModePopup = AKPopUpButton()
+  private let keyInterceptionKeysField = AKTextField()
+  private let keyInterceptionHintLabel = NSAttributedString(string: "").makeNSLabel()
+  private let autochopPolicyPopup = AKPopUpButton()
   private let initialSyllablePopup = AKPopUpButton()
   private let finalSyllablePopup = AKPopUpButton()
   private let initialKeyPopup = AKPopUpButton()
@@ -94,34 +224,108 @@ public final class DualpinSchemaEditorCocoa: NSView, NSTextFieldDelegate {
     target: self,
     action: #selector(showValidationDetails(_:))
   )
-  // 三顆動作鈕一律走 DSL 之 `AKButton(verbatim:target:action:)`：該建構子會顯式宣告 Aqua
-  // （`.rounded`）bezel 風格。裸 `AKButton()` 不宣告者，在 macOS 10.9 上不會自動取得此風格，
-  // 而呈 Windows 2000 式之方角外觀。
-  private lazy var saveButton = AKButton(
-    verbatim: DualpinEditorText.save,
-    target: self,
-    action: #selector(saveDraft(_:))
-  )
-  private lazy var exportButton = AKButton(
-    verbatim: DualpinEditorText.export,
-    target: self,
-    action: #selector(exportSchema(_:))
-  )
-  private lazy var revertButton = AKButton(
-    verbatim: DualpinEditorText.revert,
-    target: self,
-    action: #selector(revertDraft(_:))
-  )
-  private let statusLabel = NSAttributedString(string: "").makeNSLabel()
   /// 最近一次校驗之報告：供「校驗明細」鈕以 sheet 呈現。
   private var lastValidationReport: DualpinValidationReport?
 
-  /// 「零聲母鍵」整列（含其上之分隔線）隨零聲母政策之固定鍵與否整列收放。
-  private lazy var nullOnsetKeyDivider = makeSeparator()
-  private lazy var nullOnsetKeyRow: NSStackView? = fillWidth(
-    [makeRowLabel(DualpinEditorText.nullOnsetKey, width: contentWidth * 0.6), nullOnsetKeyPopup]
-      .stack(.horizontal, spacing: 6)
+  /// 「零聲母鍵」整列隨零聲母政策之固定鍵與否整列收放。
+  private lazy var nullOnsetKeyRow: NSView = makeManualControlRow(
+    label: DualpinEditorText.nullOnsetKey,
+    control: nullOnsetKeyPopup
   )
+  private lazy var nullOnsetModeRow: NSView = makeManualControlRow(
+    label: DualpinEditorText.nullOnsetMode,
+    control: nullOnsetModePopup
+  )
+
+  private lazy var localizedTitleEditor = DualpinEntryListCocoa(
+    width: innerWidth,
+    hasValue: true,
+    keyTitle: DualpinEditorText.localeCode,
+    valueTitle: DualpinEditorText.localizedTitleText
+  ) { [weak self] entries, structuralChange in
+    guard let self else { return }
+    var result: [String: String] = [:]
+    for entry in entries where !entry.0.isEmpty {
+      result[entry.0] = entry.1
+    }
+    draft.localizedTitle = result
+    refreshUI()
+    if structuralChange { layoutContent() }
+  }
+
+  private lazy var explicitNullOnsetEditor = DualpinEntryListCocoa(
+    width: innerWidth,
+    hasValue: true,
+    keyTitle: DualpinEditorText.explicitNullOnsetSyllable,
+    valueTitle: DualpinEditorText.explicitNullOnsetCode
+  ) { [weak self] entries, structuralChange in
+    guard let self, case .explicit = draft.nullOnset else { return }
+    var result: [String: String] = [:]
+    for entry in entries where !entry.0.isEmpty {
+      result[entry.0] = entry.1
+    }
+    draft.nullOnset = .explicit(result)
+    explicitNullOnsetTable = result
+    refreshUI()
+    if structuralChange { layoutContent() }
+  }
+
+  private lazy var overridesEditor = DualpinEntryListCocoa(
+    width: innerWidth,
+    hasValue: true,
+    keyTitle: DualpinEditorText.stemColumn,
+    valueTitle: DualpinEditorText.codeColumn
+  ) { [weak self] entries, structuralChange in
+    guard let self else { return }
+    var result: [String: String] = [:]
+    for entry in entries where !entry.0.isEmpty {
+      result[entry.0] = entry.1
+    }
+    draft.overrides = result
+    refreshUI()
+    if structuralChange { layoutContent() }
+  }
+
+  private lazy var aliasesEditor = DualpinEntryListCocoa(
+    width: innerWidth,
+    hasValue: true,
+    keyTitle: DualpinEditorText.codeColumn,
+    valueTitle: DualpinEditorText.stemColumn
+  ) { [weak self] entries, structuralChange in
+    guard let self else { return }
+    var result: [String: String] = [:]
+    for entry in entries where !entry.0.isEmpty {
+      result[entry.0] = entry.1
+    }
+    draft.aliases = result
+    refreshUI()
+    if structuralChange { layoutContent() }
+  }
+
+  private lazy var acknowledgedUnreachableEditor = DualpinEntryListCocoa(
+    width: innerWidth,
+    hasValue: false,
+    keyTitle: DualpinEditorText.stemColumn,
+    valueTitle: nil
+  ) { [weak self] entries, structuralChange in
+    guard let self else { return }
+    draft.acknowledgedUnreachable = Set(entries.compactMap { $0.0.isEmpty ? nil : $0.0 })
+    refreshUI()
+    if structuralChange { layoutContent() }
+  }
+
+  private lazy var keyInterceptionModeRow: NSView = makeManualControlRow(
+    label: DualpinEditorText.keyInterceptionMode,
+    control: keyInterceptionModePopup
+  )
+
+  private lazy var keyInterceptionKeysRow: NSView = makeManualControlRow(
+    label: DualpinEditorText.keyInterceptionKeys,
+    control: keyInterceptionKeysField,
+    controlWidth: innerWidth * 0.35
+  )
+
+  private var innerWidth: CGFloat { contentWidth - Self.cardMargin * 2 }
 
   private var labelColor: NSColor {
     if #available(macOS 10.10, *) { return .labelColor }
@@ -167,7 +371,25 @@ public final class DualpinSchemaEditorCocoa: NSView, NSTextFieldDelegate {
     nullOnsetKeyPopup.target = self
     nullOnsetKeyPopup.action = #selector(nullOnsetKeyChanged(_:))
     nullOnsetKeyPopup.removeAllItems()
-    nullOnsetKeyPopup.addItems(withTitles: DualpinEditorKeyboard.allKeys.map(DualpinEditorText.keyLabel))
+    nullOnsetKeyPopup.addItems(withTitles: DualpinEditorKeyboard.assignableKeys.map(DualpinEditorText.keyLabel))
+
+    keyInterceptionModePopup.target = self
+    keyInterceptionModePopup.action = #selector(keyInterceptionModeChanged(_:))
+    keyInterceptionModePopup.removeAllItems()
+    keyInterceptionModePopup.addItems(
+      withTitles: DualpinKeyInterceptionMode.allCases.map(DualpinEditorText.keyInterceptionModeName)
+    )
+    keyInterceptionKeysField.delegate = self
+    keyInterceptionKeysField.font = NSFont.userFixedPitchFont(ofSize: NSFont.smallSystemFontSize)
+    keyInterceptionKeysField.fixedHeight = 22
+    keyInterceptionHintLabel.preferredMaxLayoutWidth = innerWidth
+
+    autochopPolicyPopup.target = self
+    autochopPolicyPopup.action = #selector(autochopPolicyChanged(_:))
+    autochopPolicyPopup.removeAllItems()
+    autochopPolicyPopup.addItems(
+      withTitles: DualpinParser.AutochopPolicy.allCases.map(DualpinEditorText.autochopPolicyName)
+    )
 
     [initialSyllablePopup, finalSyllablePopup].forEach {
       $0.target = self
@@ -183,174 +405,361 @@ public final class DualpinSchemaEditorCocoa: NSView, NSTextFieldDelegate {
     initialKeyPopup.action = #selector(initialKeyChanged(_:))
     finalKeyPopup.action = #selector(finalKeyChanged(_:))
 
-    [initialHintLabel, finalHintLabel, summaryLabel, codableLabel, statusLabel].forEach {
-      $0.preferredMaxLayoutWidth = contentWidth
+    [initialHintLabel, finalHintLabel, summaryLabel, codableLabel].forEach {
+      $0.preferredMaxLayoutWidth = innerWidth
     }
     codableLabel.textColor = secondaryLabelColor
-    statusLabel.textColor = secondaryLabelColor
   }
 
-  // MARK: 版面
-
-  /// 各區塊間之橫貫分隔線（比照 SwiftUI 版之 `Divider()`）。
-  private func makeSeparator() -> NSView {
-    let divider = NSView()
-    divider.wantsLayer = true
-    divider.layer?.backgroundColor = NSColor.gray.withAlphaComponent(0.2).cgColor
-    divider.translatesAutoresizingMaskIntoConstraints = false
-    _ = divider.makeSimpleConstraint(.height, relation: .equal, value: 1)
-    _ = divider.makeSimpleConstraint(.width, relation: .equal, value: contentWidth)
-    return divider
-  }
-
-  /// 行標籤：佔容器寬之定比，行內之控件隨後（控制項一律靠右）。
-  private func makeRowLabel(_ text: String, width: CGFloat) -> NSLabelView {
-    let label = text.makeNSLabel()
-    _ = label.makeSimpleConstraint(.width, relation: .equal, value: width)
+  private func makeLabel(
+    _ text: String,
+    width: CGFloat,
+    descriptive: Bool = false,
+    alignment: NSTextAlignment = .left
+  )
+    -> AKLabelView {
+    let label = text.makeNSLabel(descriptive: descriptive, fixWidth: width)
+    if alignment != .left {
+      let attr = NSMutableAttributedString(attributedString: label.attributedStringValue)
+      let paragraph = NSMutableParagraphStyle()
+      paragraph.alignment = alignment
+      paragraph.lineBreakMode = .byTruncatingTail
+      attr.addAttribute(
+        .paragraphStyle,
+        value: paragraph,
+        range: NSRange(location: 0, length: attr.length)
+      )
+      label.attributedStringValue = attr
+    }
+    let height = ceil(max(label.intrinsicContentSize.height, 1))
+    label.frame = NSRect(x: 0, y: 0, width: width, height: height)
     return label
   }
 
-  /// 令整列撐滿容器寬。`NSStackView` 之 `.equalSpacing` 只把餘寬塞進「間隙」，不拉伸控件本身，
-  /// 故列若聽憑內含控件之固有寬度，貼右之控件（如範本彈出鈕）便會停在半途；
-  /// 撐滿容器後：兩控件之列＝餘寬盡歸唯一間隙（控件貼右），
-  /// 三控件之列（左右各一空白＋居中物）＝兩道間隙等分（居中物真正居中）。
-  @discardableResult
-  private func fillWidth<T: NSView>(_ row: T?) -> T? {
-    _ = row?.makeSimpleConstraint(.width, relation: .equal, value: contentWidth)
+  private func makeSeparator() -> NSView {
+    let divider = NSView(frame: NSRect(x: 0, y: 0, width: innerWidth, height: 1))
+    divider.wantsLayer = true
+    divider.layer?.backgroundColor = NSColor.gray.withAlphaComponent(0.2).cgColor
+    return divider
+  }
+
+  private func makeManualColumn(
+    _ rows: [(NSView, CGFloat)],
+    spacing: CGFloat = 4,
+    width: CGFloat? = nil
+  )
+    -> AKManualStackView {
+    let resolvedWidth = width ?? innerWidth
+    let stack = AKManualStackView(.vertical, spacing: spacing)
+    stack.crossAlignment = .leading
+    for (view, height) in rows {
+      stack.addArrangedSubview(view, size: NSSize(width: resolvedWidth, height: height))
+    }
+    let height = rows.reduce(0) { $0 + $1.1 } + spacing * CGFloat(max(rows.count - 1, 0))
+    stack.frame = NSRect(x: 0, y: 0, width: resolvedWidth, height: height)
+    return stack
+  }
+
+  private func makeManualRow(
+    _ items: [ManualItem],
+    spacing: CGFloat = 4,
+    width: CGFloat? = nil,
+    height: CGFloat? = nil,
+    alignment: AKManualStackView.CrossAlignment = .center
+  )
+    -> AKManualStackView {
+    let row = AKManualStackView(.horizontal, spacing: spacing)
+    row.crossAlignment = alignment
+    for item in items {
+      row.addArrangedSubview(item.view, size: item.size, flexible: item.flexible)
+    }
+    let resolvedWidth = width ?? innerWidth
+    let resolvedHeight = height ?? max(items.filter { !$0.flexible }.map(\.size.height).max() ?? 0, 1)
+    row.frame = NSRect(x: 0, y: 0, width: resolvedWidth, height: resolvedHeight)
     return row
   }
 
-  /// 將單一控件靠右塞進定寬之欄位（令指派列與其標題列逐欄對位）。
-  private func makeColumn(_ view: NSView, width: CGFloat) -> NSView? {
-    guard let column = [NSView(), view].stack(.horizontal, spacing: 0) else { return nil }
-    _ = column.makeSimpleConstraint(.width, relation: .equal, value: width)
-    return column
+  private func popupWidth(_ popup: AKPopUpButton) -> CGFloat {
+    let font = NSFont.systemFont(ofSize: 12)
+    let titleWidth = popup.itemArray.map {
+      ($0.title as NSString).size(withAttributes: [.font: font]).width
+    }.max() ?? 0
+    return ceil(max(titleWidth + 30, popup.intrinsicContentSize.width, 1))
   }
 
-  private func buildBody() -> NSView? {
-    let rows: [NSView?] = [
-      identityRows(),
-      makeSeparator(),
-      templateRow(),
-      makeSeparator(),
-      nullOnsetRows(),
-      makeSeparator(),
-      keyboardPreview(),
-      makeSeparator(),
-      assignments(),
-      makeSeparator(),
-      validation(),
-      makeSeparator(),
-      actionRow(),
-      statusLabel,
-    ]
-    let stack = rows.compactMap { $0 }
-      .stack(.vertical, spacing: NSFont.systemFontSize / 2, insets: .new(all: 0))
-    stack?.alignment = .leading
-    return stack
+  private func makeManualControlRow(
+    label text: String,
+    labelWidth: CGFloat? = nil,
+    control: NSView,
+    controlWidth: CGFloat? = nil,
+    height: CGFloat? = nil
+  )
+    -> AKManualStackView {
+    let rowSpacing: CGFloat = 6
+    let resolvedLabelWidth = labelWidth ?? innerWidth * 0.6
+    let label = makeLabel(text, width: resolvedLabelWidth)
+    let controlIntrinsic = control.intrinsicContentSize
+    let proposedControlWidth = ceil(
+      max(
+        controlWidth ?? ((control as? AKPopUpButton).map(popupWidth) ?? controlIntrinsic.width),
+        1
+      )
+    )
+    // 標籤、彈性空白與控件之間共兩道間距；控件寬不得超出行寬，
+    // 否則長選項之 `AKPopUpButton`（如 nullOnset 模式）會擊穿卡片右緣。
+    let maxControlWidth = max(1, innerWidth - resolvedLabelWidth - rowSpacing * 2)
+    let resolvedControlWidth = min(proposedControlWidth, maxControlWidth)
+    let resolvedControlHeight = ceil(max(controlIntrinsic.height, 1))
+    let rowHeight = max(height ?? 0, label.frame.height, resolvedControlHeight, 22)
+    let spacer = NSView(frame: NSRect(x: 0, y: 0, width: 0, height: 1))
+    return makeManualRow(
+      [
+        ManualItem(view: label, size: label.frame.size, flexible: false),
+        ManualItem(view: spacer, size: NSSize(width: 0, height: 1), flexible: true),
+        ManualItem(
+          view: control,
+          size: NSSize(width: resolvedControlWidth, height: resolvedControlHeight),
+          flexible: false
+        ),
+      ],
+      spacing: rowSpacing,
+      height: rowHeight
+    )
   }
 
-  private func identityRows() -> NSView? {
-    let labelWidth = contentWidth * 0.4
-    let fieldWidth = contentWidth - labelWidth - 6
-    _ = nameField.makeSimpleConstraint(.width, relation: .equal, value: fieldWidth)
-    _ = rawIDField.makeSimpleConstraint(.width, relation: .equal, value: fieldWidth)
+  private func makeRightAlignedColumn(
+    _ control: NSView,
+    width: CGFloat,
+    height: CGFloat,
+    controlSize: NSSize
+  )
+    -> AKManualStackView {
+    let spacer = NSView(frame: NSRect(x: 0, y: 0, width: 0, height: 1))
+    return makeManualRow(
+      [
+        ManualItem(view: spacer, size: NSSize(width: 0, height: 1), flexible: true),
+        ManualItem(view: control, size: controlSize, flexible: false),
+      ],
+      spacing: 0,
+      width: width,
+      height: height
+    )
+  }
+
+  private func makeRightAlignedLabel(
+    _ text: String,
+    width: CGFloat,
+    descriptive: Bool = true
+  )
+    -> AKLabelView {
+    makeLabel(text, width: width, descriptive: descriptive, alignment: .right)
+  }
+
+  private func identityRows() -> NSView {
+    let labelWidth = innerWidth * 0.4
+    let fieldWidth = innerWidth - labelWidth - 12
     // 欄位高度明示鎖定：`rawIDField` 用 11pt 等寬字，若不鎖高會隨 intrinsic 坍縮而裁字。
     nameField.fixedHeight = 22
     rawIDField.fixedHeight = 22
-    let nameRow = [makeRowLabel(DualpinEditorText.name, width: labelWidth), nameField]
-      .stack(.horizontal, spacing: 6)
-    let rawIDRow = [makeRowLabel(DualpinEditorText.rawID, width: labelWidth), rawIDField]
-      .stack(.horizontal, spacing: 6)
-    // 比照 SwiftUI 版之 `.font(.caption)`＋`.secondary`：小號字＋次級色。
-    let helpLabel = DualpinEditorText.rawIDHelp.makeNSLabel(descriptive: true, fixWidth: contentWidth)
-    return [nameRow, makeSeparator(), rawIDRow, helpLabel]
-      .compactMap { $0 }
-      .stack(.vertical, spacing: 4, insets: .new(all: 0))
-  }
-
-  private func templateRow() -> NSView? {
-    fillWidth(
-      [makeRowLabel(DualpinEditorText.template, width: contentWidth * 0.6), templatePopup]
-        .stack(.horizontal, spacing: 6)
+    let nameRow = makeManualControlRow(
+      label: DualpinEditorText.name,
+      labelWidth: labelWidth,
+      control: nameField,
+      controlWidth: fieldWidth
+    )
+    let rawIDRow = makeManualControlRow(
+      label: DualpinEditorText.rawID,
+      labelWidth: labelWidth,
+      control: rawIDField,
+      controlWidth: fieldWidth
+    )
+    let helpLabel = makeLabel(DualpinEditorText.rawIDHelp, width: innerWidth, descriptive: true)
+    return makeManualColumn(
+      [
+        (nameRow, nameRow.frame.height),
+        (makeSeparator(), 1),
+        (rawIDRow, rawIDRow.frame.height),
+        (helpLabel, helpLabel.frame.height),
+      ],
+      spacing: 4
     )
   }
 
-  private func nullOnsetRows() -> NSView? {
-    let modeRow = fillWidth(
-      [makeRowLabel(DualpinEditorText.nullOnsetMode, width: contentWidth * 0.6), nullOnsetModePopup]
-        .stack(.horizontal, spacing: 6)
-    )
-    return [modeRow, nullOnsetKeyDivider, nullOnsetKeyRow]
-      .compactMap { $0 }
-      .stack(.vertical, spacing: 4, insets: .new(all: 0))
+  private func templateRow() -> NSView {
+    makeManualControlRow(label: DualpinEditorText.template, control: templatePopup)
   }
 
-  private func keyboardPreview() -> NSView? {
-    let titleLabel = DualpinEditorText.keyboardPreview.makeNSLabel(fixWidth: contentWidth - 20)
-    // 兩側各夾一等寬之空白視圖，令鍵位格真正居中（比照 SwiftUI 版之
-    // `.frame(maxWidth: .infinity, alignment: .center)`）。不倚賴 `.equalSpacing`
-    // 去等分餘寬——它會依 hugging 優先級拉伸其中之一，結果仍偏右。
-    let gridWidth = keyboardGrid.intrinsicContentSize.width
-    let side = max(0, (contentWidth - gridWidth) / 2)
-    let leftSpacer = NSView()
-    let rightSpacer = NSView()
-    [leftSpacer, rightSpacer].forEach {
-      _ = $0.makeSimpleConstraint(.width, relation: .equal, value: side)
+  private func localizedTitleContent() -> NSView {
+    localizedTitleEditor
+  }
+
+  private func makeExplicitNullOnsetSection() -> NSView {
+    let editor = explicitNullOnsetEditor
+    return makeManualColumn(
+      [
+        (makeSeparator(), 1),
+        (editor, editor.intrinsicContentSize.height),
+      ],
+      spacing: 4
+    )
+  }
+
+  private func makeKeyInterceptionExplicitSection() -> NSView {
+    keyInterceptionHintLabel.preferredMaxLayoutWidth = innerWidth
+    let hintHeight = ceil(max(keyInterceptionHintLabel.intrinsicContentSize.height, 1))
+    let keysRow = keyInterceptionKeysRow
+    return makeManualColumn(
+      [
+        (makeSeparator(), 1),
+        (keysRow, keysRow.frame.height),
+        (keyInterceptionHintLabel, hintHeight),
+      ],
+      spacing: 4
+    )
+  }
+
+  private func nullOnsetSection(mode: DualpinNullOnsetMode) -> NSView {
+    var rows: [(NSView, CGFloat)] = [(nullOnsetModeRow, nullOnsetModeRow.frame.height)]
+    switch mode {
+    case .fixedKey:
+      rows.append((makeSeparator(), 1))
+      rows.append((nullOnsetKeyRow, nullOnsetKeyRow.frame.height))
+    case .explicit:
+      let section = makeExplicitNullOnsetSection()
+      rows.append((section, section.frame.height))
+    case .finalInitial, .finalInitialOrVerbatimDigraph:
+      break
     }
-    let centered = [leftSpacer, keyboardGrid, rightSpacer].stack(.horizontal, spacing: 0)
-    return [titleLabel, centered].compactMap { $0 }
-      .stack(.vertical, spacing: 4, insets: .new(all: 0))
+    return makeManualColumn(rows, spacing: 4)
   }
 
-  private func assignments() -> NSView? {
+  private func advancedBaseSection(keyInterceptionMode: DualpinKeyInterceptionMode) -> NSView {
+    var keyInterceptionRows: [(NSView, CGFloat)] = [
+      (keyInterceptionModeRow, keyInterceptionModeRow.frame.height),
+    ]
+    if keyInterceptionMode == .explicit {
+      let section = makeKeyInterceptionExplicitSection()
+      keyInterceptionRows.append((section, section.frame.height))
+    }
+    let keyInterceptionSection = makeManualColumn(keyInterceptionRows, spacing: 4)
+    let autoChopRow = autochopPolicyRow()
+    return makeManualColumn(
+      [
+        (keyInterceptionSection, keyInterceptionSection.frame.height),
+        (makeSeparator(), 1),
+        (autoChopRow, autoChopRow.frame.height),
+      ],
+      spacing: 4
+    )
+  }
+
+  private func autochopPolicyRow() -> NSView {
+    makeManualControlRow(label: DualpinEditorText.autochopPolicyMode, control: autochopPolicyPopup)
+  }
+
+  private func syncEditorsFromDraft() {
+    localizedTitleEditor.load(
+      entries: draft.localizedTitle.keys.sorted().map { ($0, draft.localizedTitle[$0] ?? "") }
+    )
+    explicitNullOnsetEditor.load(
+      entries: draft.nullOnsetExplicitTable.keys.sorted().map {
+        ($0, draft.nullOnsetExplicitTable[$0] ?? "")
+      }
+    )
+    overridesEditor.load(
+      entries: draft.overrides.keys.sorted().map { ($0, draft.overrides[$0] ?? "") }
+    )
+    aliasesEditor.load(
+      entries: draft.aliases.keys.sorted().map { ($0, draft.aliases[$0] ?? "") }
+    )
+    acknowledgedUnreachableEditor.load(
+      entries: draft.acknowledgedUnreachable.sorted().map { ($0, "") }
+    )
+  }
+
+  private func keyboardPreview() -> NSView {
+    let gridSize = keyboardGrid.intrinsicContentSize
+    let side = floor(max(0, (innerWidth - gridSize.width) / 2))
+    let rightSide = max(0, innerWidth - gridSize.width - side)
+    let leftSpacer = NSView(frame: NSRect(x: 0, y: 0, width: side, height: gridSize.height))
+    let rightSpacer = NSView(frame: NSRect(x: 0, y: 0, width: rightSide, height: gridSize.height))
+    return makeManualRow(
+      [
+        ManualItem(view: leftSpacer, size: NSSize(width: side, height: gridSize.height), flexible: false),
+        ManualItem(view: keyboardGrid, size: gridSize, flexible: false),
+        ManualItem(
+          view: rightSpacer,
+          size: NSSize(width: rightSide, height: gridSize.height),
+          flexible: false
+        ),
+      ],
+      spacing: 0,
+      height: gridSize.height
+    )
+  }
+
+  private func assignments() -> NSView {
     let tableLabelWidth = Self.assignmentTableLabelWidth
     let columnSpacing: CGFloat = 4
-    let syllableColumnWidth = contentWidth * 0.22
-    let keyColumnWidth = contentWidth * 0.22
+    let syllableColumnWidth = innerWidth * 0.22
+    let keyColumnWidth = innerWidth * 0.22
     let hintColumnWidth =
-      contentWidth - tableLabelWidth - syllableColumnWidth - keyColumnWidth - columnSpacing * 3
-    [initialHintLabel, finalHintLabel].forEach {
-      _ = $0.makeSimpleConstraint(.width, relation: .equal, value: hintColumnWidth)
-    }
-    let tableSpacer = NSView()
-    _ = tableSpacer.makeSimpleConstraint(.width, relation: .equal, value: tableLabelWidth)
-    let headerRow = [
-      tableSpacer,
-      makeColumn(
-        DualpinEditorText.assignmentSyllable.makeNSLabel(descriptive: true),
-        width: syllableColumnWidth
+      innerWidth - tableLabelWidth - syllableColumnWidth - keyColumnWidth - columnSpacing * 3
+    let tableSpacer = NSView(frame: NSRect(x: 0, y: 0, width: tableLabelWidth, height: 1))
+    let syllableHeader = makeRightAlignedLabel(
+      DualpinEditorText.assignmentSyllable,
+      width: syllableColumnWidth
+    )
+    let keyHeader = makeRightAlignedLabel(
+      DualpinEditorText.assignmentKey,
+      width: keyColumnWidth
+    )
+    let hintSpacer = NSView(frame: NSRect(x: 0, y: 0, width: hintColumnWidth, height: 1))
+    let headerHeight = max(syllableHeader.frame.height, keyHeader.frame.height, 1)
+    let headerRow = makeManualRow(
+      [
+        ManualItem(view: tableSpacer, size: NSSize(width: tableLabelWidth, height: 1), flexible: false),
+        ManualItem(
+          view: syllableHeader,
+          size: NSSize(width: syllableColumnWidth, height: syllableHeader.frame.height),
+          flexible: false
+        ),
+        ManualItem(
+          view: keyHeader,
+          size: NSSize(width: keyColumnWidth, height: keyHeader.frame.height),
+          flexible: false
+        ),
+        ManualItem(view: hintSpacer, size: NSSize(width: hintColumnWidth, height: 1), flexible: false),
+      ],
+      spacing: columnSpacing,
+      height: headerHeight
+    )
+    let rows: [(NSView, CGFloat)] = [
+      (headerRow, headerRow.frame.height),
+      (
+        assignmentRow(
+          table: .initials,
+          syllablePopup: initialSyllablePopup,
+          keyPopup: initialKeyPopup,
+          hintLabel: initialHintLabel,
+          widths: (tableLabelWidth, syllableColumnWidth, keyColumnWidth, hintColumnWidth),
+          spacing: columnSpacing
+        ),
+        22
       ),
-      makeColumn(
-        DualpinEditorText.assignmentKey.makeNSLabel(descriptive: true),
-        width: keyColumnWidth
+      (
+        assignmentRow(
+          table: .finals,
+          syllablePopup: finalSyllablePopup,
+          keyPopup: finalKeyPopup,
+          hintLabel: finalHintLabel,
+          widths: (tableLabelWidth, syllableColumnWidth, keyColumnWidth, hintColumnWidth),
+          spacing: columnSpacing
+        ),
+        22
       ),
-      NSView(),
     ]
-    .compactMap { $0 }
-    .stack(.horizontal, spacing: columnSpacing)
-    let rows: [NSView?] = [
-      headerRow,
-      assignmentRow(
-        table: .initials,
-        syllablePopup: initialSyllablePopup,
-        keyPopup: initialKeyPopup,
-        hintLabel: initialHintLabel,
-        widths: (tableLabelWidth, syllableColumnWidth, keyColumnWidth),
-        spacing: columnSpacing
-      ),
-      assignmentRow(
-        table: .finals,
-        syllablePopup: finalSyllablePopup,
-        keyPopup: finalKeyPopup,
-        hintLabel: finalHintLabel,
-        widths: (tableLabelWidth, syllableColumnWidth, keyColumnWidth),
-        spacing: columnSpacing
-      ),
-    ]
-    let stack = rows.compactMap { $0 }.stack(.vertical, spacing: 4, insets: .new(all: 0))
-    stack?.alignment = .leading
-    return stack
+    return makeManualColumn(rows, spacing: 4)
   }
 
   private func assignmentRow(
@@ -358,36 +767,185 @@ public final class DualpinSchemaEditorCocoa: NSView, NSTextFieldDelegate {
     syllablePopup: AKPopUpButton,
     keyPopup: AKPopUpButton,
     hintLabel: NSLabelView,
-    widths: (table: CGFloat, syllable: CGFloat, key: CGFloat),
+    widths: (table: CGFloat, syllable: CGFloat, key: CGFloat, hint: CGFloat),
     spacing: CGFloat
   )
-    -> NSView? {
+    -> NSView {
+    let tableLabel = makeLabel(DualpinEditorText.tableName(table), width: widths.table)
+    let syllableIntrinsic = syllablePopup.intrinsicContentSize
+    let syllableWidth = min(widths.syllable, max(popupWidth(syllablePopup), 1))
+    let syllableSize = NSSize(width: syllableWidth, height: ceil(max(syllableIntrinsic.height, 22)))
+    let syllableColumn = makeRightAlignedColumn(
+      syllablePopup,
+      width: widths.syllable,
+      height: 22,
+      controlSize: syllableSize
+    )
     let arrowLabel = NSAttributedString(string: "→").makeNSLabel()
-    let keyColumn = [arrowLabel, keyPopup].stack(.horizontal, spacing: 4)
-    return [
-      makeRowLabel(DualpinEditorText.tableName(table), width: widths.table),
-      makeColumn(syllablePopup, width: widths.syllable),
-      keyColumn.flatMap { makeColumn($0, width: widths.key) },
-      hintLabel,
+    let arrowSize = arrowLabel.intrinsicContentSize
+    let arrowHeight = ceil(max(arrowSize.height, 1))
+    arrowLabel.frame = NSRect(x: 0, y: 0, width: ceil(arrowSize.width), height: arrowHeight)
+    let arrowWidth = ceil(arrowSize.width)
+    let keyIntrinsic = keyPopup.intrinsicContentSize
+    let keyWidth = min(
+      max(widths.key - arrowWidth - 4, 1),
+      max(ceil(keyIntrinsic.width), 42)
+    )
+    let keySize = NSSize(width: keyWidth, height: ceil(max(keyIntrinsic.height, 22)))
+    let keySpacer = NSView(frame: NSRect(x: 0, y: 0, width: 0, height: 1))
+    let keyColumn = makeManualRow(
+      [
+        ManualItem(view: keySpacer, size: NSSize(width: 0, height: 1), flexible: true),
+        ManualItem(
+          view: arrowLabel,
+          size: NSSize(width: arrowWidth, height: arrowHeight),
+          flexible: false
+        ),
+        ManualItem(view: keyPopup, size: keySize, flexible: false),
+      ],
+      spacing: 4,
+      width: widths.key,
+      height: 22
+    )
+    hintLabel.preferredMaxLayoutWidth = widths.hint
+    let hintHeight = ceil(max(hintLabel.intrinsicContentSize.height, 1))
+    return makeManualRow(
+      [
+        ManualItem(view: tableLabel, size: tableLabel.frame.size, flexible: false),
+        ManualItem(
+          view: syllableColumn,
+          size: NSSize(width: widths.syllable, height: 22),
+          flexible: false
+        ),
+        ManualItem(view: keyColumn, size: NSSize(width: widths.key, height: 22), flexible: false),
+        ManualItem(
+          view: hintLabel,
+          size: NSSize(width: widths.hint, height: hintHeight),
+          flexible: false
+        ),
+      ],
+      spacing: spacing,
+      height: 22
+    )
+  }
+
+  private func validation() -> NSView {
+    let detailsWidth = ceil(max(detailsButton.intrinsicContentSize.width, 1))
+    let textWidth = max(innerWidth - detailsWidth - 8, 1)
+    summaryLabel.preferredMaxLayoutWidth = textWidth
+    codableLabel.preferredMaxLayoutWidth = textWidth
+    let summaryHeight = ceil(max(summaryLabel.intrinsicContentSize.height, 1))
+    let codableHeight = ceil(max(codableLabel.intrinsicContentSize.height, 1))
+    let textColumn = makeManualColumn(
+      [
+        (summaryLabel, summaryHeight),
+        (codableLabel, codableHeight),
+      ],
+      spacing: 2,
+      width: textWidth
+    )
+    let rowHeight = max(22, textColumn.frame.height)
+    return makeManualRow(
+      [
+        ManualItem(
+          view: detailsButton,
+          size: NSSize(width: detailsWidth, height: 22),
+          flexible: false
+        ),
+        ManualItem(
+          view: textColumn,
+          size: NSSize(width: textWidth, height: textColumn.frame.height),
+          flexible: false
+        ),
+      ],
+      spacing: 8,
+      height: rowHeight,
+      alignment: .leading
+    )
+  }
+
+  /// 手排堆疊為 frame 排版：10.9 上 `layoutSubtreeIfNeeded()` 不一定會叫到重建後之新視圖，
+  /// 故結構變動後由父到子顯式叫 `layout()`。
+  private func layoutManualHierarchy(_ view: NSView) {
+    if view is AKManualStackView || view is AKBox || view is DualpinEntryListCocoa {
+      view.layout()
+    }
+    view.subviews.forEach { layoutManualHierarchy($0) }
+  }
+
+  /// 以 `AKBox` 模擬 group-styled form：每張卡片含 10pt 內距，可選之分節標題列於卡外。
+  private func makeFormSection(title: String?, content: NSView) -> NSView {
+    let box = AKBox()
+    box.contentViewMargins = NSSize(width: Self.cardMargin, height: Self.cardMargin)
+    let contentHeight = max(content.frame.height, content.intrinsicContentSize.height)
+    content.frame = NSRect(x: 0, y: 0, width: innerWidth, height: contentHeight)
+    let boxHeight = contentHeight + Self.cardMargin * 2
+    box.frame = NSRect(x: 0, y: 0, width: contentWidth, height: boxHeight)
+    box.contentView = content
+    box.needsLayout = true
+    guard let title else { return box }
+    let header = makeLabel(title, width: innerWidth, descriptive: true)
+    return makeManualColumn(
+      [
+        (header, header.frame.height),
+        (box, boxHeight),
+      ],
+      spacing: 4,
+      width: contentWidth
+    )
+  }
+
+  /// 依現行內容手動重排整體文件高度（sheet 之捲動文件以 Auto Layout 釘齊本視圖）。
+  private func layoutContent() {
+    bodyStack.removeAllArrangedSubviews()
+    let nullMode = DualpinNullOnsetMode(draft.nullOnset)
+    let keyMode = DualpinKeyInterceptionMode(draft.keyInterception)
+    let identity = identityRows()
+    let template = templateRow()
+    let basicContent = makeManualColumn(
+      [
+        (identity, identity.frame.height),
+        (makeSeparator(), 1),
+        (template, template.frame.height),
+      ],
+      spacing: 4
+    )
+    let sections: [NSView] = [
+      makeFormSection(title: nil, content: basicContent),
+      makeFormSection(
+        title: DualpinEditorText.localizedTitleSection,
+        content: localizedTitleContent()
+      ),
+      makeFormSection(title: nil, content: nullOnsetSection(mode: nullMode)),
+      makeFormSection(title: DualpinEditorText.keyboardPreview, content: keyboardPreview()),
+      makeFormSection(title: nil, content: assignments()),
+      makeFormSection(
+        title: DualpinEditorText.advancedSection,
+        content: advancedBaseSection(keyInterceptionMode: keyMode)
+      ),
+      makeFormSection(title: DualpinEditorText.overridesSection, content: overridesEditor),
+      makeFormSection(title: DualpinEditorText.aliasesSection, content: aliasesEditor),
+      makeFormSection(
+        title: DualpinEditorText.unreachableSection,
+        content: acknowledgedUnreachableEditor
+      ),
+      makeFormSection(title: nil, content: validation()),
     ]
-    .compactMap { $0 }
-    .stack(.horizontal, spacing: spacing)
-  }
-
-  private func validation() -> NSView? {
-    let textColumn = [summaryLabel, codableLabel]
-      .compactMap { $0 }
-      .stack(.vertical, spacing: 2, insets: .new(all: 0))
-    textColumn?.alignment = .leading
-    let row = [detailsButton, textColumn].compactMap { $0 }.stack(.horizontal, spacing: 8)
-    row?.alignment = .top
-    return row
-  }
-
-  private func actionRow() -> NSView? {
-    // 尾端補一空白視圖：三顆按鈕先自成一疊（不隨容器寬平均散開），再由此空白視圖吃掉餘寬。
-    let buttons = [saveButton, exportButton, revertButton].stack(.horizontal, spacing: 8)
-    return fillWidth([buttons, NSView()].compactMap { $0 }.stack(.horizontal, spacing: 0))
+    for section in sections {
+      bodyStack.addArrangedSubview(
+        section,
+        size: NSSize(width: contentWidth, height: max(section.frame.height, 1))
+      )
+    }
+    let spacing = bodyStack.spacing
+    let totalHeight = sections.reduce(0) { $0 + max($1.frame.height, 1) }
+      + spacing * CGFloat(max(sections.count - 1, 0))
+    bodyStack.frame = NSRect(x: 0, y: 0, width: contentWidth, height: totalHeight)
+    bodyStack.needsLayout = true
+    bodyHeightConstraint?.constant = totalHeight
+    needsLayout = true
+    invalidateIntrinsicContentSize()
+    layoutManualHierarchy(bodyStack)
   }
 
   // MARK: 重繪
@@ -427,11 +985,23 @@ public final class DualpinSchemaEditorCocoa: NSView, NSTextFieldDelegate {
     if case let .explicit(table) = draft.nullOnset {
       explicitNullOnsetTable = table
     }
-    let isFixedKey = mode == .fixedKey
-    nullOnsetKeyDivider.isHidden = !isFixedKey
-    nullOnsetKeyRow?.isHidden = !isFixedKey
-    if let index = DualpinEditorKeyboard.allKeys.firstIndex(of: fixedNullOnsetKey) {
+    if let index = DualpinEditorKeyboard.assignableKeys.firstIndex(of: fixedNullOnsetKey) {
       nullOnsetKeyPopup.selectItem(at: index)
+    }
+
+    let keyInterceptionMode = DualpinKeyInterceptionMode(draft.keyInterception)
+    keyInterceptionModePopup.selectItem(
+      at: DualpinKeyInterceptionMode.allCases.firstIndex(of: keyInterceptionMode) ?? 0
+    )
+    if keyInterceptionKeysField.stringValue != explicitKeyInterceptionKeys {
+      keyInterceptionKeysField.stringValue = explicitKeyInterceptionKeys
+    }
+    keyInterceptionHintLabel.attributedStringValue = .init(
+      string: DualpinEditorText.keyInterceptionHint
+    )
+    keyInterceptionHintLabel.textColor = secondaryLabelColor
+    if let index = DualpinParser.AutochopPolicy.allCases.firstIndex(of: draft.autochopPolicy) {
+      autochopPolicyPopup.selectItem(at: index)
     }
 
     templatePopup.selectItem(at: DualpinSchemaTemplate.allCases.firstIndex(of: appliedTemplate) ?? 0)
@@ -444,8 +1014,7 @@ public final class DualpinSchemaEditorCocoa: NSView, NSTextFieldDelegate {
     summaryLabel.attributedStringValue = .init(string: DualpinEditorText.validationSummary(report))
     summaryLabel.textColor = report.isUsable ? labelColor : .red
     codableLabel.attributedStringValue = .init(string: DualpinEditorText.codableSummary(report))
-    saveButton.isEnabled = report.isUsable
-    exportButton.isEnabled = report.isUsable
+    onValidationChange?(report)
   }
 
   private func fill(popup: AKPopUpButton, titles: [String], selecting title: String?) {
@@ -456,7 +1025,7 @@ public final class DualpinSchemaEditorCocoa: NSView, NSTextFieldDelegate {
   }
 
   private func refreshKeyPopup(popup: AKPopUpButton, table: DualpinEditorTable, syllable: String) {
-    let titles = DualpinEditorKeyboard.allKeys.map { key in
+    let titles = DualpinEditorKeyboard.assignableKeys.map { key in
       let occupied = draft.syllables(atKey: key, in: table).filter { $0 != syllable }
       guard !occupied.isEmpty else { return DualpinEditorText.keyLabel(key) }
       return DualpinEditorText.keyLabel(key) + "　" + String(
@@ -466,7 +1035,7 @@ public final class DualpinSchemaEditorCocoa: NSView, NSTextFieldDelegate {
     }
     fill(popup: popup, titles: titles, selecting: nil)
     guard let key = draft.key(ofSyllable: syllable, in: table),
-          let index = DualpinEditorKeyboard.allKeys.firstIndex(of: key)
+          let index = DualpinEditorKeyboard.assignableKeys.firstIndex(of: key)
     else { return }
     popup.selectItem(at: index)
   }
@@ -482,13 +1051,8 @@ public final class DualpinSchemaEditorCocoa: NSView, NSTextFieldDelegate {
   }
 
   private func setStatus(_ text: String) {
-    statusLabel.attributedStringValue = .init(string: text)
-    statusLabel.textColor = secondaryLabelColor
-    // 比照 SwiftUI 版：無話可說時不留空行。
-    statusLabel.isHidden = text.isEmpty
+    onStatusChange?(text.isEmpty ? nil : text)
   }
-
-  // MARK: 起稿與動作
 
   private func loadFromPreferences() {
     let schemaURL = DualpinSchemaStore.currentSchemaURLString
@@ -506,10 +1070,17 @@ public final class DualpinSchemaEditorCocoa: NSView, NSTextFieldDelegate {
     } else {
       explicitNullOnsetTable = [:]
     }
+    if case let .explicit(keys) = draft.keyInterception {
+      explicitKeyInterceptionKeys = String(keys.sorted())
+    } else {
+      explicitKeyInterceptionKeys = ""
+    }
     selectedInitialSyllable = draft.syllables(in: .initials).first ?? ""
     selectedFinalSyllable = draft.syllables(in: .finals).first ?? ""
+    syncEditorsFromDraft()
     setStatus("")
     refreshUI()
+    layoutContent()
   }
 
   private func applyTemplate(_ template: DualpinSchemaTemplate) {
@@ -529,19 +1100,28 @@ public final class DualpinSchemaEditorCocoa: NSView, NSTextFieldDelegate {
     } else {
       explicitNullOnsetTable = [:]
     }
+    if case let .explicit(keys) = draft.keyInterception {
+      explicitKeyInterceptionKeys = String(keys.sorted())
+    } else {
+      explicitKeyInterceptionKeys = ""
+    }
+    syncEditorsFromDraft()
     setStatus("")
     refreshUI()
+    layoutContent()
   }
 
+  /// 切換範本之確認：明確告知會覆蓋目前草稿，且尚未存檔之變更將遺失。
   private func confirmTemplate(_ template: DualpinSchemaTemplate) {
     let alert = NSAlert()
-    alert.messageText = DualpinEditorText.template
-    alert.informativeText = DualpinEditorText.templateName(template)
-    alert.addButton(withTitle: "i18n:Common.OK".i18n)
+    alert.messageText = DualpinEditorText.templateApplyTitle(template)
+    alert.informativeText = DualpinEditorText.templateApplyMessage
+    alert.addButton(withTitle: DualpinEditorText.templateApplyButton)
     alert.addButton(withTitle: "i18n:Common.Cancel".i18n)
-    alert.beginSheetModal(at: CtlSettingsCocoa.shared?.window) { [weak self] response in
+    alert.beginSheetModal(at: window ?? CtlSettingsCocoa.shared?.window) { [weak self] response in
       guard let self else { return }
       guard response == .alertFirstButtonReturn else {
+        // 取消：把範本 popup 還原為目前實際套用之範本，草稿不動。
         refreshUI()
         return
       }
@@ -556,7 +1136,7 @@ public final class DualpinSchemaEditorCocoa: NSView, NSTextFieldDelegate {
   /// 盒遂在 macOS 10.9 上恆坍縮成一條線。改以 sheet 呈現，避開此一依賴 AppKit 版面時機的寫法。
   /// 明細行數不定（錯誤＋警告），故用可捲動之 accessory view，不塞 `informativeText`。
   @objc
-  private func showValidationDetails(_: NSButton) {
+  private func showValidationDetails(_: AKButton) {
     let report = lastValidationReport ?? draft.validateReport()
     let lines = [DualpinEditorText.validationSummary(report), DualpinEditorText.codableSummary(report)]
       + (report.errors + report.warnings).map(DualpinEditorText.issueLine)
@@ -565,7 +1145,7 @@ public final class DualpinSchemaEditorCocoa: NSView, NSTextFieldDelegate {
     alert.messageText = DualpinEditorText.validationDetails
     alert.addButton(withTitle: "i18n:Common.OK".i18n)
     alert.accessoryView = makeValidationDetailsView(text: lines.joined(separator: "\n"))
-    alert.beginSheetModal(at: CtlSettingsCocoa.shared?.window)
+    alert.beginSheetModal(at: window ?? CtlSettingsCocoa.shared?.window)
   }
 
   /// 校驗明細之可捲動唯讀文字區。
@@ -604,13 +1184,13 @@ public final class DualpinSchemaEditorCocoa: NSView, NSTextFieldDelegate {
   }
 
   @objc
-  private func nameFieldCommitted(_ sender: NSTextField) {
+  private func nameFieldCommitted(_ sender: AKTextField) {
     draft.updateTitle(String(sender.stringValue.prefix(32)))
     refreshUI()
   }
 
   @objc
-  private func rawIDFieldCommitted(_ sender: NSTextField) {
+  private func rawIDFieldCommitted(_ sender: AKTextField) {
     draft.updateRawID(sender.stringValue)
     refreshUI()
   }
@@ -636,12 +1216,43 @@ public final class DualpinSchemaEditorCocoa: NSView, NSTextFieldDelegate {
     draft.updateNullOnset(
       mode.policy(fixedKey: fixedNullOnsetKey, explicitTable: explicitNullOnsetTable)
     )
+    if mode == .explicit {
+      explicitNullOnsetEditor.load(
+        entries: draft.nullOnsetExplicitTable.keys.sorted().map {
+          ($0, draft.nullOnsetExplicitTable[$0] ?? "")
+        }
+      )
+    }
+    refreshUI()
+    layoutContent()
+  }
+
+  @objc
+  private func keyInterceptionModeChanged(_ sender: AKPopUpButton) {
+    let index = sender.indexOfSelectedItem
+    guard DualpinKeyInterceptionMode.allCases.indices.contains(index) else { return }
+    let newMode = DualpinKeyInterceptionMode.allCases[index]
+    if case let .explicit(keys) = draft.keyInterception {
+      explicitKeyInterceptionKeys = String(keys.sorted())
+    }
+    draft.updateKeyInterception(
+      newMode.policy(explicitKeys: Set(explicitKeyInterceptionKeys))
+    )
+    refreshUI()
+    layoutContent()
+  }
+
+  @objc
+  private func autochopPolicyChanged(_ sender: AKPopUpButton) {
+    let index = sender.indexOfSelectedItem
+    guard DualpinParser.AutochopPolicy.allCases.indices.contains(index) else { return }
+    draft.updateAutochopPolicy(DualpinParser.AutochopPolicy.allCases[index])
     refreshUI()
   }
 
   @objc
   private func nullOnsetKeyChanged(_ sender: AKPopUpButton) {
-    let keys = DualpinEditorKeyboard.allKeys
+    let keys = DualpinEditorKeyboard.assignableKeys
     let index = sender.indexOfSelectedItem
     guard keys.indices.contains(index) else { return }
     fixedNullOnsetKey = keys[index]
@@ -669,7 +1280,7 @@ public final class DualpinSchemaEditorCocoa: NSView, NSTextFieldDelegate {
 
   @objc
   private func initialKeyChanged(_ sender: AKPopUpButton) {
-    let keys = DualpinEditorKeyboard.allKeys
+    let keys = DualpinEditorKeyboard.assignableKeys
     let index = sender.indexOfSelectedItem
     guard keys.indices.contains(index) else { return }
     draft.assign(key: keys[index], toSyllable: selectedInitialSyllable, in: .initials)
@@ -678,73 +1289,11 @@ public final class DualpinSchemaEditorCocoa: NSView, NSTextFieldDelegate {
 
   @objc
   private func finalKeyChanged(_ sender: AKPopUpButton) {
-    let keys = DualpinEditorKeyboard.allKeys
+    let keys = DualpinEditorKeyboard.assignableKeys
     let index = sender.indexOfSelectedItem
     guard keys.indices.contains(index) else { return }
     draft.assign(key: keys[index], toSyllable: selectedFinalSyllable, in: .finals)
     refreshUI()
-  }
-
-  @objc
-  private func revertDraft(_ sender: Any?) {
-    loadFromPreferences()
-  }
-
-  @objc
-  private func saveDraft(_ sender: Any?) {
-    let outcome = DualpinSchemaStore.save(draft.parser, schemaURLString: draft.schemaURLString)
-    guard case .success = outcome else {
-      setStatus(DualpinEditorText.statusText(outcome))
-      return
-    }
-    if let saved = DualpinSchemaStore.currentParser {
-      draft = DualpinSchemaDraft(
-        parser: saved,
-        schemaURLString: DualpinSchemaStore.currentSchemaURLString
-      )
-      appliedTemplate = .current
-    }
-    refreshUI()
-    setStatus(DualpinEditorText.statusText(outcome))
-    onChange?()
-  }
-
-  // MARK: 匯出
-
-  @objc
-  private func exportSchema(_ sender: Any?) {
-    guard let text = DualpinSchemaStore.serialize(
-      draft.parser,
-      schemaURLString: draft.schemaURLString
-    )
-    else {
-      setStatus(DualpinEditorText.exportFailedText(reason: ""))
-      return
-    }
-    guard #available(macOS 10.13, *) else {
-      // macOS 10.12 與更早版本（ComDlg32 不可用）：不開面板，改走路徑傾印。
-      exportSchemaToFileDump(text)
-      return
-    }
-    let dlgSave = NSSavePanel()
-    dlgSave.title = DualpinEditorText.export
-    dlgSave.nameFieldStringValue = DualpinEditorText.suggestedFileName(rawTitle: draft.rawTitle)
-    if #unavailable(macOS 11) {
-      dlgSave.allowedFileTypes = ["json"]
-    } else {
-      dlgSave.allowedContentTypes = [.json]
-    }
-    let window = CtlSettingsCocoa.shared?.window
-    dlgSave.beginSheetModal(at: window) { [weak self] result in
-      guard let self else { return }
-      guard result == .OK, let url = dlgSave.url else { return }
-      do {
-        try text.write(to: url, atomically: true, encoding: .utf8)
-        setStatus(DualpinEditorText.exportSucceededText(destination: url.path))
-      } catch {
-        setStatus(DualpinEditorText.exportFailedText(reason: error.localizedDescription))
-      }
-    }
   }
 
   private func exportSchemaToFileDump(_ text: String) {
@@ -902,5 +1451,277 @@ internal final class DualpinEditorKeyboardGridCocoa: NSView {
     if annotation.isUnusedTableKey { return NSColor.orange.withAlphaComponent(0.10) }
     if annotation.isUsedByAnyCode { return NSColor.gray.withAlphaComponent(0.08) }
     return .clear
+  }
+}
+
+// MARK: - DualpinEntryListCocoa
+
+/// 可增刪、可逐列編輯之鍵值清單。`hasValue == false` 時為單欄清單（詞幹集合）。
+///
+/// 已加入列之首欄（音節／詞幹／語系代碼）與 SwiftUI 版一致為唯讀身分鍵，只顯示不可就地改寫；
+/// 值欄與「新增列」之欄位仍可編輯。以 `AKManualStackView` 手排；僅在新增／移除／外部載入時
+/// 重建列，逐鍵編輯只回呼 `onChange`，不重建列，免得輸入途中失去焦點。
+private final class DualpinEntryListCocoa: NSView, NSTextFieldDelegate {
+  // MARK: Lifecycle
+
+  init(
+    width: CGFloat,
+    hasValue: Bool,
+    keyTitle: String,
+    valueTitle: String?,
+    onChange: @escaping ([(String, String)], Bool) -> ()
+  ) {
+    self.width = width
+    self.hasValue = hasValue
+    self.keyTitle = keyTitle
+    self.valueTitle = valueTitle
+    self.onChange = onChange
+    super.init(frame: .zero)
+    configureFields()
+    rebuildContent()
+  }
+
+  @available(*, unavailable)
+  required init?(coder _: NSCoder) {
+    fatalError("init(coder:) is not supported.")
+  }
+
+  // MARK: Internal
+
+  override var intrinsicContentSize: NSSize {
+    NSSize(width: width, height: totalHeight)
+  }
+
+  override func layout() {
+    super.layout()
+    contentStack?.frame = bounds
+  }
+
+  func load(entries: [(String, String)]) {
+    rows = entries.map { makeRow(key: $0.0, value: $0.1) }
+    rebuildContent()
+    newKeyField.stringValue = ""
+    if hasValue { newValueField.stringValue = "" }
+  }
+
+  func controlTextDidChange(_ obj: Notification) {
+    guard let field = obj.object as? NSTextField else { return }
+    if field === newKeyField || field === newValueField { return }
+    guard rows.contains(where: { $0.valueField === field }) else { return }
+    emit(structuralChange: false)
+  }
+
+  // MARK: Private
+
+  private struct Row {
+    let keyLabel: AKLabelView
+    let valueField: AKTextField?
+    let removeButton: AKButton
+  }
+
+  private let width: CGFloat
+  private let hasValue: Bool
+  private let keyTitle: String
+  private let valueTitle: String?
+  private let onChange: ([(String, String)], Bool) -> ()
+  private let spacing: CGFloat = 4
+  private let buttonWidth: CGFloat = 56
+  private let fieldHeight: CGFloat = 22
+
+  private var rows: [Row] = []
+  private var headerHeight: CGFloat = 15
+  private var contentStack: AKManualStackView?
+  private let newKeyField = AKTextField()
+  private let newValueField = AKTextField()
+  private lazy var addButton = AKButton(
+    verbatim: DualpinEditorText.addEntry,
+    target: self,
+    action: #selector(addEntry(_:))
+  )
+
+  private var keyFieldWidth: CGFloat {
+    if hasValue {
+      return max(40, (width - buttonWidth - spacing * 2) * 0.42)
+    }
+    return max(40, width - buttonWidth - spacing)
+  }
+
+  private var valueFieldWidth: CGFloat {
+    guard hasValue else { return 0 }
+    return max(40, width - buttonWidth - spacing * 2 - keyFieldWidth)
+  }
+
+  private var rowsHeight: CGFloat {
+    guard !rows.isEmpty else { return 0 }
+    return CGFloat(rows.count) * fieldHeight + CGFloat(rows.count - 1) * spacing
+  }
+
+  private var totalHeight: CGFloat {
+    headerHeight + 4 + rowsHeight + 4 + fieldHeight
+  }
+
+  private func configureFields() {
+    configureField(newKeyField, monospaced: true)
+    if hasValue {
+      configureField(newValueField, monospaced: false)
+    }
+  }
+
+  private func configureField(_ field: AKTextField, monospaced: Bool) {
+    field.delegate = self
+    field.fixedHeight = fieldHeight
+    if monospaced {
+      field.font = NSFont.userFixedPitchFont(ofSize: NSFont.smallSystemFontSize)
+    }
+  }
+
+  private func rebuildContent() {
+    if let old = contentStack {
+      old.removeAllArrangedSubviews()
+      old.removeFromSuperview()
+    }
+    let headerRow = makeHeaderRow()
+    let rowsColumn = AKManualStackView(.vertical, spacing: spacing)
+    rowsColumn.crossAlignment = .leading
+    for (index, row) in rows.enumerated() {
+      row.removeButton.tag = index
+      let rowStack = makeRowStack(row)
+      rowsColumn.addArrangedSubview(rowStack, size: NSSize(width: width, height: fieldHeight))
+    }
+    rowsColumn.frame = NSRect(x: 0, y: 0, width: width, height: rowsHeight)
+    let addRow = makeAddRow()
+    let content = AKManualStackView(.vertical, spacing: 4)
+    content.crossAlignment = .leading
+    content.addArrangedSubview(headerRow, size: NSSize(width: width, height: headerHeight))
+    content.addArrangedSubview(rowsColumn, size: NSSize(width: width, height: rowsHeight))
+    content.addArrangedSubview(addRow, size: NSSize(width: width, height: fieldHeight))
+    let height = totalHeight
+    content.frame = NSRect(x: 0, y: 0, width: width, height: height)
+    frame.size = NSSize(width: width, height: height)
+    addSubview(content)
+    contentStack = content
+    needsLayout = true
+    invalidateIntrinsicContentSize()
+  }
+
+  private func makeHeaderRow() -> AKManualStackView {
+    let keyLabel = keyTitle.makeNSLabel(descriptive: true, fixWidth: keyFieldWidth)
+    var height = ceil(max(keyLabel.intrinsicContentSize.height, 1))
+    var valueLabel: NSLabelView?
+    if hasValue, let valueTitle {
+      let label = valueTitle.makeNSLabel(descriptive: true, fixWidth: valueFieldWidth)
+      valueLabel = label
+      height = max(height, ceil(max(label.intrinsicContentSize.height, 1)))
+    }
+    headerHeight = height
+    let row = AKManualStackView(.horizontal, spacing: spacing)
+    row.crossAlignment = .center
+    row.addArrangedSubview(
+      keyLabel,
+      size: NSSize(width: keyFieldWidth, height: height)
+    )
+    if let valueLabel {
+      row.addArrangedSubview(
+        valueLabel,
+        size: NSSize(width: valueFieldWidth, height: height)
+      )
+    }
+    let spacer = NSView(frame: NSRect(x: 0, y: 0, width: buttonWidth, height: height))
+    row.addArrangedSubview(spacer, size: NSSize(width: buttonWidth, height: height))
+    row.frame = NSRect(x: 0, y: 0, width: width, height: height)
+    return row
+  }
+
+  private func makeRow(key: String, value: String) -> Row {
+    // 已加入之清單項目的首欄（音節／詞幹／語系代碼）係身分鍵，與 SwiftUI 版一致只顯示、
+    // 不開放就地改寫；欲改鍵名請移除後重新加入。
+    let keyFont = NSFont.userFixedPitchFont(ofSize: NSFont.smallSystemFontSize)
+      ?? NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
+    let keyLabel = NSAttributedString(string: key, attributes: [.font: keyFont])
+      .makeNSLabel(fixWidth: keyFieldWidth)
+    var valueField: AKTextField?
+    if hasValue {
+      let field = AKTextField()
+      configureField(field, monospaced: false)
+      field.stringValue = value
+      valueField = field
+    }
+    let removeButton = AKButton(
+      verbatim: DualpinEditorText.removeEntry,
+      target: self,
+      action: #selector(removeEntry(_:))
+    )
+    return Row(keyLabel: keyLabel, valueField: valueField, removeButton: removeButton)
+  }
+
+  private func makeRowStack(_ row: Row) -> AKManualStackView {
+    let stack = AKManualStackView(.horizontal, spacing: spacing)
+    stack.crossAlignment = .center
+    let keyHeight = ceil(max(row.keyLabel.intrinsicContentSize.height, 1))
+    stack.addArrangedSubview(
+      row.keyLabel,
+      size: NSSize(width: keyFieldWidth, height: keyHeight)
+    )
+    if let valueField = row.valueField {
+      stack.addArrangedSubview(
+        valueField,
+        size: NSSize(width: valueFieldWidth, height: fieldHeight)
+      )
+    }
+    stack.addArrangedSubview(
+      row.removeButton,
+      size: NSSize(width: buttonWidth, height: fieldHeight)
+    )
+    stack.frame = NSRect(x: 0, y: 0, width: width, height: fieldHeight)
+    return stack
+  }
+
+  private func makeAddRow() -> AKManualStackView {
+    let stack = AKManualStackView(.horizontal, spacing: spacing)
+    stack.crossAlignment = .center
+    stack.addArrangedSubview(
+      newKeyField,
+      size: NSSize(width: keyFieldWidth, height: fieldHeight)
+    )
+    if hasValue {
+      stack.addArrangedSubview(
+        newValueField,
+        size: NSSize(width: valueFieldWidth, height: fieldHeight)
+      )
+    }
+    stack.addArrangedSubview(
+      addButton,
+      size: NSSize(width: buttonWidth, height: fieldHeight)
+    )
+    stack.frame = NSRect(x: 0, y: 0, width: width, height: fieldHeight)
+    return stack
+  }
+
+  private func emit(structuralChange: Bool) {
+    let entries = rows.map { row -> (String, String) in
+      (row.keyLabel.attributedStringValue.string, row.valueField?.stringValue ?? "")
+    }
+    onChange(entries, structuralChange)
+  }
+
+  @objc
+  private func addEntry(_: Any?) {
+    let key = newKeyField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !key.isEmpty else { return }
+    let value = hasValue ? newValueField.stringValue : ""
+    rows.append(makeRow(key: key, value: value))
+    newKeyField.stringValue = ""
+    if hasValue { newValueField.stringValue = "" }
+    rebuildContent()
+    emit(structuralChange: true)
+  }
+
+  @objc
+  private func removeEntry(_ sender: AKButton) {
+    let index = sender.tag
+    guard rows.indices.contains(index) else { return }
+    rows.remove(at: index)
+    rebuildContent()
+    emit(structuralChange: true)
   }
 }
