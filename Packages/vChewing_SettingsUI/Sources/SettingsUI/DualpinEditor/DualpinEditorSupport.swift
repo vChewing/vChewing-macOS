@@ -24,30 +24,38 @@ public enum DualpinEditorKeyboard {
 
 // MARK: - DualpinNullOnsetMode
 
-/// 零聲母政策之「界面可編輯」形。引擎之 `.fixedKey(_:)` 另帶一鍵值，故不對位。
+/// 零聲母政策之「界面可編輯」形。引擎之 `.fixedKey(_:)` 與 `.explicit(_:)` 另帶資料，
+/// 故不與其關聯值一一對位。
 public enum DualpinNullOnsetMode: String, CaseIterable, Sendable {
   case fixedKey
   case finalInitial
   case finalInitialOrVerbatimDigraph
+  case explicit
 
   // MARK: Lifecycle
 
-  /// 自引擎之政策對位。`.fixedKey(_:)` 一律視作 `.fixedKey`。
+  /// 自引擎之政策對位。`.fixedKey(_:)` 一律視作 `.fixedKey`；`.explicit(_:)` 視作 `.explicit`。
   public init(_ policy: DualpinParser.NullOnsetPolicy) {
     switch policy {
     case .fixedKey: self = .fixedKey
     case .finalInitial: self = .finalInitial
     case .finalInitialOrVerbatimDigraph: self = .finalInitialOrVerbatimDigraph
+    case .explicit: self = .explicit
     }
   }
 
   // MARK: Public
 
-  public func policy(fixedKey: Character) -> DualpinParser.NullOnsetPolicy {
+  public func policy(
+    fixedKey: Character,
+    explicitTable: [String: String] = [:]
+  )
+    -> DualpinParser.NullOnsetPolicy {
     switch self {
     case .fixedKey: return .fixedKey(fixedKey)
     case .finalInitial: return .finalInitial
     case .finalInitialOrVerbatimDigraph: return .finalInitialOrVerbatimDigraph
+    case .explicit: return .explicit(explicitTable)
     }
   }
 }
@@ -185,6 +193,7 @@ public enum DualpinEditorText {
     case .blank: return templateNone
     case .microsoft: return DualpinParser.mspy.title(forLocaleTag: currentLocaleTag)
     case .gbt17: return DualpinParser.gbt17.title(forLocaleTag: currentLocaleTag)
+    case .shoudao: return DualpinParser.shoudao.title(forLocaleTag: currentLocaleTag)
     case .current: return templateCurrent
     }
   }
@@ -204,6 +213,8 @@ public enum DualpinEditorText {
     case .finalInitial: return "i18n:Settings.DualpinEditor.NullOnset.FinalInitial".i18n
     case .finalInitialOrVerbatimDigraph:
       return "i18n:Settings.DualpinEditor.NullOnset.FinalInitialOrVerbatimDigraph".i18n
+    case .explicit:
+      return "i18n:Settings.DualpinEditor.NullOnset.Explicit".i18n
     }
   }
 

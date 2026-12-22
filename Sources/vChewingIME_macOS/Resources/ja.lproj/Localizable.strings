@@ -138,6 +138,7 @@
 "i18n:KeyboardLayout.DualpinCustom" = "カスタム双拼方案";
 "i18n:KeyboardLayout.DualpinGBT17" = "GB/T 34947-2017";
 "i18n:KeyboardLayout.DualpinMSPY" = "Microsoft";
+"i18n:KeyboardLayout.DualpinShoudao" = "首道双弁";
 "i18n:KeyboardLayout.Eten26" = "倚天形忘れ配列 (26 キー)";
 "i18n:KeyboardLayout.EtenTraditional" = "倚天伝統配列";
 "i18n:KeyboardLayout.EtenTraditionalShort" = "倚天伝統";
@@ -277,6 +278,7 @@
 "i18n:Settings.DualpinEditor.Keyboard.UnusedKey" = "このキーはどのコードにも使われていません";
 "i18n:Settings.DualpinEditor.Name" = "名称:";
 "i18n:Settings.DualpinEditor.NamePlaceholder" = "方案名を入力";
+"i18n:Settings.DualpinEditor.NullOnset.Explicit" = "音節ごとの個別指定";
 "i18n:Settings.DualpinEditor.NullOnset.FinalInitial" = "母音の最初の字のキー";
 "i18n:Settings.DualpinEditor.NullOnset.FinalInitialOrVerbatimDigraph" = "母音の最初の字のキー（2 字の母音は完全拼音）";
 "i18n:Settings.DualpinEditor.NullOnset.FixedKey" = "固定式ゼロ声母";
@@ -590,7 +592,7 @@
 "i18n:UserDef.kKanjiConversionPreferences.description" = "漢字変換モードを現代繁体／康熙／JIS の間で循環します。この設定は繁体中文出力モードでのみ有効です。「現代繁体字」はすなわち変換なし——康熙・JIS 字形を適用せず、標準の繁体字で出力します。";
 "i18n:UserDef.kKanjiConversionPreferences.shortTitle" = "漢字変換モード:";
 "i18n:UserDef.kKeepReadingUponCompositionError.shortTitle" = "効かぬ音読みを BackSpace で再編集";
-"i18n:UserDef.kKeyboardParser4Dualpin.description" = "弁音入力時に使用する双拼方案（内蔵の二種と、ユーザーが用意したカスタム方案）を指定します。本設定は「双拼を有効にする」がオンの場合にのみ作用します。";
+"i18n:UserDef.kKeyboardParser4Dualpin.description" = "弁音入力時に使用する双拼方案（内蔵の三種と、ユーザーが用意したカスタム方案）を指定します。本設定は「双拼を有効にする」がオンの場合にのみ作用します。";
 "i18n:UserDef.kKeyboardParser4Dualpin.shortTitle" = "双拼方案:";
 "i18n:UserDef.kKeyboardParser4Pinyin.description" = "弁音モードで使用する弁音入力の種類を指定します。弁音入力モードでは、現在位置の前後 ±10 の走査範囲内にある各音読み単位の可能な読み数の積（デカルト積の規模）が予算（625）を超える場合、組字エンジンに「最大 4 読み」の候補組字上限が適用され、デカルト積による処理の停滞を防ぎます。声調付きの完全表記、およびデカルト積の規模が予算内に収まる入力（声調なしの 4 音節以下の組み合わせを含む）には、この上限は適用されません。";
 "i18n:UserDef.kKeyboardParser4Pinyin.shortTitle" = "弁音入力種類:";

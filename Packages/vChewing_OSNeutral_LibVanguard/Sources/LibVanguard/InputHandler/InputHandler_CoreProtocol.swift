@@ -499,7 +499,7 @@ extension InputHandlerProtocol {
     case .ofWadeGilesPinyin: return .ofWadeGilesPinyin
     // 雙拼之組音區恆為漢語拼音：雙拼方案之選擇另由 `prefs.keyboardParser4Dualpin` 與
     // `prefs.dualpinSchemaJSON` 承載（見 `currentKeyboardParserType`）。
-    case .ofDualpinCustom, .ofDualpinGBT17, .ofDualpinMSPY: return .ofHanyuPinyin
+    case .ofDualpinCustom, .ofDualpinGBT17, .ofDualpinMSPY, .ofDualpinShoudao: return .ofHanyuPinyin
     }
   }
 

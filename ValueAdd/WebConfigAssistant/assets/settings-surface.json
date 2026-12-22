@@ -234,6 +234,11 @@
         "name": "ofDualpinGBT17",
         "value": 202,
         "i18nKey": "i18n:KeyboardLayout.DualpinGBT17"
+      },
+      {
+        "name": "ofDualpinShoudao",
+        "value": 203,
+        "i18nKey": "i18n:KeyboardLayout.DualpinShoudao"
       }
     ]
   }

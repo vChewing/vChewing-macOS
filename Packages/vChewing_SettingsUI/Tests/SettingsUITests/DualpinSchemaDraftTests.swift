@@ -33,14 +33,12 @@ final class DualpinSchemaDraftTests {
 
   // MARK: - ① 範本
 
-  /// 空白範本＝兩內建方案兩表之聯集，且零聲母為固定式 `o`。
+  /// 空白範本＝三內建方案兩表之聯集，且零聲母為固定式 `o`。
   @Test
   func testBlankTemplateMergesTheBuiltinTables() {
     let draft = DualpinSchemaDraft.make(template: .blank, current: nil)
-    let mergedInitials = Set(DualpinParser.mspy.initials.keys)
-      .union(DualpinParser.gbt17.initials.keys)
-    let mergedFinals = Set(DualpinParser.mspy.finals.keys)
-      .union(DualpinParser.gbt17.finals.keys)
+    let mergedInitials = Set(DualpinParser.builtinParsers.flatMap { $0.initials.keys })
+    let mergedFinals = Set(DualpinParser.builtinParsers.flatMap { $0.finals.keys })
     #expect(Set(draft.initials.keys) == mergedInitials)
     #expect(Set(draft.finals.keys) == mergedFinals)
     #expect(draft.nullOnset == .fixedKey("o"))
@@ -68,6 +66,28 @@ final class DualpinSchemaDraftTests {
     let report = named.validateReport()
     #expect(report.isUsable)
     #expect(report.errors.isEmpty)
+  }
+
+  /// 首道雙拼範本保留其逐音節零聲母表；名稱留白與 `rawID` 改發後可通過校驗。
+  @Test
+  func testShoudaoTemplatePreservesExplicitNullOnset() throws {
+    let draft = DualpinSchemaDraft.make(template: .shoudao, current: nil)
+    #expect(draft.initials == DualpinParser.shoudao.initials)
+    #expect(draft.finals == DualpinParser.shoudao.finals)
+    #expect(draft.nullOnset == DualpinParser.shoudao.nullOnset)
+    #expect(draft.rawTitle.isEmpty)
+    #expect(draft.rawID == "dualPin.User.Custom")
+    var named = draft
+    named.updateTitle("My Shoudao")
+    let report = named.validateReport()
+    #expect(report.isUsable)
+    #expect(report.errors.isEmpty)
+    #expect(DualpinNullOnsetMode(DualpinParser.shoudao.nullOnset) == .explicit)
+    #expect(
+      DualpinNullOnsetMode.explicit.policy(
+        fixedKey: "o", explicitTable: ["e": "ue"]
+      ) == .explicit(["e": "ue"])
+    )
   }
 
   /// 無現行自訂方案時，「目前自訂」範本退為空白範本。

@@ -996,4 +996,49 @@ extension LibVanguardTestsRoot.InputHandlerTests {
       }
     }
   }
+
+  // MARK: - 首道雙拼（P413）
+
+  /// 首道雙拼之方案槽可選、且其零聲母特例（e → `ue`、ei → `ui`、eng → `uf`）與一般碼
+  /// （zhong → `vh`）皆循同一雙拼路徑成碼。`lvan` 於原方案未定義，由校驗以 W1 記之。
+  @Test("IH-Dualpin-019 The Shoudao scheme resolves and composes its zero-onset codes")
+  func test_IH_Dualpin_019_ShoudaoSchemeComposes() throws {
+    guard let testHandler, let testSession else {
+      Issue.record("testHandler and testSession at least one of them is nil.")
+      return
+    }
+    clearTestPOM()
+    var reportedErrors: [String] = []
+    testHandler.errorCallback = { reportedErrors.append($0) }
+    let originalFurious = testHandler.prefs.furiousTypingEnabled4Pinyin
+    defer {
+      testHandler.prefs.furiousTypingEnabled4Pinyin = originalFurious
+      testHandler.errorCallback = nil
+      deactivateDualpin()
+    }
+    testSession.resetInputHandler(forceComposerCleanup: true)
+    activateDualpin(keyboardParserRawValue: KeyboardParser.ofDualpinShoudao.rawValue)
+    testHandler.prefs.furiousTypingEnabled4Pinyin = false
+
+    let config = testHandler.resolveDualpinConfigIfNeeded()
+    #expect(config?.parser.rawID == "dualPin.Shoudao")
+    #expect(config?.report.errors.isEmpty == true)
+    #expect(config?.report.warnings.contains { $0.code == .W1 } == true)
+
+    typeSentence("ue")
+    #expect(reportedErrors.isEmpty, "\(reportedErrors)")
+    #expect(testHandler.assembler.keys.count == 1)
+
+    typeSentence("vh")
+    #expect(reportedErrors.isEmpty, "\(reportedErrors)")
+    #expect(testHandler.assembler.keys.count == 2)
+
+    // 首道雙拼之所有 26 鍵皆能起碼：含 a／o／u 三枚零聲母首鍵。
+    for key in ["a", "o", "u"] {
+      testSession.resetInputHandler(forceComposerCleanup: true)
+      typeSentence(key)
+      #expect(testHandler.dualpinPendingDisplayText == key, "\(key)")
+      #expect(testHandler.assembler.isEmpty, "\(key)")
+    }
+  }
 }

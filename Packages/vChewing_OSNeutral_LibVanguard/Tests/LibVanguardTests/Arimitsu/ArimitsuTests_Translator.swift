@@ -156,7 +156,41 @@ struct ArimitsuTranslatorTests {
     #expect(undeclaredTranslator.isIdle)
   }
 
+  @Test("[Arimitsu] 首道雙拼之零聲母特例碼與一般碼皆成碼")
+  func testShoudaoCodes() async throws {
+    let schema = DualpinParser.shoudao
+    let report = schema.validate()
+    #expect(report.errors.isEmpty, "\(report.errors)")
+    #expect(report.stats.codableCount == 424)
+    // 網站之零聲母表：e → ue、ei → ui、eng → uf；a → aa、ang → ay。
+    for (code, stem) in [("ue", "e"), ("ui", "ei"), ("uf", "eng"), ("aa", "a"), ("ay", "ang")] {
+      var translator = makeTranslator(schema)
+      let keys = Array(code)
+      #expect(translator.ingest(keys[0]) == .bufferOnly(firstKey: keys[0]), "\(code)")
+      #expect(translator.ingest(keys[1]) == .translate(
+        firstKey: keys[0], secondKey: keys[1], stems: [stem]
+      ), "\(code)")
+    }
+    // 一般碼：zhong → vh、shuang → ex、yue → yl（y＋ue）。
+    for (code, stem) in [("vh", "zhong"), ("ex", "shuang"), ("yl", "yue")] {
+      var translator = makeTranslator(schema)
+      let keys = Array(code)
+      #expect(translator.ingest(keys[0]) == .bufferOnly(firstKey: keys[0]), "\(code)")
+      guard case let .translate(_, _, stems) = translator.ingest(keys[1]) else {
+        Issue.record("\(code) 未得碼。")
+        continue
+      }
+      #expect(stems.contains(stem), "\(code)")
+    }
+    // 首道雙拼之 26 鍵皆可起碼（a／o／u 由零聲母表撐起）。
+    #expect(translatorFirstKeys(schema).count == 26)
+  }
+
   // MARK: Private
+
+  private func translatorFirstKeys(_ schema: DualpinParser) -> Set<Character> {
+    DualpinTranslator(report: schema.validate(), alphabet: schema.alphabet).firstKeys
+  }
 
   private func makeTranslator(_ schema: DualpinParser = .mspy) -> DualpinTranslator {
     DualpinTranslator(report: schema.validate(), alphabet: schema.alphabet)

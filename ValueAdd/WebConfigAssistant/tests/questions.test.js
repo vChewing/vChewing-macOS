@@ -227,7 +227,7 @@ test('題庫：注音／拼音／雙拼排列之順序與標籤皆與設定介�
   );
   assert.deepStrictEqual(VCA.entryByKey('kKeyboardParser4Pinyin').range, [100, 105]);
 
-  // 雙拼另立一槽（200…202）：拼音清單只列 100…105，雙拼於設定介面另有其下拉。
+  // 雙拼另立一槽（200…203）：拼音清單只列 100…105，雙拼於設定介面另有其下拉。
   const dualpin = byId['kKeyboardParser4Dualpin'];
   assert.ok(dualpin, '缺雙拼方案一題');
   assert.deepStrictEqual(
@@ -235,9 +235,9 @@ test('題庫：注音／拼音／雙拼排列之順序與標籤皆與設定介�
     surface.keyboardParsers.dualpin.map(function (p) { return p.value; })
   );
   assert.deepStrictEqual(
-    dualpin.choices.map(function (c) { return c.value; }), [200, 201, 202]
+    dualpin.choices.map(function (c) { return c.value; }), [200, 201, 202, 203]
   );
-  assert.deepStrictEqual(VCA.entryByKey('kKeyboardParser4Dualpin').range, [200, 202]);
+  assert.deepStrictEqual(VCA.entryByKey('kKeyboardParser4Dualpin').range, [200, 203]);
 
   // 標籤鍵亦須與設定介面同源，且逐選項皆查得四語系之譯文。
   const expectedKeysByQuestion = {
