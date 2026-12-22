@@ -52,7 +52,7 @@ extension UserDef {
       return [
         "org.unknown.keylayout.vChewingFakeSeigyou",
       ]
-    case .ofDualpinCustom, .ofDualpinGBT17, .ofDualpinMSPY, .ofHanyuPinyin,
+    case .ofDualpinCustom, .ofDualpinGBT17, .ofDualpinMSPY, .ofDualpinShoudao, .ofHanyuPinyin,
          .ofHualuoPinyin, .ofSecondaryPinyin,
          .ofUniversalPinyin, .ofWadeGilesPinyin, .ofYalePinyin:
       return ["com.apple.keylayout.ABC"]

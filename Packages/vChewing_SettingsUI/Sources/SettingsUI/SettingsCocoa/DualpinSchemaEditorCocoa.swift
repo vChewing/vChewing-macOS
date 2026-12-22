@@ -70,6 +70,7 @@ public final class DualpinSchemaEditorCocoa: NSView, NSTextFieldDelegate {
   )
   private var appliedTemplate: DualpinSchemaTemplate = .blank
   private var fixedNullOnsetKey: Character = "o"
+  private var explicitNullOnsetTable: [String: String] = [:]
   private var selectedInitialSyllable = ""
   private var selectedFinalSyllable = ""
 
@@ -423,6 +424,9 @@ public final class DualpinSchemaEditorCocoa: NSView, NSTextFieldDelegate {
     let mode = DualpinNullOnsetMode(draft.nullOnset)
     nullOnsetModePopup.selectItem(at: DualpinNullOnsetMode.allCases.firstIndex(of: mode) ?? 0)
     fixedNullOnsetKey = draft.nullOnset.fixedKeyCharacter ?? fixedNullOnsetKey
+    if case let .explicit(table) = draft.nullOnset {
+      explicitNullOnsetTable = table
+    }
     let isFixedKey = mode == .fixedKey
     nullOnsetKeyDivider.isHidden = !isFixedKey
     nullOnsetKeyRow?.isHidden = !isFixedKey
@@ -497,6 +501,11 @@ public final class DualpinSchemaEditorCocoa: NSView, NSTextFieldDelegate {
       appliedTemplate = .blank
     }
     fixedNullOnsetKey = draft.nullOnset.fixedKeyCharacter ?? "o"
+    if case let .explicit(table) = draft.nullOnset {
+      explicitNullOnsetTable = table
+    } else {
+      explicitNullOnsetTable = [:]
+    }
     selectedInitialSyllable = draft.syllables(in: .initials).first ?? ""
     selectedFinalSyllable = draft.syllables(in: .finals).first ?? ""
     setStatus("")
@@ -515,6 +524,11 @@ public final class DualpinSchemaEditorCocoa: NSView, NSTextFieldDelegate {
     selectedInitialSyllable = ""
     selectedFinalSyllable = ""
     fixedNullOnsetKey = draft.nullOnset.fixedKeyCharacter ?? fixedNullOnsetKey
+    if case let .explicit(table) = draft.nullOnset {
+      explicitNullOnsetTable = table
+    } else {
+      explicitNullOnsetTable = [:]
+    }
     setStatus("")
     refreshUI()
   }
@@ -616,7 +630,12 @@ public final class DualpinSchemaEditorCocoa: NSView, NSTextFieldDelegate {
     guard DualpinNullOnsetMode.allCases.indices.contains(index) else { return }
     let mode = DualpinNullOnsetMode.allCases[index]
     fixedNullOnsetKey = draft.nullOnset.fixedKeyCharacter ?? fixedNullOnsetKey
-    draft.updateNullOnset(mode.policy(fixedKey: fixedNullOnsetKey))
+    if case let .explicit(table) = draft.nullOnset {
+      explicitNullOnsetTable = table
+    }
+    draft.updateNullOnset(
+      mode.policy(fixedKey: fixedNullOnsetKey, explicitTable: explicitNullOnsetTable)
+    )
     refreshUI()
   }
 

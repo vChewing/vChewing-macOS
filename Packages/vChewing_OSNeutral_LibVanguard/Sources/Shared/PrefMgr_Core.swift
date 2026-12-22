@@ -690,7 +690,7 @@ extension PrefMgr {
     // 自動糾正選字鍵 (利用其 didSet 特性)
     candidateKeys = candidateKeys
     // 注拼槽注音排列選項糾錯：注音／拼音／雙拼三槽各自檢查，非法值各自歸回預設。
-    // 三槽之值域互斥（注音 0…10、拼音 100…105、雙拼 200…202），故不得只驗「是否為合法 enum
+    // 三槽之值域互斥（注音 0…10、拼音 100…105、雙拼 200…203），故不得只驗「是否為合法 enum
     // 值」——`KeyboardParser(rawValue:)` 對三族一律非 nil，混槽之值會就此矇混過關
     // （例如拼音槽裡放了 201，逐鍵驗證與夾值皆須拒絕）。
     if KeyboardParser(rawValue: keyboardParser4Zhuyin)?.isZhuyin != true {

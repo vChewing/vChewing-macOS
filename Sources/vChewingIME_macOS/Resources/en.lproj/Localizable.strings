@@ -138,6 +138,7 @@
 "i18n:KeyboardLayout.DualpinCustom" = "Custom Dualpin Scheme";
 "i18n:KeyboardLayout.DualpinGBT17" = "GB/T 34947-2017";
 "i18n:KeyboardLayout.DualpinMSPY" = "Microsoft";
+"i18n:KeyboardLayout.DualpinShoudao" = "Shoudao";
 "i18n:KeyboardLayout.Eten26" = "Eten 26";
 "i18n:KeyboardLayout.EtenTraditional" = "Eten Traditional";
 "i18n:KeyboardLayout.EtenTraditionalShort" = "Eten Trad.";
@@ -277,6 +278,7 @@
 "i18n:Settings.DualpinEditor.Keyboard.UnusedKey" = "This key is not used by any code";
 "i18n:Settings.DualpinEditor.Name" = "Name:";
 "i18n:Settings.DualpinEditor.NamePlaceholder" = "Enter a scheme name";
+"i18n:Settings.DualpinEditor.NullOnset.Explicit" = "Explicit per-syllable codes";
 "i18n:Settings.DualpinEditor.NullOnset.FinalInitial" = "Key of the vowel's first character";
 "i18n:Settings.DualpinEditor.NullOnset.FinalInitialOrVerbatimDigraph" = "Key of the vowel's first character (2-character vowels are spelled out)";
 "i18n:Settings.DualpinEditor.NullOnset.FixedKey" = "Fixed zero-onset key";
@@ -590,7 +592,7 @@
 "i18n:UserDef.kKanjiConversionPreferences.description" = "Revolves the kanji conversion mode among Modern Traditional / KangXi / JIS. This setting only takes effect in Traditional Chinese output mode. ‘Modern Traditional’ means no conversion: the output stays as standard Traditional Chinese, without KangXi or JIS glyphs applied.";
 "i18n:UserDef.kKanjiConversionPreferences.shortTitle" = "Kanji Conversion Mode:";
 "i18n:UserDef.kKeepReadingUponCompositionError.shortTitle" = "Allow backspace-editing miscomposed readings";
-"i18n:UserDef.kKeyboardParser4Dualpin.description" = "Specifies the dualpin scheme used while typing in pinyin (the two built-in schemes and the user-supplied custom one). This setting takes effect only while the Enable Dualpin switch is on.";
+"i18n:UserDef.kKeyboardParser4Dualpin.description" = "Specifies the dualpin scheme used while typing in pinyin (the three built-in schemes and the user-supplied custom one). This setting takes effect only while the Enable Dualpin switch is on.";
 "i18n:UserDef.kKeyboardParser4Dualpin.shortTitle" = "Dualpin Scheme:";
 "i18n:UserDef.kKeyboardParser4Pinyin.description" = "Specifies the pinyin input method used while typing in pinyin mode. In pinyin input mode, when the product of the possible reading counts across the reading units within the current +/-10 scan range (i.e. the Cartesian product scale) exceeds the budget of 625, the compositor engine may cap candidate assembly to 4 readings, so that the assembling process is not stalled by a Cartesian explosion. Fully tone-marked spellings, as well as inputs whose Cartesian product scale stays within the budget (including tone-less combinations of up to 4 syllables), are not subject to this cap.";
 "i18n:UserDef.kKeyboardParser4Pinyin.shortTitle" = "Pinyin Parser:";

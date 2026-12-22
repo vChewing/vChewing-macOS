@@ -16,11 +16,14 @@ struct ArimitsuBuiltinSchemaTests {
   func testBuiltinIdentity() async throws {
     #expect(DualpinParser.mspy.rawID == "dualPin.Microsoft")
     #expect(DualpinParser.gbt17.rawID == "dualPin.GBT17")
-    #expect(DualpinParser.builtinParsers.count == 2)
-    #expect(DualpinParser.builtinRawIDs == ["dualPin.Microsoft", "dualPin.GBT17"])
+    #expect(DualpinParser.shoudao.rawID == "dualPin.Shoudao")
+    #expect(DualpinParser.builtinParsers.count == 3)
+    #expect(DualpinParser.builtinRawIDs == ["dualPin.Microsoft", "dualPin.GBT17", "dualPin.Shoudao"])
     #expect(DualpinParser.mspy.alphabet.contains(";"))
     #expect(!DualpinParser.gbt17.alphabet.contains(";"))
+    #expect(DualpinParser.shoudao.alphabet.count == 26)
     #expect(DualpinParser.builtinParser(forRawID: "dualPin.GBT17") == DualpinParser.gbt17)
+    #expect(DualpinParser.builtinParser(forRawID: "dualPin.Shoudao") == DualpinParser.shoudao)
     // 其餘方案一律不內建，改由使用者自官網倉匯入（見 `DualpinSchemaStore`）。
     #expect(DualpinParser.builtinParser(forRawID: "dualPin.ZiranChou") == nil)
     #expect(DualpinParser.builtinParser(forRawID: "dualPin.Nonexistent") == nil)
@@ -28,14 +31,15 @@ struct ArimitsuBuiltinSchemaTests {
 
   @Test("[Arimitsu] 內建方案與 `KeyboardParser` 之值域對應")
   func testBuiltinKeyboardParserMapping() async throws {
-    // 雙拼族之值域下界為自訂案（200），其後 201…202 依序對應兩個內建方案。
+    // 雙拼族之值域下界為自訂案（200），其後 201…203 依序對應三個內建方案。
     let dualpinCases = KeyboardParser.allCases.filter(\.isDualpin)
     #expect(dualpinCases.count == DualpinParser.builtinParsers.count + 1)
-    #expect(dualpinCases.map(\.rawValue).sorted() == Array(200 ... 202))
+    #expect(dualpinCases.map(\.rawValue).sorted() == Array(200 ... 203))
     #expect(KeyboardParser.ofDualpinCustom.rawValue == 200)
     #expect(KeyboardParser.ofDualpinMSPY.rawValue == 201)
     #expect(KeyboardParser.ofDualpinGBT17.rawValue == 202)
-    #expect(UserDef.kKeyboardParser4Dualpin.validNumeralValueRange == 200 ... 202)
+    #expect(KeyboardParser.ofDualpinShoudao.rawValue == 203)
+    #expect(UserDef.kKeyboardParser4Dualpin.validNumeralValueRange == 200 ... 203)
   }
 
   @Test("[Arimitsu] 內建方案之詞幹清單即 Tekkon 之公開清單")
@@ -50,7 +54,7 @@ struct ArimitsuBuiltinSchemaTests {
       let report = schema.validate()
       #expect(report.errors.isEmpty, "\(schema.rawID)：\(report.errors)")
       #expect(report.isUsable)
-      #expect(report.stats.codableCount == 425)
+      #expect(report.stats.codableCount == (schema == .shoudao ? 424 : 425))
       #expect(report.stats.ignoredStems == ["eh"])
       #expect(report.issues.count == report.warnings.count)
       #expect(report.stemToCode["eh"] == nil)
@@ -76,6 +80,18 @@ struct ArimitsuBuiltinSchemaTests {
     #expect(gbtReport.stats.duplicateCodeGroups["ky"]?.sorted() == ["kiu", "kuai"])
     #expect(gbtReport.stats.duplicateCodeGroups["lw"]?.sorted() == ["luan", "lvan"])
     #expect(gbtReport.stats.duplicateCodeGroups["nv"]?.sorted() == ["nui", "nv"])
+
+    let shoudaoReport = DualpinParser.shoudao.validate()
+    #expect(shoudaoReport.stats.duplicateCodeGroups.count == 7)
+    #expect(shoudaoReport.stats.distinctCodeCount == 417)
+    #expect(shoudaoReport.stats.freeSlotCount == 259)
+    #expect(shoudaoReport.stats.duplicateCodeGroups["dk"]?.sorted() == ["den", "dia"])
+    #expect(shoudaoReport.stats.duplicateCodeGroups["gl"]?.sorted() == ["gai", "gue"])
+    #expect(shoudaoReport.stats.duplicateCodeGroups["kx"]?.sorted() == ["kiang", "kuang"])
+    #expect(shoudaoReport.stats.duplicateCodeGroups["lo"]?.sorted() == ["lo", "luo"])
+    #expect(shoudaoReport.stats.duplicateCodeGroups["nv"]?.sorted() == ["nui", "nv"])
+    #expect(shoudaoReport.stats.duplicateCodeGroups["pk"]?.sorted() == ["pen", "pia"])
+    #expect(shoudaoReport.stats.duplicateCodeGroups["yl"]?.sorted() == ["yai", "yue"])
   }
 
   @Test("[Arimitsu] 內建方案無冗餘鍵、且無 W3／W4／W7／W8")
@@ -83,7 +99,12 @@ struct ArimitsuBuiltinSchemaTests {
     for schema in DualpinParser.builtinParsers {
       let report = schema.validate()
       let codes = Set(report.warnings.map(\.code))
-      #expect(!codes.contains(.W1))
+      if schema == .shoudao {
+        #expect(codes.contains(.W1))
+        #expect(report.warnings.first { $0.code == .W1 }?.detail.contains("lvan") == true)
+      } else {
+        #expect(!codes.contains(.W1))
+      }
       #expect(!codes.contains(.W3))
       #expect(!codes.contains(.W4))
       #expect(!codes.contains(.W5))
@@ -108,13 +129,25 @@ struct ArimitsuBuiltinSchemaTests {
     #expect(DualpinParser.gbt17.code(forStem: "ao") == "ac")
     #expect(DualpinParser.gbt17.code(forStem: "xue") == "xx")
     #expect(DualpinParser.gbt17.code(forStem: "eh") == nil)
+    #expect(DualpinParser.shoudao.code(forStem: "zhong") == "vh")
+    #expect(DualpinParser.shoudao.code(forStem: "shuang") == "ex")
+    #expect(DualpinParser.shoudao.code(forStem: "xue") == "xl")
+    #expect(DualpinParser.shoudao.code(forStem: "nv") == "nv")
+    #expect(DualpinParser.shoudao.code(forStem: "nve") == "nb")
+    #expect(DualpinParser.shoudao.code(forStem: "e") == "ue")
+    #expect(DualpinParser.shoudao.code(forStem: "ei") == "ui")
+    #expect(DualpinParser.shoudao.code(forStem: "eng") == "uf")
+    #expect(DualpinParser.shoudao.code(forStem: "ang") == "ay")
+    #expect(DualpinParser.shoudao.code(forStem: "a") == "aa")
+    #expect(DualpinParser.shoudao.code(forStem: "lvan") == nil)
+    #expect(DualpinParser.shoudao.code(forStem: "eh") == nil)
   }
 
   @Test("[Arimitsu] 編解碼互逆")
   func testEncodeDecodeRoundTrip() async throws {
     for schema in DualpinParser.builtinParsers {
       let report = schema.validate()
-      #expect(report.stemToCode.count == 425)
+      #expect(report.stemToCode.count == (schema == .shoudao ? 424 : 425))
       for (stem, code) in report.stemToCode {
         #expect(report.codeToStems[code]?.contains(stem) == true, "\(schema.rawID)：\(stem)")
         #expect(schema.encode(stem: stem).contains(code), "\(schema.rawID)：\(stem) → \(code)")
@@ -149,6 +182,13 @@ struct ArimitsuBuiltinSchemaTests {
     let gbt17 = DualpinParser.gbt17
     #expect(gbt17.meanings(ofKey: "a") == [DualpinParser.nullOnsetMarker])
     #expect(gbt17.meanings(ofKey: "v") == ["zh"])
+
+    let shoudao = DualpinParser.shoudao
+    #expect(shoudao.meanings(ofKey: "a") == ["a", "ai", "an", "ang", "ao"])
+    #expect(shoudao.meanings(ofKey: "e") == ["sh", "en", "er"])
+    #expect(shoudao.meanings(ofKey: "o") == ["o", "ou"])
+    #expect(shoudao.meanings(ofKey: "u") == ["e", "ei", "eng"])
+    #expect(shoudao.meanings(ofKey: "v") == ["zh"])
 
     // `.finalInitial`：零聲母以餘部首字元為首鍵，故該鍵之義即「以該字元起首之諸韻母」。
     let finalInitial = DualpinParser(
@@ -192,6 +232,10 @@ struct ArimitsuBuiltinSchemaTests {
     #expect(mspy.title(forLocaleTag: "") == "Microsoft")
     #expect(mspy.title(forLocaleTag: "zh-Hans") == "微软双拼")
     #expect(DualpinParser.gbt17.title(forLocaleTag: "zh-Hant") == "GB/T 34947-2017")
+    #expect(DualpinParser.shoudao.title(forLocaleTag: "zh-Hant") == "首道雙拼")
+    #expect(DualpinParser.shoudao.title(forLocaleTag: "zh-Hans") == "首道双拼")
+    #expect(DualpinParser.shoudao.title(forLocaleTag: "en") == "Shoudao")
+    #expect(DualpinParser.shoudao.title(forLocaleTag: "ja") == "首道双弁")
 
     // ②→⑤：無 en 時退至 rawTitle。
     let bare = DualpinParser(
@@ -274,6 +318,27 @@ struct ArimitsuValidationTests {
   func testE8() async throws {
     #expect(codes(makeSchema(overrides: ["ba": "b"])).contains(.E8))
     #expect(codes(makeSchema(overrides: ["ba": "ba"])).isEmpty)
+    // nullOnset.explicit 之碼亦須恰為二鍵。
+    let explicitBad = makeSchema(
+      initials: ["b": "b"], finals: ["a": "a"], nullOnset: .explicit(["a": "x"]),
+      overrides: ["ba": "ba"]
+    )
+    #expect(codes(explicitBad, inventory: ["ba", "a"]).contains(.E8))
+  }
+
+  @Test("[Arimitsu] nullOnset.explicit 之 JSON 往返與逐音節取碼")
+  func testExplicitNullOnset() async throws {
+    let json =
+      #"{"rawID":"dualPin.Explicit","rawTitle":"Explicit","initials":{"b":"b"},"finals":{"a":"a"},"nullOnset":{"explicit":{"a":"aa","ei":"ui"}}}"#
+    let schema = DualpinParser.builtin(fromJSON: json, named: "Explicit")
+    #expect(schema.nullOnset == .explicit(["a": "aa", "ei": "ui"]))
+    #expect(schema.alphabet == Set("abui"))
+    #expect(schema.code(forStem: "a") == "aa")
+    #expect(schema.code(forStem: "ei") == "ui")
+    #expect(schema.code(forStem: "ba") == "ba")
+    let encoded = try JSONEncoder().encode(schema)
+    let decoded = try JSONDecoder().decode(DualpinParser.self, from: encoded)
+    #expect(decoded == schema)
   }
 
   @Test("[Arimitsu] E9：rawID 非 DNS 名或相衝")

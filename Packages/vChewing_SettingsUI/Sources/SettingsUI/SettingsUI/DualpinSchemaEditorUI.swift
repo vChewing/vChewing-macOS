@@ -123,6 +123,8 @@
     @State
     private var fixedNullOnsetKey: Character = "o"
     @State
+    private var explicitNullOnsetTable: [String: String] = [:]
+    @State
     private var appliedTemplate: DualpinSchemaTemplate = .blank
     @State
     private var selectedTemplate: DualpinSchemaTemplate = .blank
@@ -390,7 +392,10 @@
         get: { DualpinNullOnsetMode(draft.nullOnset) },
         set: { newMode in
           if case let .fixedKey(key) = draft.nullOnset { fixedNullOnsetKey = key }
-          draft.updateNullOnset(newMode.policy(fixedKey: fixedNullOnsetKey))
+          if case let .explicit(table) = draft.nullOnset { explicitNullOnsetTable = table }
+          draft.updateNullOnset(
+            newMode.policy(fixedKey: fixedNullOnsetKey, explicitTable: explicitNullOnsetTable)
+          )
         }
       )
     }
@@ -475,6 +480,11 @@
 
     private func resetSelection() {
       fixedNullOnsetKey = draft.nullOnset.fixedKeyCharacter ?? "o"
+      if case let .explicit(table) = draft.nullOnset {
+        explicitNullOnsetTable = table
+      } else {
+        explicitNullOnsetTable = [:]
+      }
       selectedInitialSyllable = draft.syllables(in: .initials).first ?? ""
       selectedFinalSyllable = draft.syllables(in: .finals).first ?? ""
       selectedTemplate = appliedTemplate

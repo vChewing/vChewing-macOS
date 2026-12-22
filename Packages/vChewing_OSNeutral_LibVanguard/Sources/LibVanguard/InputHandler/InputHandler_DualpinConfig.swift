@@ -56,6 +56,7 @@ extension InputHandlerProtocol {
     switch currentKeyboardParserType {
     case .ofDualpinMSPY: return .mspy
     case .ofDualpinGBT17: return .gbt17
+    case .ofDualpinShoudao: return .shoudao
     case .ofDualpinCustom:
       let raw = prefs.dualpinSchemaJSON.trimmingCharacters(in: .whitespacesAndNewlines)
       guard !raw.isEmpty, let data = raw.data(using: .utf8) else { return nil }

@@ -177,6 +177,11 @@ public struct DualpinParser: Codable, Hashable, Sendable {
     case finalInitial
     /// ③單韻母與三韻母取首字母、雙韻母照原樣輸入（自然碼、小鶴）。
     case finalInitialOrVerbatimDigraph
+    /// ④逐音節明列零聲母音節之完整二鍵碼（首道雙拼）。
+    ///
+    /// 鍵為零聲母詞幹、值為其完整二鍵碼。此形承載如首道雙拼「e → ue、ei → ui、
+    /// eng → uf」一類不循前三族之零聲母定義。
+    case explicit([String: String])
   }
 
   /// 主機保留鍵之攔截政策：本方案之 `alphabet` 中，哪些鍵須先於主機既有處理序交本引擎。
@@ -267,6 +272,8 @@ public struct DualpinParser: Codable, Hashable, Sendable {
         keys.formUnion(suffix.prefix(1))
         if suffix.count == 2 { keys.formUnion(suffix) }
       }
+    case let .explicit(table):
+      table.values.forEach { keys.formUnion($0) }
     }
     return keys
   }
@@ -356,6 +363,8 @@ extension DualpinParser {
       guard let finalKey = finalKey(forRemainder: remainder), let lead = remainder.first
       else { return nil }
       return String(lead) + String(finalKey)
+    case let .explicit(table):
+      return table[normalized]
     }
   }
 
@@ -394,6 +403,7 @@ extension DualpinParser {
   /// - `.fixedKey`：該固定鍵不是表內單位，而是「此音節無聲母」之宣告，故予記號 `nullOnsetMarker`。
   /// - `.finalInitial`／`.finalInitialOrVerbatimDigraph`：零聲母之音節以韻母之首字元為首鍵，
   ///   故該鍵所代表者即「以該字元起首之諸韻母」。
+  /// - `.explicit`：零聲母之音節以明列表之碼起首，故該鍵所代表者即「以該鍵起首之諸零聲母音節」。
   ///
   /// **不列**「值等於該鍵之韻母」——韻母於第二鍵位置方成其碼義（微軟雙拼之韻母 `u` 亦以 `u`
   /// 為鍵），若一併列入，首鍵 `u`（實為聲母 `sh`）將誤示為 `sh u`（事主 2026-10-14 以實機指正，
@@ -412,6 +422,8 @@ extension DualpinParser {
       break
     case .finalInitial, .finalInitialOrVerbatimDigraph:
       result += finals.keys.filter { $0.first == key }.sorted()
+    case let .explicit(table):
+      result += table.filter { $0.value.first == key }.map(\.key).sorted()
     }
     return result.deduplicated()
   }
@@ -500,10 +512,16 @@ extension DualpinParser {
               conflictingRawIDs.contains(rawID) || DualpinParser.builtinRawIDs.contains(rawID) {
       note(.error, .E9, "rawID「\(rawID)」與現存方案相衝。")
     }
-    // E8：碼長一律 2；`overrides` 之碼亦不例外。
+    // E8：碼長一律 2；`overrides` 與 `nullOnset.explicit` 之碼亦不例外。
     for (stem, code) in overrides.sorted(by: { $0.key < $1.key })
       where code.count != Self.codeLength {
       note(.error, .E8, "overrides[\(stem)] 之碼「\(code)」長度非 \(Self.codeLength)。")
+    }
+    if case let .explicit(table) = nullOnset {
+      for (stem, code) in table.sorted(by: { $0.key < $1.key })
+        where code.count != Self.codeLength {
+        note(.error, .E8, "nullOnset.explicit[\(stem)] 之碼「\(code)」長度非 \(Self.codeLength)。")
+      }
     }
     // E4：alphabet 不得含聲調鍵或不可列印字元。
     for key in alphabet.sorted() {
@@ -634,6 +652,15 @@ extension DualpinParser.NullOnsetPolicy: Codable {
         }
         return
       }
+      if let keyed = try? single.decode([String: [String: String]].self),
+         let table = keyed["explicit"] {
+        var normalized: [String: String] = [:]
+        for (stem, code) in table {
+          normalized[DualpinParser.normalizeSpelling(stem)] = code
+        }
+        self = .explicit(normalized)
+        return
+      }
       if let keyed = try? single.decode([String: String].self), let raw = keyed["fixedKey"],
          raw.count == 1, let key = raw.first {
         self = .fixedKey(key)
@@ -651,6 +678,7 @@ extension DualpinParser.NullOnsetPolicy: Codable {
     case let .fixedKey(key): try container.encode(String(key))
     case .finalInitial: try container.encode("finalInitial")
     case .finalInitialOrVerbatimDigraph: try container.encode("finalInitialOrVerbatimDigraph")
+    case let .explicit(table): try container.encode(["explicit": table])
     }
   }
 }
@@ -715,8 +743,10 @@ extension DualpinParser {
   public static let mspy: DualpinParser = builtin(fromJSON: mspySchemaJSON, named: "Microsoft")
   /// 內建方案：GB/T 34947-2017。
   public static let gbt17: DualpinParser = builtin(fromJSON: gbt17SchemaJSON, named: "GBT17")
+  /// 內建方案：首道雙拼。
+  public static let shoudao: DualpinParser = builtin(fromJSON: shoudaoSchemaJSON, named: "Shoudao")
   /// 全部內建方案。
-  public static let builtinParsers: [DualpinParser] = [mspy, gbt17]
+  public static let builtinParsers: [DualpinParser] = [mspy, gbt17, shoudao]
   /// 全部內建方案之 `rawID`。
   public static let builtinRawIDs: Set<String> = Set(builtinParsers.map(\.rawID))
 
@@ -891,6 +921,100 @@ extension DualpinParser {
     "nullOnset": "a",
     "keyInterception": "none",
     "autochopPolicy": "disabled"
+  }
+  """#
+  /// 首道雙拼之 JSON 原文。
+  public static let shoudaoSchemaJSON = #"""
+  {
+    "rawID": "dualPin.Shoudao",
+    "rawTitle": "Shoudao",
+    "localizedTitle": {
+      "en": "Shoudao",
+      "zh-Hans": "首道双拼",
+      "zh-Hant": "首道雙拼",
+      "ja": "首道双弁"
+    },
+    "initials": {
+      "zh": "v",
+      "ch": "i",
+      "sh": "e",
+      "b": "b",
+      "p": "p",
+      "m": "m",
+      "f": "f",
+      "d": "d",
+      "t": "t",
+      "n": "n",
+      "l": "l",
+      "g": "g",
+      "k": "k",
+      "h": "h",
+      "j": "j",
+      "q": "q",
+      "x": "x",
+      "r": "r",
+      "z": "z",
+      "c": "c",
+      "s": "s",
+      "y": "y",
+      "w": "w"
+    },
+    "finals": {
+      "a": "a",
+      "ai": "l",
+      "an": "j",
+      "ang": "y",
+      "ao": "d",
+      "e": "e",
+      "ei": "m",
+      "en": "k",
+      "eng": "f",
+      "i": "i",
+      "ia": "k",
+      "ian": "n",
+      "iang": "x",
+      "iao": "p",
+      "ie": "r",
+      "in": "c",
+      "ing": "g",
+      "iong": "h",
+      "iu": "q",
+      "o": "o",
+      "ong": "h",
+      "ou": "s",
+      "u": "u",
+      "ua": "w",
+      "uai": "g",
+      "uan": "t",
+      "uang": "x",
+      "ui": "v",
+      "un": "z",
+      "uo": "o",
+      "v": "v",
+      "ve": "b",
+      "ue": "l"
+    },
+    "nullOnset": {
+      "explicit": {
+        "a": "aa",
+        "ai": "ai",
+        "an": "an",
+        "ang": "ay",
+        "ao": "ao",
+        "e": "ue",
+        "ei": "ui",
+        "en": "en",
+        "eng": "uf",
+        "er": "er",
+        "o": "oo",
+        "ou": "ou"
+      }
+    },
+    "keyInterception": "none",
+    "autochopPolicy": "disabled",
+    "acknowledgedUnreachable": [
+      "lvan"
+    ]
   }
   """#
 }

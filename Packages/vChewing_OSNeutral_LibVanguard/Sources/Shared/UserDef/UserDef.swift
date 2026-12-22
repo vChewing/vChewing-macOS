@@ -60,7 +60,7 @@ public enum UserDef: String, CaseIterable, Identifiable, Sendable {
   case kKanjiConversionPreferences = "KanjiConversionPreferences"
   case kKeyboardParser4Pinyin = "KeyboardParser4Pinyin"
   case kKeyboardParser4Zhuyin = "KeyboardParser4Zhuyin"
-  /// 拼音打字時所採用之雙拼方案（值域 200…202，見 `KeyboardParser`）。
+  /// 拼音打字時所採用之雙拼方案（值域 200…203，見 `KeyboardParser`）。
   case kKeyboardParser4Dualpin = "KeyboardParser4Dualpin"
   case kPinyinTypingEnabled = "PinyinTypingEnabled"
   /// 拼音打字時是否啟用雙拼（將字母鍵序按雙拼方案翻譯成讀音）。
@@ -654,8 +654,8 @@ extension UserDef {
       // 故此處不得收 200 以上之值——否則「拼音槽混入雙拼值」會通過逐鍵驗證。
       100 ... 105
     case .kKeyboardParser4Dualpin:
-      // 雙拼 parser 的值域：200 為自訂案、201…202 為原廠兩案（見 `KeyboardParser`）。
-      200 ... 202
+      // 雙拼 parser 的值域：200 為自訂案、201…203 為原廠三案（見 `KeyboardParser`）。
+      200 ... 203
     case .kKeyboardParser4Zhuyin:
       // 注音 parser 的值域。
       0 ... 10

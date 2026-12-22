@@ -765,19 +765,19 @@
       "key" : "kKeyboardParser4Dualpin",
       "labels" : {
         "en" : {
-          "description" : "Specifies the dualpin scheme used while typing in pinyin (the two built-in schemes and the user-supplied custom one). This setting takes effect only while the Enable Dualpin switch is on.",
+          "description" : "Specifies the dualpin scheme used while typing in pinyin (the three built-in schemes and the user-supplied custom one). This setting takes effect only while the Enable Dualpin switch is on.",
           "shortTitle" : "Dualpin Scheme:"
         },
         "ja" : {
-          "description" : "弁音入力時に使用する双拼方案（内蔵の二種と、ユーザーが用意したカスタム方案）を指定します。本設定は「双拼を有効にする」がオンの場合にのみ作用します。",
+          "description" : "弁音入力時に使用する双拼方案（内蔵の三種と、ユーザーが用意したカスタム方案）を指定します。本設定は「双拼を有効にする」がオンの場合にのみ作用します。",
           "shortTitle" : "双拼方案:"
         },
         "zh-Hans" : {
-          "description" : "指定拼音打字时所采用之双拼方案（原厂两案与使用者自备之自订案）。此设定唯于「启用双拼」开启时才有作用。",
+          "description" : "指定拼音打字时所采用之双拼方案（原厂三案与使用者自备之自订案）。此设定唯于「启用双拼」开启时才有作用。",
           "shortTitle" : "双拼方案:"
         },
         "zh-Hant" : {
-          "description" : "指定拼音打字時所採用之雙拼方案（原廠兩案與使用者自備之自訂案）。此設定唯於「啟用雙拼」開啟時才有作用。",
+          "description" : "指定拼音打字時所採用之雙拼方案（原廠三案與使用者自備之自訂案）。此設定唯於「啟用雙拼」開啟時才有作用。",
           "shortTitle" : "雙拼方案:"
         }
       },
@@ -788,7 +788,7 @@
       "optionsKind" : null,
       "range" : [
         200,
-        202
+        203
       ],
       "rawValue" : "KeyboardParser4Dualpin",
       "type" : "integer"
@@ -4860,6 +4860,7 @@
       "i18n:KeyboardLayout.DualpinCustom" : "Custom Dualpin Scheme",
       "i18n:KeyboardLayout.DualpinGBT17" : "GB\/T 34947-2017",
       "i18n:KeyboardLayout.DualpinMSPY" : "Microsoft",
+      "i18n:KeyboardLayout.DualpinShoudao" : "Shoudao",
       "i18n:KeyboardLayout.Eten26" : "Eten 26",
       "i18n:KeyboardLayout.EtenTraditional" : "Eten Traditional",
       "i18n:KeyboardLayout.EtenTraditionalShort" : "Eten Trad.",
@@ -4893,6 +4894,7 @@
       "i18n:KeyboardLayout.DualpinCustom" : "カスタム双拼方案",
       "i18n:KeyboardLayout.DualpinGBT17" : "GB\/T 34947-2017",
       "i18n:KeyboardLayout.DualpinMSPY" : "Microsoft",
+      "i18n:KeyboardLayout.DualpinShoudao" : "首道双弁",
       "i18n:KeyboardLayout.Eten26" : "倚天形忘れ配列 (26 キー)",
       "i18n:KeyboardLayout.EtenTraditional" : "倚天伝統配列",
       "i18n:KeyboardLayout.EtenTraditionalShort" : "倚天伝統",
@@ -4926,6 +4928,7 @@
       "i18n:KeyboardLayout.DualpinCustom" : "自订双拼方案",
       "i18n:KeyboardLayout.DualpinGBT17" : "GB\/T 34947-2017",
       "i18n:KeyboardLayout.DualpinMSPY" : "微软双拼",
+      "i18n:KeyboardLayout.DualpinShoudao" : "首道双拼",
       "i18n:KeyboardLayout.Eten26" : "倚天忘形排列 (26 键)",
       "i18n:KeyboardLayout.EtenTraditional" : "倚天传统排列",
       "i18n:KeyboardLayout.EtenTraditionalShort" : "倚天传统",
@@ -4959,6 +4962,7 @@
       "i18n:KeyboardLayout.DualpinCustom" : "自訂雙拼方案",
       "i18n:KeyboardLayout.DualpinGBT17" : "GB\/T 34947-2017",
       "i18n:KeyboardLayout.DualpinMSPY" : "微軟雙拼",
+      "i18n:KeyboardLayout.DualpinShoudao" : "首道雙拼",
       "i18n:KeyboardLayout.Eten26" : "倚天忘形排列 (26 鍵)",
       "i18n:KeyboardLayout.EtenTraditional" : "倚天傳統排列",
       "i18n:KeyboardLayout.EtenTraditionalShort" : "倚天傳統",

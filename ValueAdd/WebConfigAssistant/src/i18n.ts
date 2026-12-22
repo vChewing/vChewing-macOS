@@ -129,7 +129,7 @@ namespace VCA {
       // 自訂題目：打字方式
       "typing.title": "您主要用哪一種打字方式？",
       "typing.intro": "這只影響助手推薦的起始配置與接下來問您哪些問題，本身不會寫入任何設定。",
-      "typing.note.pinyindualpin": "雙拼是以「聲母＋尾綴」兩鍵打一音節的拼音打法，其「音節 → 按鍵」對照表就是一份「方案」。唯音的雙拼方案編輯器在「唯音偏好設定 → 鍵盤設定」頁面最下方，可逐鍵檢視與編修；內建僅微軟雙拼與 GB/T 34947-2017 兩套，其餘已知方案請自下列倉庫取得 JSON 方案檔後匯入。",
+      "typing.note.pinyindualpin": "雙拼是以「聲母＋尾綴」兩鍵打一音節的拼音打法，其「音節 → 按鍵」對照表就是一份「方案」。唯音的雙拼方案編輯器在「唯音偏好設定 → 鍵盤設定」頁面最下方，可逐鍵檢視與編修；內建微軟雙拼、GB/T 34947-2017 與首道雙拼三套，其餘已知方案請自下列倉庫取得 JSON 方案檔後匯入。",
       "typing.note.pinyindualpin.link": "雙拼方案檔倉庫（GitHub）",
       "origin.note.macoszhuyin": "唯音的預設值就是照 macOS 10.9 開始的內建注音的習慣來的（含聲調鍵覆寫字音、選字游標置於詞語前方）——您多半不需要改任何設定，直接按「下一步」即可。",
       "origin.short.pinyin": "狂拼流漢語拼音輸入法",
@@ -297,7 +297,7 @@ namespace VCA {
       // 自订题目：打字方式
       "typing.title": "您主要用哪一种打字方式？",
       "typing.intro": "这只影响助手推荐的起始配置与接下来问您哪些问题，本身不会写入任何设定。",
-      "typing.note.pinyindualpin": "双拼是以「声母＋韵母」两键打一音节的拼音打法，其「音节 → 按键」对照表就是一份「方案」。唯音的双拼方案编辑器在「唯音偏好设定 → 键盘设定」页面最下方，可逐键查看与编辑；内建仅有微软双拼与 GB/T 34947-2017 两套，其余已知方案请自下列仓库获取 JSON 方案档后汇入。",
+      "typing.note.pinyindualpin": "双拼是以「声母＋韵母」两键打一音节的拼音打法，其「音节 → 按键」对照表就是一份「方案」。唯音的双拼方案编辑器在「唯音偏好设定 → 键盘设定」页面最下方，可逐键查看与编辑；内建微软双拼、GB/T 34947-2017 与首道双拼三套，其余已知方案请自下列仓库获取 JSON 方案档后汇入。",
       "typing.note.pinyindualpin.link": "双拼方案档仓库（GitHub）",
       "origin.note.macoszhuyin": "唯音的预设值就是照 macOS 10.9 开始的内建注音的习惯来的（含声调键覆写字音、选字游标置于词语前方）——您多半不需要改任何设定，直接按「下一步」即可。",
       "origin.short.pinyin": "狂拼流汉语拼音输入法",
@@ -467,7 +467,7 @@ namespace VCA {
       // Custom question: typing method
       "typing.title": "How do you mainly type?",
       "typing.intro": "This only decides the starter profile the assistant recommends and which questions come next; it never writes any preference by itself.",
-      "typing.note.pinyindualpin": "Dualpin types one syllable with two keystrokes — an initial and a final — so the table that maps syllables to keys is the scheme itself. vChewing's Dualpin Scheme Editor sits at the bottom of \"vChewing Preferences → Keyboard\", where you can review and edit that table key by key; only Microsoft Dualpin and GB/T 34947-2017 are built in, so download a JSON scheme file for any other known scheme from the repository below and import it.",
+      "typing.note.pinyindualpin": "Dualpin types one syllable with two keystrokes — an initial and a final — so the table that maps syllables to keys is the scheme itself. vChewing's Dualpin Scheme Editor sits at the bottom of \"vChewing Preferences → Keyboard\", where you can review and edit that table key by key; Microsoft Dualpin, GB/T 34947-2017, and Shoudao are built in, so download a JSON scheme file for any other known scheme from the repository below and import it.",
       "typing.note.pinyindualpin.link": "Dualpin scheme files (GitHub)",
       "origin.note.macoszhuyin": "vChewing's defaults already follow the built-in Zhuyin input method of macOS 10.9 and later (including intonation keys overriding the reading, and the selection cursor placed before the phrase), so you most likely need not change anything — just press Next.",
       "origin.short.pinyin": "Furious-typing Hanyu Pinyin IMEs",
@@ -637,7 +637,7 @@ namespace VCA {
       // 独自の設問：入力方法
       "typing.title": "主にどの方法で入力しますか？",
       "typing.intro": "これは助手がご提案する開始時の設定と、以降に尋ねる項目を決めるだけで、それ自体は何も書き込みません。",
-      "typing.note.pinyindualpin": "双拼は「声母＋韻母」の二打鍵で一音節を打つ入力方式で、その「音節 → キー」の対応表が「方案」です。唯音の双拼方案エディタは「唯音 環境設定 → キーボード設定」の最下部にあり、キーごとに確認・編集できます。内蔵は Microsoft 双拼と GB/T 34947-2017 の二種のみで、その他の既知の方案は下のリポジトリから JSON 方案ファイルを取得して読み込んでください。",
+      "typing.note.pinyindualpin": "双拼は「声母＋韻母」の二打鍵で一音節を打つ入力方式で、その「音節 → キー」の対応表が「方案」です。唯音の双拼方案エディタは「唯音 環境設定 → キーボード設定」の最下部にあり、キーごとに確認・編集できます。内蔵は Microsoft 双拼、GB/T 34947-2017、首道双弁の三種で、その他の既知の方案は下のリポジトリから JSON 方案ファイルを取得して読み込んでください。",
       "typing.note.pinyindualpin.link": "双拼方案ファイルのリポジトリ（GitHub）",
       "origin.note.macoszhuyin": "唯音の既定値は macOS 10.9 以降の内蔵注音の習慣（声調キーによる読みの上書き、選択カーソルを語句の前方に置く等）に合わせてあります。多くの場合、設定を変える必要はありません——そのまま「次へ」を押してください。",
       "origin.short.pinyin": "狂拼流の漢語弁音入力",

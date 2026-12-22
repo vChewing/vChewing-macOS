@@ -138,6 +138,7 @@
 "i18n:KeyboardLayout.DualpinCustom" = "自訂雙拼方案";
 "i18n:KeyboardLayout.DualpinGBT17" = "GB/T 34947-2017";
 "i18n:KeyboardLayout.DualpinMSPY" = "微軟雙拼";
+"i18n:KeyboardLayout.DualpinShoudao" = "首道雙拼";
 "i18n:KeyboardLayout.Eten26" = "倚天忘形排列 (26 鍵)";
 "i18n:KeyboardLayout.EtenTraditional" = "倚天傳統排列";
 "i18n:KeyboardLayout.EtenTraditionalShort" = "倚天傳統";
@@ -277,6 +278,7 @@
 "i18n:Settings.DualpinEditor.Keyboard.UnusedKey" = "此鍵未被任何碼用到";
 "i18n:Settings.DualpinEditor.Name" = "名稱:";
 "i18n:Settings.DualpinEditor.NamePlaceholder" = "輸入方案名稱";
+"i18n:Settings.DualpinEditor.NullOnset.Explicit" = "逐音節指定（特殊零聲母）";
 "i18n:Settings.DualpinEditor.NullOnset.FinalInitial" = "母音第一個字元的按鍵";
 "i18n:Settings.DualpinEditor.NullOnset.FinalInitialOrVerbatimDigraph" = "母音第一個字元的按鍵（2 個字元的母音是完整拼音）";
 "i18n:Settings.DualpinEditor.NullOnset.FixedKey" = "固定式零聲母";
@@ -590,7 +592,7 @@
 "i18n:UserDef.kKanjiConversionPreferences.description" = "在當代繁體／康熙／JIS 之間輪替漢字轉換模式。此設定僅對繁體中文輸出模式有效，簡體中文輸出模式下不適用。「當代繁體中文」即為不轉換——輸出維持標準繁體中文，不套用康熙或 JIS 字形。";
 "i18n:UserDef.kKanjiConversionPreferences.shortTitle" = "漢字轉換模式:";
 "i18n:UserDef.kKeepReadingUponCompositionError.shortTitle" = "允許對無效的讀音使用 BackSpace 編輯";
-"i18n:UserDef.kKeyboardParser4Dualpin.description" = "指定拼音打字時所採用之雙拼方案（原廠兩案與使用者自備之自訂案）。此設定唯於「啟用雙拼」開啟時才有作用。";
+"i18n:UserDef.kKeyboardParser4Dualpin.description" = "指定拼音打字時所採用之雙拼方案（原廠三案與使用者自備之自訂案）。此設定唯於「啟用雙拼」開啟時才有作用。";
 "i18n:UserDef.kKeyboardParser4Dualpin.shortTitle" = "雙拼方案:";
 "i18n:UserDef.kKeyboardParser4Pinyin.description" = "指定拼音模式下的拼音輸入種類。在拼音輸入模式下，若目前前後半徑 ±10 的掃描範圍內各讀音單位的可能讀音數乘積（笛卡爾積規模）超過預算（625），組字引擎會套用「最長 4 個讀音」的候選組字上限，以免組字過程被笛卡爾積卡死。全拼（帶聲調）輸入、以及笛卡爾積規模在預算之內的輸入（含免聲調的 4 音節以下組合），不會套用此上限。";
 "i18n:UserDef.kKeyboardParser4Pinyin.shortTitle" = "拼音輸入種類:";

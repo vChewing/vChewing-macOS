@@ -107,23 +107,25 @@ public enum KeyboardParser: Int, CaseIterable {
   case ofWadeGilesPinyin = 105
   /// 使用者自訂之雙拼方案（其內容存於 `UserDef.kDualpinSchemaJSON`）。取值域之下界 200。
   ///
-  /// 雙拼族**不**與拼音方案共用同一連續段（拼音：100…105、雙拼：200…202）：雙拼係拼音打字
+  /// 雙拼族**不**與拼音方案共用同一連續段（拼音：100…105、雙拼：200…203）：雙拼係拼音打字
   /// 之加掛模式，其方案選擇另由 `UserDef.kKeyboardParser4Dualpin` 承載，故兩者之值域必須分離，
   /// 否則「拼音槽裡放了雙拼值」這種混合態無從以值辨識（見 `KeyboardParser.isPinyin`）。
-  /// 宣告序即值序：使用者自備者取下界 200，其後依序為原廠方案 201…202。
+  /// 宣告序即值序：使用者自備者取下界 200，其後依序為原廠方案 201…203。
   case ofDualpinCustom = 200
   /// 微軟雙拼（MSPY）。雙拼方案之鍵序翻譯由 `Arimitsu` 模組承擔、組音區之注音排列仍為
   /// 漢語拼音（見 `ensureKeyboardParser()`）。
   case ofDualpinMSPY = 201
   /// GB/T 34947-2017 之雙拼方案。
   case ofDualpinGBT17 = 202
+  /// 首道雙拼方案。
+  case ofDualpinShoudao = 203
 
   // MARK: Public
 
   /// 該排列是否為雙拼方案族（其鍵序須經 `Arimitsu` 翻譯方可成為讀音）。
   public var isDualpin: Bool {
     switch self {
-    case .ofDualpinCustom, .ofDualpinGBT17, .ofDualpinMSPY: return true
+    case .ofDualpinCustom, .ofDualpinGBT17, .ofDualpinMSPY, .ofDualpinShoudao: return true
     default: return false
     }
   }
@@ -162,6 +164,7 @@ public enum KeyboardParser: Int, CaseIterable {
       case .ofDualpinCustom: return "i18n:KeyboardLayout.DualpinCustom"
       case .ofDualpinMSPY: return "i18n:KeyboardLayout.DualpinMSPY"
       case .ofDualpinGBT17: return "i18n:KeyboardLayout.DualpinGBT17"
+      case .ofDualpinShoudao: return "i18n:KeyboardLayout.DualpinShoudao"
       }
     }()
     return rawString.i18n
@@ -209,6 +212,8 @@ public enum KeyboardParser: Int, CaseIterable {
       return "DualpinMSPY"
     case .ofDualpinGBT17:
       return "DualpinGBT17"
+    case .ofDualpinShoudao:
+      return "DualpinShoudao"
     }
   }
 }

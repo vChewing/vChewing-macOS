@@ -51,6 +51,16 @@ final class DualpinSchemaSerializationTests {
     let decoded = try JSONDecoder().decode(DualpinParser.self, from: Data(text.utf8))
     #expect(decoded == DualpinParser.gbt17)
     #expect(decoded.alphabet == DualpinParser.gbt17.alphabet)
+    // 首道雙拼之 `nullOnset.explicit` 第四形亦須能經有序序列化往返。
+    let shoudaoText = try #require(DualpinSchemaStore.serialize(DualpinParser.shoudao))
+    #expect(shoudaoText.contains("\"explicit\""))
+    let decodedShoudao = try JSONDecoder().decode(DualpinParser.self, from: Data(shoudaoText.utf8))
+    #expect(decodedShoudao == DualpinParser.shoudao)
+    #expect(decodedShoudao.nullOnset == .explicit([
+      "a": "aa", "ai": "ai", "an": "an", "ang": "ay", "ao": "ao",
+      "e": "ue", "ei": "ui", "en": "en", "eng": "uf", "er": "er",
+      "o": "oo", "ou": "ou",
+    ]))
   }
 
   /// `$schema` 之讀取：有值則取、空字串與缺席一律視同無。
