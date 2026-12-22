@@ -14,6 +14,8 @@ This file provides GitHub Copilot-specific coding instructions. For comprehensiv
 ## General Guidelines
 
 - **Language restriction:** Use only English or zh-Hant-TW in all documentation, comments, and reviews. An exception is that `zh-Hans` is allowed in any file name stem ended with `-CHS`, where the required style is **zh-Hans-TW**: simplify the characters only and keep Taiwan vocabulary (e.g. `支援` stays `支援`, never `支持`). Other exceptions may be given by the developer.
+- **Terminology:** the English for 「零聲母」 is `null onset` (attributive `null-onset`); the identifier and JSON key stay `nullOnset`. The literal-zero renderings (zero onset · zero-onset · zero initials · zeroInitial) <!-- terminology-guard: allow -->
+  are banned (P414); the pre-commit guard `vChewing-DevLogs/Tools/check_integrity.py` rejects commits carrying one.
 
 ## Project Context
 - Input method for macOS built with AppKit/IMKit in Swift, backed by statistic-based language models loaded into `./Packages/vChewing_OSNeutral_LibVanguard/Sources/LexiconAssembly` module.

@@ -1001,7 +1001,7 @@ extension LibVanguardTestsRoot.InputHandlerTests {
 
   /// 首道雙拼之方案槽可選、且其零聲母特例（e → `ue`、ei → `ui`、eng → `uf`）與一般碼
   /// （zhong → `vh`）皆循同一雙拼路徑成碼。`lvan` 於原方案未定義，由校驗以 W1 記之。
-  @Test("IH-Dualpin-019 The Shoudao scheme resolves and composes its zero-onset codes")
+  @Test("IH-Dualpin-019 The Shoudao scheme resolves and composes its null-onset codes")
   func test_IH_Dualpin_019_ShoudaoSchemeComposes() throws {
     guard let testHandler, let testSession else {
       Issue.record("testHandler and testSession at least one of them is nil.")
