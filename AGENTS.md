@@ -100,6 +100,11 @@ Reference `algorithm.md` for the deep algorithm write-up (zh-Hant).
   in Japanese, English, or Simplified Chinese. Exceptions: the owner's words quoted verbatim,
   i18n strings and terminology tables, and code/paths/API names. Replies to the owner are
   zh-Hant-TW too; the language they write in is not a cue to switch.
+- **The English for 「零聲母」 is `null onset` (attributive `null-onset`); the identifier and the JSON
+  key remain `nullOnset`.** The literal-zero renderings (zero onset · zero-onset · zero initials · zeroInitial) <!-- terminology-guard: allow -->
+  are banned by the maintainer (P414). The pre-commit hook (`vChewing-DevLogs/Tools/check_integrity.py`)
+  rejects any commit that carries one; a line that must quote one for the rule's own sake ends
+  with `terminology-guard: allow`.
 - **Never push**: commits are yours to make, pushes are the repository owner's. Several
   repositories move together here and more than one remote is configured; report the commit
   hashes and stop. Do not treat a push as having happened when judging whether `--amend`

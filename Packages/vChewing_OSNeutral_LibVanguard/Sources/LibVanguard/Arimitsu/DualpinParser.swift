@@ -169,7 +169,7 @@ public struct DualpinParser: Codable, Hashable, Sendable {
 
   // MARK: Public
 
-  /// 零聲母（null onset）政策：不成聲母之音節如何取首鍵。
+  /// 零聲母（null-onset）政策：不成聲母之音節如何取首鍵。
   public enum NullOnsetPolicy: Hashable, Sendable {
     /// ①固定一鍵作零聲母（GB/T 34947-2017＝`a`；微軟＝`o`）。
     case fixedKey(Character)
@@ -232,7 +232,7 @@ public struct DualpinParser: Codable, Hashable, Sendable {
   public var initials: [String: Character]
   /// 尾綴 → 鍵（全等匹配；與 `initials` 同制之辭典形）。
   public var finals: [String: Character]
-  /// 零聲母（null onset）政策。
+  /// 零聲母（null-onset）政策。
   public var nullOnset: NullOnsetPolicy
   /// 主機保留鍵之處置。
   public var keyInterception: KeyInterception
