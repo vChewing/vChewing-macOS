@@ -47,8 +47,8 @@
 
   /// 雙拼方案編輯器（SwiftUI 版）。
   ///
-  /// 始終展開，落於「鍵盤設定 → 雙拼方案」Section 之底端；只消費引擎之公開面
-  /// （解碼、校驗、標題）與 `DualpinSchemaStore` 之序列化，不自行實作檢證邏輯。
+  /// 以 sheet 呈現：上方為 group-styled `Form`、下方固定 pane 放「存檔」「匯出方案檔…」「還原」「關閉」四鈕；
+  /// 只消費引擎之公開面（解碼、校驗、標題）與 `DualpinSchemaStore` 之序列化，不自行實作檢證邏輯。
   @available(macOS 14, *)
   public struct VwrDualpinSchemaEditor: View {
     // MARK: Lifecycle
@@ -60,40 +60,72 @@
     public var body: some View {
       // 校驗成本為整份詞幹表，故每輪重繪只算一次、逐區傳遞。
       let report = draft.validateReport()
-      return VStack(alignment: .leading, spacing: NSFont.systemFontSize / 2) {
-        identityRows
-        Divider()
-        templateRow
-        Divider()
-        nullOnsetRows
-        Divider()
-        keyboardGrid(report)
-        Divider()
-        assignmentRows
-        Divider()
-        validationRows(report)
-        Divider()
-        actionRow(report)
-        if let statusText {
-          Divider()
-          Text(statusText)
-            .font(.callout)
-            .foregroundStyle(.secondary)
-            .fixedSize(horizontal: false, vertical: true)
+      return VStack(spacing: 0) {
+        HStack {
+          Text(DualpinEditorText.sheetTitle)
+            .font(.headline)
+          Spacer()
         }
+        .padding(.horizontal, 20)
+        .padding(.top, 16)
+        .padding(.bottom, 8)
+        Divider()
+        Form {
+          Section {
+            identityRows
+            templateRow
+          }
+          Section(header: Text(DualpinEditorText.localizedTitleSection)) {
+            localizedTitleRows
+          }
+          Section {
+            nullOnsetRows
+          }
+          Section(header: Text(DualpinEditorText.keyboardPreview)) {
+            keyboardGrid(report)
+          }
+          Section {
+            assignmentRows
+          }
+          Section(header: Text(DualpinEditorText.advancedSection)) {
+            keyInterceptionRows
+            autochopPolicyRow
+          }
+          Section(header: Text(DualpinEditorText.overridesSection)) {
+            overridesRows
+          }
+          Section(header: Text(DualpinEditorText.aliasesSection)) {
+            aliasesRows
+          }
+          Section(header: Text(DualpinEditorText.unreachableSection)) {
+            acknowledgedUnreachableRows
+          }
+          Section {
+            validationRows(report)
+          }
+        }
+        .formStyled()
+        Divider()
+        footer(report)
       }
-      .frame(maxWidth: .infinity, alignment: .leading)
+      .frame(width: 700, height: 560)
       .onAppear(perform: loadDraftFromPreferences)
+      .onChange(of: isConfirmingTemplate) { _, isPresented in
+        guard !isPresented, pendingTemplate != nil else { return }
+        cancelTemplateSwitch()
+      }
       .confirmationDialog(
-        DualpinEditorText.saveAsBuiltinCopy,
+        DualpinEditorText.templateApplyTitle(pendingTemplate ?? selectedTemplate),
         isPresented: $isConfirmingTemplate,
-        titleVisibility: .visible
-      ) {
-        Button(DualpinEditorText.saveAsBuiltinCopy) { applyPendingTemplate() }
+        titleVisibility: .visible,
+        presenting: pendingTemplate
+      ) { template in
+        Button(DualpinEditorText.templateApplyButton) { applyTemplate(template) }
         Button("i18n:Common.Cancel".i18n, role: .cancel) {
-          pendingTemplate = nil
-          selectedTemplate = appliedTemplate
+          cancelTemplateSwitch()
         }
+      } message: { _ in
+        Text(DualpinEditorText.templateApplyMessage)
       }
       .fileExporter(
         isPresented: $isShowingExporter,
@@ -112,6 +144,9 @@
 
     // MARK: Private
 
+    @Environment(\.dismiss)
+    private var dismiss
+
     @AppStorage(
       wrappedValue: UserDef.kDualpinSchemaJSON.stringDefaultValue,
       UserDef.kDualpinSchemaJSON.rawValue
@@ -124,6 +159,26 @@
     private var fixedNullOnsetKey: Character = "o"
     @State
     private var explicitNullOnsetTable: [String: String] = [:]
+    @State
+    private var explicitKeyInterceptionKeys = ""
+    @State
+    private var newLocalizedLocale = ""
+    @State
+    private var newLocalizedTitle = ""
+    @State
+    private var newNullOnsetSyllable = ""
+    @State
+    private var newNullOnsetCode = ""
+    @State
+    private var newOverrideStem = ""
+    @State
+    private var newOverrideCode = ""
+    @State
+    private var newAliasCode = ""
+    @State
+    private var newAliasStem = ""
+    @State
+    private var newUnreachableStem = ""
     @State
     private var appliedTemplate: DualpinSchemaTemplate = .blank
     @State
@@ -169,7 +224,6 @@
         .textFieldStyle(.roundedBorder)
         .labelsHidden()
       }
-      Divider()
       HStack(alignment: .firstTextBaseline) {
         Text(DualpinEditorText.rawID)
           .containerRelativeFrame(.horizontal, alignment: .leading) { value, _ in
@@ -213,6 +267,58 @@
     }
 
     @ViewBuilder
+    private var localizedTitleRows: some View {
+      VStack(alignment: .leading, spacing: 4) {
+        HStack(spacing: 4) {
+          Text(DualpinEditorText.localeCode)
+            .font(.caption)
+            .frame(minWidth: 90, alignment: .leading)
+          Text(DualpinEditorText.localizedTitleText)
+            .font(.caption)
+          Spacer(minLength: 0)
+        }
+        ForEach(draft.localizedTitle.keys.sorted(), id: \.self) { locale in
+          HStack(spacing: 4) {
+            Text(locale)
+              .font(.caption.monospaced())
+              .frame(minWidth: 90, alignment: .leading)
+            TextField(
+              "",
+              text: Binding(
+                get: { draft.localizedTitle[locale] ?? "" },
+                set: { draft.setLocalizedTitle($0, forLocale: locale) }
+              )
+            )
+            .labelsHidden()
+            .textFieldStyle(.roundedBorder)
+            Button(DualpinEditorText.removeEntry) {
+              draft.removeLocalizedTitle(forLocale: locale)
+            }
+            .controlSize(.small)
+          }
+        }
+        HStack(spacing: 4) {
+          TextField("zh-Hant", text: $newLocalizedLocale)
+            .labelsHidden()
+            .textFieldStyle(.roundedBorder)
+            .frame(width: 90)
+          TextField("", text: $newLocalizedTitle)
+            .labelsHidden()
+            .textFieldStyle(.roundedBorder)
+          Button(DualpinEditorText.addEntry) {
+            let locale = newLocalizedLocale.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !locale.isEmpty else { return }
+            draft.setLocalizedTitle(newLocalizedTitle, forLocale: locale)
+            newLocalizedLocale = ""
+            newLocalizedTitle = ""
+          }
+          .controlSize(.small)
+          .disabled(newLocalizedLocale.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        }
+      }
+    }
+
+    @ViewBuilder
     private var nullOnsetRows: some View {
       HStack(alignment: .firstTextBaseline) {
         Text(DualpinEditorText.nullOnsetMode)
@@ -228,19 +334,75 @@
         .frame(maxWidth: .infinity, alignment: .trailing)
       }
       if draft.nullOnset.fixedKeyCharacter != nil {
-        Divider()
         HStack(alignment: .firstTextBaseline) {
           Text(DualpinEditorText.nullOnsetKey)
             .containerRelativeFrame(.horizontal, alignment: .leading) { value, _ in
               value * 0.6
             }
           Picker("".description, selection: nullOnsetKeyBinding) {
-            ForEach(DualpinEditorKeyboard.allKeys, id: \.self) { key in
+            ForEach(DualpinEditorKeyboard.assignableKeys, id: \.self) { key in
               Text(DualpinEditorText.keyLabel(key)).tag(key)
             }
           }
           .labelsHidden()
           .frame(maxWidth: .infinity, alignment: .trailing)
+        }
+      }
+      if case let .explicit(table) = draft.nullOnset {
+        VStack(alignment: .leading, spacing: 4) {
+          HStack(spacing: 4) {
+            Text(DualpinEditorText.explicitNullOnsetSyllable)
+              .font(.caption)
+              .frame(minWidth: 90, alignment: .leading)
+            Text(DualpinEditorText.explicitNullOnsetCode)
+              .font(.caption)
+            Spacer(minLength: 0)
+          }
+          ForEach(table.keys.sorted(), id: \.self) { syllable in
+            HStack(spacing: 4) {
+              Text(syllable)
+                .font(.caption.monospaced())
+                .frame(minWidth: 90, alignment: .leading)
+              TextField(
+                "",
+                text: Binding(
+                  get: { draft.nullOnsetExplicitTable[syllable] ?? "" },
+                  set: { draft.setNullOnsetExplicitCode($0, forSyllable: syllable) }
+                )
+              )
+              .labelsHidden()
+              .textFieldStyle(.roundedBorder)
+              .font(.body.monospaced())
+              .frame(width: 110)
+              Button(DualpinEditorText.removeEntry) {
+                draft.removeNullOnsetExplicitEntry(forSyllable: syllable)
+              }
+              .controlSize(.small)
+              Spacer(minLength: 0)
+            }
+          }
+          HStack(spacing: 4) {
+            TextField("", text: $newNullOnsetSyllable)
+              .labelsHidden()
+              .textFieldStyle(.roundedBorder)
+              .frame(width: 90)
+            TextField("", text: $newNullOnsetCode)
+              .labelsHidden()
+              .textFieldStyle(.roundedBorder)
+              .font(.body.monospaced())
+              .frame(width: 110)
+            Button(DualpinEditorText.addEntry) {
+              draft.setNullOnsetExplicitCode(newNullOnsetCode, forSyllable: newNullOnsetSyllable)
+              newNullOnsetSyllable = ""
+              newNullOnsetCode = ""
+            }
+            .controlSize(.small)
+            .disabled(
+              newNullOnsetSyllable.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                || newNullOnsetCode.isEmpty
+            )
+            Spacer(minLength: 0)
+          }
         }
       }
     }
@@ -250,7 +412,6 @@
       let annotations = Dictionary(
         uniqueKeysWithValues: draft.keyAnnotations(report: report).map { ($0.key, $0) }
       )
-      Text(DualpinEditorText.keyboardPreview).font(.callout)
       VStack(alignment: .center, spacing: 2) {
         ForEach(0 ..< DualpinEditorKeyboard.rows.count, id: \.self) { rowIndex in
           HStack(spacing: 2) {
@@ -301,7 +462,7 @@
             HStack {
               Image(systemName: "arrow.right")
               Picker(DualpinEditorText.assignmentKey, selection: keyBinding(table)) {
-                ForEach(DualpinEditorKeyboard.allKeys, id: \.self) { key in
+                ForEach(DualpinEditorKeyboard.assignableKeys, id: \.self) { key in
                   Text(DualpinEditorText.keyLabel(key)).tag(key)
                 }
               }
@@ -318,6 +479,189 @@
               Text("".description)
             }
           }
+        }
+      }
+    }
+
+    @ViewBuilder
+    private var keyInterceptionRows: some View {
+      VStack(alignment: .leading, spacing: 4) {
+        HStack(alignment: .firstTextBaseline) {
+          Text(DualpinEditorText.keyInterceptionMode)
+            .containerRelativeFrame(.horizontal, alignment: .leading) { value, _ in
+              value * 0.6
+            }
+          Picker("".description, selection: keyInterceptionModeBinding) {
+            ForEach(DualpinKeyInterceptionMode.allCases, id: \.self) { mode in
+              Text(DualpinEditorText.keyInterceptionModeName(mode)).tag(mode)
+            }
+          }
+          .labelsHidden()
+          .frame(maxWidth: .infinity, alignment: .trailing)
+        }
+        if case .explicit = draft.keyInterception {
+          HStack(alignment: .firstTextBaseline) {
+            Text(DualpinEditorText.keyInterceptionKeys)
+              .containerRelativeFrame(.horizontal, alignment: .leading) { value, _ in
+                value * 0.6
+              }
+            TextField("", text: keyInterceptionKeysBinding)
+              .labelsHidden()
+              .textFieldStyle(.roundedBorder)
+              .font(.body.monospaced())
+              .frame(maxWidth: .infinity, alignment: .trailing)
+          }
+          Text(DualpinEditorText.keyInterceptionHint)
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+        }
+      }
+    }
+
+    @ViewBuilder
+    private var autochopPolicyRow: some View {
+      HStack(alignment: .firstTextBaseline) {
+        Text(DualpinEditorText.autochopPolicyMode)
+          .containerRelativeFrame(.horizontal, alignment: .leading) { value, _ in
+            value * 0.6
+          }
+        Picker("".description, selection: autochopPolicyBinding) {
+          ForEach(DualpinParser.AutochopPolicy.allCases, id: \.self) { policy in
+            Text(DualpinEditorText.autochopPolicyName(policy)).tag(policy)
+          }
+        }
+        .labelsHidden()
+        .frame(maxWidth: .infinity, alignment: .trailing)
+      }
+    }
+
+    @ViewBuilder
+    private var overridesRows: some View {
+      VStack(alignment: .leading, spacing: 4) {
+        HStack(spacing: 4) {
+          Text(DualpinEditorText.stemColumn).font(.caption).frame(minWidth: 90, alignment: .leading)
+          Text(DualpinEditorText.codeColumn).font(.caption)
+          Spacer(minLength: 0)
+        }
+        ForEach(draft.overrides.keys.sorted(), id: \.self) { stem in
+          HStack(spacing: 4) {
+            Text(stem)
+              .font(.caption.monospaced())
+              .frame(minWidth: 90, alignment: .leading)
+            TextField(
+              "",
+              text: Binding(
+                get: { draft.overrides[stem] ?? "" },
+                set: { draft.setOverride($0, forStem: stem) }
+              )
+            )
+            .labelsHidden()
+            .textFieldStyle(.roundedBorder)
+            .font(.body.monospaced())
+            .frame(width: 110)
+            Button(DualpinEditorText.removeEntry) {
+              draft.removeOverride(forStem: stem)
+            }
+            .controlSize(.small)
+            Spacer(minLength: 0)
+          }
+        }
+        HStack(spacing: 4) {
+          TextField("", text: $newOverrideStem)
+            .labelsHidden()
+            .textFieldStyle(.roundedBorder)
+            .frame(width: 90)
+          TextField("", text: $newOverrideCode)
+            .labelsHidden()
+            .textFieldStyle(.roundedBorder)
+            .font(.body.monospaced())
+            .frame(width: 110)
+          Button(DualpinEditorText.addEntry) {
+            draft.setOverride(newOverrideCode, forStem: newOverrideStem)
+            newOverrideStem = ""
+            newOverrideCode = ""
+          }
+          .controlSize(.small)
+          .disabled(newOverrideStem.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+          Spacer(minLength: 0)
+        }
+      }
+    }
+
+    @ViewBuilder
+    private var aliasesRows: some View {
+      VStack(alignment: .leading, spacing: 4) {
+        HStack(spacing: 4) {
+          Text(DualpinEditorText.codeColumn).font(.caption).frame(minWidth: 90, alignment: .leading)
+          Text(DualpinEditorText.stemColumn).font(.caption)
+          Spacer(minLength: 0)
+        }
+        ForEach(draft.aliases.keys.sorted(), id: \.self) { code in
+          HStack(spacing: 4) {
+            Text(code)
+              .font(.caption.monospaced())
+              .frame(minWidth: 90, alignment: .leading)
+            TextField(
+              "",
+              text: Binding(
+                get: { draft.aliases[code] ?? "" },
+                set: { draft.setAlias($0, forCode: code) }
+              )
+            )
+            .labelsHidden()
+            .textFieldStyle(.roundedBorder)
+            Button(DualpinEditorText.removeEntry) {
+              draft.removeAlias(forCode: code)
+            }
+            .controlSize(.small)
+          }
+        }
+        HStack(spacing: 4) {
+          TextField("", text: $newAliasCode)
+            .labelsHidden()
+            .textFieldStyle(.roundedBorder)
+            .font(.body.monospaced())
+            .frame(width: 90)
+          TextField("", text: $newAliasStem)
+            .labelsHidden()
+            .textFieldStyle(.roundedBorder)
+          Button(DualpinEditorText.addEntry) {
+            draft.setAlias(newAliasStem, forCode: newAliasCode)
+            newAliasCode = ""
+            newAliasStem = ""
+          }
+          .controlSize(.small)
+          .disabled(newAliasCode.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        }
+      }
+    }
+
+    @ViewBuilder
+    private var acknowledgedUnreachableRows: some View {
+      VStack(alignment: .leading, spacing: 4) {
+        ForEach(draft.acknowledgedUnreachable.sorted(), id: \.self) { stem in
+          HStack(spacing: 4) {
+            Text(stem)
+              .font(.caption.monospaced())
+              .frame(minWidth: 90, alignment: .leading)
+            Button(DualpinEditorText.removeEntry) {
+              draft.removeAcknowledgedUnreachable(stem)
+            }
+            .controlSize(.small)
+            Spacer(minLength: 0)
+          }
+        }
+        HStack(spacing: 4) {
+          TextField("", text: $newUnreachableStem)
+            .labelsHidden()
+            .textFieldStyle(.roundedBorder)
+          Button(DualpinEditorText.addEntry) {
+            draft.addAcknowledgedUnreachable(newUnreachableStem)
+            newUnreachableStem = ""
+          }
+          .controlSize(.small)
+          .disabled(newUnreachableStem.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         }
       }
     }
@@ -371,15 +715,30 @@
     }
 
     @ViewBuilder
-    private func actionRow(_ report: DualpinValidationReport) -> some View {
-      HStack {
+    private func footer(_ report: DualpinValidationReport) -> some View {
+      HStack(spacing: 8) {
+        if let statusText {
+          Text(statusText)
+            .font(.callout)
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+        }
+        Spacer(minLength: 0)
         Button(DualpinEditorText.save) { saveDraft() }
           .disabled(!report.isUsable)
+          .keyboardShortcut(.defaultAction)
         Button(DualpinEditorText.export) { exportDraft() }
           .disabled(!report.isUsable)
         Button(DualpinEditorText.revert) { loadDraftFromPreferences() }
-        Spacer()
+        Button(DualpinEditorText.close) { dismissSheet() }
+          .keyboardShortcut(.cancelAction)
       }
+      .padding(.horizontal, 20)
+      .frame(height: 52)
+    }
+
+    private func dismissSheet() {
+      dismiss()
     }
   }
 
@@ -397,6 +756,37 @@
             newMode.policy(fixedKey: fixedNullOnsetKey, explicitTable: explicitNullOnsetTable)
           )
         }
+      )
+    }
+
+    private var keyInterceptionModeBinding: Binding<DualpinKeyInterceptionMode> {
+      Binding(
+        get: { DualpinKeyInterceptionMode(draft.keyInterception) },
+        set: { newMode in
+          if case let .explicit(keys) = draft.keyInterception {
+            explicitKeyInterceptionKeys = String(keys.sorted())
+          }
+          draft.updateKeyInterception(
+            newMode.policy(explicitKeys: Set(explicitKeyInterceptionKeys))
+          )
+        }
+      )
+    }
+
+    private var keyInterceptionKeysBinding: Binding<String> {
+      Binding(
+        get: { explicitKeyInterceptionKeys },
+        set: { newValue in
+          explicitKeyInterceptionKeys = newValue
+          draft.updateKeyInterception(.explicit(Set(newValue)))
+        }
+      )
+    }
+
+    private var autochopPolicyBinding: Binding<DualpinParser.AutochopPolicy> {
+      Binding(
+        get: { draft.autochopPolicy },
+        set: { draft.updateAutochopPolicy($0) }
       )
     }
 
@@ -453,9 +843,8 @@
       )
     }
 
-    private func applyPendingTemplate() {
-      defer { pendingTemplate = nil }
-      guard let template = pendingTemplate else { return }
+    private func applyTemplate(_ template: DualpinSchemaTemplate) {
+      pendingTemplate = nil
       draft = DualpinSchemaDraft.make(
         template: template,
         current: DualpinSchemaStore.currentParser,
@@ -463,6 +852,12 @@
       )
       appliedTemplate = template
       resetSelection()
+      statusText = nil
+    }
+
+    private func cancelTemplateSwitch() {
+      pendingTemplate = nil
+      selectedTemplate = appliedTemplate
     }
 
     private func loadDraftFromPreferences() {
@@ -479,15 +874,34 @@
     }
 
     private func resetSelection() {
-      fixedNullOnsetKey = draft.nullOnset.fixedKeyCharacter ?? "o"
+      fixedNullOnsetKey = draft.nullOnset.fixedKeyCharacter ?? fixedNullOnsetKey
       if case let .explicit(table) = draft.nullOnset {
         explicitNullOnsetTable = table
       } else {
         explicitNullOnsetTable = [:]
       }
+      if case let .explicit(keys) = draft.keyInterception {
+        explicitKeyInterceptionKeys = String(keys.sorted())
+      } else {
+        explicitKeyInterceptionKeys = ""
+      }
       selectedInitialSyllable = draft.syllables(in: .initials).first ?? ""
       selectedFinalSyllable = draft.syllables(in: .finals).first ?? ""
+      clearEntryDrafts()
       selectedTemplate = appliedTemplate
+    }
+
+    /// 清除各清單「新增列」之暫存欄位，免得切換範本／還原／存檔後殘留。
+    private func clearEntryDrafts() {
+      newLocalizedLocale = ""
+      newLocalizedTitle = ""
+      newNullOnsetSyllable = ""
+      newNullOnsetCode = ""
+      newOverrideStem = ""
+      newOverrideCode = ""
+      newAliasCode = ""
+      newAliasStem = ""
+      newUnreachableStem = ""
     }
 
     private func saveDraft() {
@@ -497,6 +911,7 @@
         draft = DualpinSchemaDraft(parser: current, schemaURLString: DualpinSchemaStore.currentSchemaURLString)
         appliedTemplate = .current
         resetSelection()
+        dismissSheet()
       }
     }
 

@@ -128,20 +128,11 @@ extension SettingsPanesCocoa {
           NSStackView.build(.vertical) {
             "i18n:Settings.DualpinScheme.Description".i18n.makeNSLabel(fixWidth: contentWidth)
             NSStackView.build(.horizontal) {
+              dualpinSchemaEditButton
               dualpinSchemaImportButton
               NSView()
             }
             dualpinSchemaStatusLabel
-          }
-        }?.boxed()
-        // 比照 SwiftUI 版：編輯器自成一個 Section（標題由窗格給），不再寄生於雙拼方案區之底端。
-        NSStackView.build(.horizontal, insets: .new(all: 4, left: 16, right: 16)) {
-          DualpinEditorText.sectionTitle.makeNSLabel(localized: false, fixWidth: contentWidth)
-          NSView()
-        }
-        NSStackView.buildSection(width: contentWidth) {
-          DualpinSchemaEditorCocoa(width: contentWidth) { [weak self] in
-            self?.refreshDualpinSchemaStatus()
           }
         }?.boxed()
         NSView().makeSimpleConstraint(.height, relation: .equal, value: NSFont.systemFontSize)
@@ -168,6 +159,19 @@ extension SettingsPanesCocoa {
 
     /// 匯入雙拼（Dualpin）自訂方案。比照 DevZone 的 JSON 匯入慣例：同一顆按鈕既可按下開面板
     /// （僅 macOS 10.13 以上），也可直接把 `.json` 檔拽進來（10.12 與更早版本唯一的匯入途徑）。
+    /// 開啟雙拼方案編輯器 sheet。
+    @IBAction
+    func editDualpinSchema(_: NSControl) {
+      guard dualpinEditorSheet == nil, let window = CtlSettingsCocoa.shared?.window else { return }
+      let sheet = DualpinSchemaEditorSheetCocoa { [weak self] in
+        self?.refreshDualpinSchemaStatus()
+      }
+      dualpinEditorSheet = sheet
+      sheet.present(from: window) { [weak self] in
+        self?.dualpinEditorSheet = nil
+      }
+    }
+
     @IBAction
     func importDualpinSchema(_: NSControl) {
       // macOS 10.12 與更早版本（ComDlg32 不可用）：於輸入法自身呼叫 NSOpenPanel 會令自身與客體應用
@@ -200,6 +204,18 @@ extension SettingsPanesCocoa {
     }
 
     // MARK: Private
+
+    /// 開啟編輯器 sheet 之鈕。
+    private lazy var dualpinSchemaEditButton: AKButton = {
+      AKButton(
+        verbatim: DualpinEditorText.openSchema,
+        target: self,
+        action: #selector(editDualpinSchema(_:))
+      )
+    }()
+
+    /// 目前開啟中之方案編輯器 sheet。
+    private var dualpinEditorSheet: DualpinSchemaEditorSheetCocoa?
 
     /// 匯入鈕。`AKFileDragRetrieverButton` 比照 DevZone 之 JSON 匯入鈕：按下走 `importDualpinSchema`，
     /// 拽入 `.json` 檔則直接交給 `handleDualpinSchemaImport(from:)`，且自帶 Aqua（`.rounded`）bezel 風格。

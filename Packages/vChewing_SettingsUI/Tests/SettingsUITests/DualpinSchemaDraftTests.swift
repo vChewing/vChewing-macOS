@@ -148,10 +148,131 @@ final class DualpinSchemaDraftTests {
     #expect(!draft.syllables(atKey: "q", in: .initials).contains(final))
   }
 
-  // MARK: - ④ 鍵位格之標註
+  // MARK: - ④ 全欄位編輯
+
+  @Test
+  func testLocalizedTitleEditing() {
+    var draft = DualpinSchemaDraft.make(template: .blank, current: nil)
+    draft.setLocalizedTitle("繁體中文", forLocale: "zh-Hant")
+    draft.setLocalizedTitle("English", forLocale: "en")
+    #expect(draft.localizedTitle == ["zh-Hant": "繁體中文", "en": "English"])
+    #expect(draft.parser.title(forLocaleTag: "zh-Hant") == "繁體中文")
+    draft.removeLocalizedTitle(forLocale: "en")
+    #expect(draft.localizedTitle == ["zh-Hant": "繁體中文"])
+    // 空語系標籤不生效。
+    draft.setLocalizedTitle("ignored", forLocale: "")
+    #expect(draft.localizedTitle[""] == nil)
+  }
+
+  @Test
+  func testExplicitNullOnsetEditing() {
+    var draft = DualpinSchemaDraft.make(template: .blank, current: nil)
+    draft.updateNullOnset(.explicit([:]))
+    draft.setNullOnsetExplicitCode("aa", forSyllable: "a")
+    draft.setNullOnsetExplicitCode("ee", forSyllable: " e ")
+    #expect(draft.nullOnsetExplicitTable == ["a": "aa", "e": "ee"])
+    #expect(draft.parser.nullOnset == .explicit(["a": "aa", "e": "ee"]))
+    draft.setNullOnsetExplicitCode("ag", forSyllable: "a")
+    draft.removeNullOnsetExplicitEntry(forSyllable: "e")
+    #expect(draft.nullOnsetExplicitTable == ["a": "ag"])
+    #expect(draft.parser.nullOnset == .explicit(["a": "ag"]))
+    // 非 explicit 政策下，逐音節寫入不生效。
+    draft.updateNullOnset(.fixedKey("o"))
+    draft.setNullOnsetExplicitCode("xx", forSyllable: "a")
+    #expect(draft.nullOnset == .fixedKey("o"))
+    #expect(draft.nullOnsetExplicitTable.isEmpty)
+  }
+
+  @Test
+  func testKeyInterceptionAndAutochopEditing() {
+    #expect(DualpinKeyInterceptionMode.none.policy() == .none)
+    #expect(DualpinKeyInterceptionMode.schemeAlphabet.policy() == .schemeAlphabet)
+    #expect(
+      DualpinKeyInterceptionMode.explicit.policy(explicitKeys: [";", "a"])
+        == .explicit([";", "a"])
+    )
+    #expect(DualpinKeyInterceptionMode(.explicit([";"])) == .explicit)
+    #expect(DualpinParser.KeyInterception.explicit(["a"]).explicitKeys == ["a"])
+    #expect(DualpinParser.KeyInterception.none.explicitKeys == nil)
+
+    var draft = DualpinSchemaDraft.make(template: .microsoft, current: nil)
+    draft.updateKeyInterception(.explicit([";", "a"]))
+    #expect(draft.keyInterceptionExplicitKeysText == ";a")
+    #expect(draft.parser.keyInterception == .explicit([";", "a"]))
+    draft.updateAutochopPolicy(.backtrackToShorterReading)
+    #expect(draft.parser.autochopPolicy == .backtrackToShorterReading)
+    #expect(draft.validateReport().warnings.contains { $0.code == .W7 })
+    draft.updateAutochopPolicy(.disabled)
+    #expect(!draft.validateReport().warnings.contains { $0.code == .W7 })
+  }
+
+  @Test
+  func testOverridesAliasesAndUnreachableEditing() throws {
+    var draft = DualpinSchemaDraft.make(template: .microsoft, current: nil)
+    draft.updateTitle("Full Schema")
+    draft.setOverride("dw", forStem: "dei")
+    #expect(draft.overrides == ["dei": "dw"])
+    #expect(draft.parser.overrides == ["dei": "dw"])
+    draft.removeOverride(forStem: "dei")
+    #expect(draft.overrides.isEmpty)
+
+    draft.setAlias("ai", forCode: "ad")
+    #expect(draft.aliases == ["ad": "ai"])
+    #expect(draft.parser.aliases == ["ad": "ai"])
+    draft.removeAlias(forCode: "ad")
+    #expect(draft.aliases.isEmpty)
+
+    draft.addAcknowledgedUnreachable(" lvan ")
+    #expect(draft.acknowledgedUnreachable == ["lvan"])
+    #expect(draft.parser.acknowledgedUnreachable == ["lvan"])
+    draft.removeAcknowledgedUnreachable("lvan")
+    #expect(draft.acknowledgedUnreachable.isEmpty)
+  }
+
+  @Test
+  func testFullSchemaFieldRoundTrip() throws {
+    var draft = DualpinSchemaDraft.make(template: .microsoft, current: nil)
+    draft.updateTitle("Full Schema")
+    draft.updateRawID("dualPin.User.full-schema")
+    draft.setLocalizedTitle("完整方案", forLocale: "zh-Hant")
+    draft.setLocalizedTitle("Full Schema", forLocale: "en")
+    draft.updateNullOnset(.explicit(["a": "aa", "e": "ee"]))
+    draft.updateKeyInterception(.explicit([";", "a"]))
+    draft.updateAutochopPolicy(.prefixCandidates)
+    draft.setOverride("dw", forStem: "dei")
+    draft.setAlias("ai", forCode: "ad")
+    draft.addAcknowledgedUnreachable("lvan")
+    let parser = draft.parser
+    let encoded = try JSONEncoder().encode(parser)
+    let decoded = try JSONDecoder().decode(DualpinParser.self, from: encoded)
+    #expect(decoded == parser)
+    #expect(decoded.localizedTitle == draft.localizedTitle)
+    #expect(decoded.nullOnset == draft.nullOnset)
+    #expect(decoded.keyInterception == draft.keyInterception)
+    #expect(decoded.autochopPolicy == draft.autochopPolicy)
+    #expect(decoded.overrides == draft.overrides)
+    #expect(decoded.aliases == draft.aliases)
+    #expect(decoded.acknowledgedUnreachable == draft.acknowledgedUnreachable)
+  }
+
+  // MARK: - ⑤ 鍵位格之標註
 
   /// 表中卻無碼用及之鍵 ⇒ `W5`；碼用及主機保留鍵 ⇒ `W3`（保留鍵不在 27 鍵格內，
   /// 故後者僅見於報告）。
+  @Test
+  func testAssignableKeysCoverExtraPrintableKeys() {
+    let keys = DualpinEditorKeyboard.assignableKeys
+    #expect(keys.contains(";"))
+    #expect(keys.contains(","))
+    #expect(keys.contains("~"))
+    #expect(keys.contains("0"))
+    #expect(keys.contains("6"))
+    for banned in ["1", "2", "3", "4", "5", " ", "A"] as [Character] {
+      #expect(!keys.contains(banned), "\(banned)")
+    }
+    #expect(Set(keys).count == keys.count)
+  }
+
   @Test
   func testKeyAnnotationsFollowTheValidationReport() throws {
     var unused = DualpinSchemaDraft.make(template: .blank, current: nil)
