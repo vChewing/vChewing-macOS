@@ -62,6 +62,39 @@ extension HomaTestsRoot {
       #expect(assembler.assemble().values.joined() == "丁甲乙丁你")
     }
 
+    /// 保留式追加不得把新音節鎖成逐字單字；新音節仍須能與尾端合併成多字詞。
+    @Test("Preserved append still forms multi-key words after an active overlay")
+    func testPreservedAppendFormsMultiKeyWords() throws {
+      let assembler = try makeAssembler(rawData: """
+      ㄒㄧㄠˇ 小 -5
+      ㄕˊ 時 -5
+      ㄏㄡˋ 後 -5
+      ㄎㄢˋ 看 -5
+      ㄉㄜ˙ 的 -5
+      ㄒㄧㄠˇ-ㄕˊ-ㄏㄡˋ 小時候 -1
+      ㄎㄢˋ-ㄉㄜ˙ 看的 -1
+      ㄆㄧ 批 -1
+      ㄌㄧˋ 例 -1
+      ㄆㄧ-ㄌㄧˋ 霹靂 -0.1
+      ㄧㄡˊ 由 -1
+      ㄒㄧㄚˊ 轄 -1
+      ㄧㄡˊ-ㄒㄧㄚˊ 遊俠 -0.1
+      """, keys: ["ㄒㄧㄠˇ", "ㄕˊ", "ㄏㄡˋ", "ㄎㄢˋ", "ㄉㄜ˙"])
+      assembler.assemble()
+      #expect(assembler.assembledSentence.values.joined() == "小時候看的")
+      let baseline = try #require(assembler.nBest(limit: 1).first)
+      try assembler.apply(path: baseline, generation: assembler.rerankGeneration)
+      #expect(assembler.isRerankOverlayActive)
+
+      for key in ["ㄆㄧ", "ㄌㄧˋ", "ㄧㄡˊ", "ㄒㄧㄚˊ"] {
+        try assembler.insertKeyPreservingRerankOverlay(key)
+      }
+
+      #expect(assembler.isRerankOverlayActive)
+      #expect(assembler.assembledSentence.values.joined() == "小時候看的霹靂遊俠")
+      #expect(assembler.rerankOverlay?.text == "小時候看的霹靂遊俠")
+    }
+
     /// 狂打 copilot 的聲調桶末端追加亦保留既有主段 overlay。
     @Test("Appending a possible-key bucket preserves the applied rerank overlay")
     func testAppendingBucketPreservesOverlay() throws {
@@ -89,7 +122,7 @@ extension HomaTestsRoot {
       #expect(assembler.assemble().values.joined() == assembler.assembledSentence.values.joined())
     }
 
-    /// copilot 末端追加允許尾端跨邊界合併，且前段仍沿用舊 overlay。
+    /// 末端追加（含聲調桶）預設允許尾端跨邊界合併，且前段仍沿用舊 overlay。
     @Test("Tail-merge append preserves earlier overlay prefix")
     func testAppendingBucketTailMergePreservesPrefix() throws {
       let assembler = try makeAssembler(rawData: """
@@ -106,7 +139,7 @@ extension HomaTestsRoot {
       let target = try #require(paths.first(where: { $0.text == "丁甲乙丁" }))
       try assembler.apply(path: target, generation: assembler.rerankGeneration)
 
-      try assembler.insertKeyPreservingRerankOverlay(["ㄋㄧˇ"], allowingTailMerge: true)
+      try assembler.insertKeyPreservingRerankOverlay(["ㄋㄧˇ"])
 
       #expect(assembler.isRerankOverlayActive)
       #expect(assembler.assembledSentence.values.joined() == "丁甲乙叮你")
@@ -501,6 +534,8 @@ extension HomaTestsRoot {
 
       #expect(assembler.protectSpan(at: 3, length: 1, matching: "丙"))
       #expect(assembler.protectedSpans.map(\.text) == ["丙"])
+      // 保護範圍改變了候選資格與分段：既有世代之快照必須過期。
+      #expect(assembler.rerankGeneration != generation)
       #expect(!assembler.isEligibleForRerank(target))
       #expect(assembler.eligibleRerankCandidates(limit: 8)?.allSatisfy {
         $0.grams.last?.value == "丙"
@@ -508,12 +543,58 @@ extension HomaTestsRoot {
 
       do {
         try assembler.apply(path: target, generation: generation)
+        Issue.record("Candidate from a pre-protection generation should be stale")
+      } catch let error as Homa.RerankApplyError {
+        guard case .staleGeneration = error else {
+          Issue.record("Expected staleGeneration, got \(error)")
+          return
+        }
+      }
+      do {
+        try assembler.apply(path: target, generation: assembler.rerankGeneration)
         Issue.record("Candidate altering a protected span should be rejected")
       } catch let error as Homa.RerankApplyError {
         #expect(error == .ineligiblePath)
       }
       #expect(assembler.assembledSentence.values.joined() == "丁甲乙丙")
       #expect(assembler.rerankOverlay == nil)
+    }
+
+    /// 還原節點覆寫鏡照、改動 overlay 內容皆屬可見狀態變更，必須推進世代。
+    @Test("Overlay and override mirror mutations advance the rerank generation")
+    func testOverlayAndMirrorMutationsAdvanceGeneration() throws {
+      let assembler = try makeAssembler(rawData: """
+      ㄉㄧㄥ 丁 -1
+      ㄐㄧㄚˇ 甲 -1
+      ㄧˇ 乙 -1
+      ㄅㄧㄥˇ 丙 -1
+      ㄅㄧㄥˇ 丁 -2
+      ㄋㄧˇ 你 -1
+      """, keys: ["ㄉㄧㄥ", "ㄐㄧㄚˇ", "ㄧˇ", "ㄅㄧㄥˇ"])
+      assembler.assemble()
+      let paths = try #require(assembler.eligibleRerankCandidates(limit: 8))
+      let target = try #require(paths.first(where: { $0.text == "丁甲乙丁" }))
+      try assembler.apply(path: target, generation: assembler.rerankGeneration)
+
+      let mirror = assembler.createNodeOverrideStatusMirror()
+      let beforeMirror = assembler.rerankGeneration
+      assembler.restoreFromNodeOverrideStatusMirror(mirror)
+      #expect(assembler.rerankGeneration != beforeMirror)
+      #expect(assembler.rerankOverlay == nil)
+
+      let overlay = try #require(assembler.eligibleRerankCandidates(limit: 8)?.first {
+        $0.text == "丁甲乙丁"
+      })
+      try assembler.apply(path: overlay, generation: assembler.rerankGeneration)
+      let beforePreserve = assembler.rerankGeneration
+      #expect(assembler.restoreRerankOverlayPreservingPrefix(target))
+      #expect(assembler.rerankGeneration != beforePreserve)
+      #expect(assembler.isRerankOverlayActive)
+
+      let beforeAppend = assembler.rerankGeneration
+      try assembler.insertKeyPreservingRerankOverlay("ㄋㄧˇ")
+      #expect(assembler.rerankGeneration > beforeAppend)
+      #expect(assembler.isRerankOverlayActive)
     }
 
     /// 保護範圍必須隨索引鍵插入／刪除平移；清空與 copy 也要符合生命週期。

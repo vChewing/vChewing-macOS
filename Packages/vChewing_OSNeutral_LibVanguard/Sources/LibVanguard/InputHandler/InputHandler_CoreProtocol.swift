@@ -434,35 +434,33 @@ extension InputHandlerProtocol {
     else {
       return
     }
-    let gridOverrideStatusMirror = assembler.createNodeOverrideStatusMirror()
-    let currentAssembledSentence = assembler.assembledSentence
-    let (currentCursor, currentMarker) = (assembler.cursor, assembler.marker)
-    defer {
-      assembler.restoreFromNodeOverrideStatusMirror(gridOverrideStatusMirror)
-      assembler.assembledSentence = currentAssembledSentence
-      assembler.cursor = currentCursor
-      assembler.marker = currentMarker
-    }
     var theState = session.state
-    consolidateNode(
-      candidate: highlightedPair,
-      respectCursorPushing: false,
-      preConsolidate: prefs.consolidateContextOnCandidateSelection,
-      skipObservation: true
-    )
-    theState.data.displayTextSegments = compositionBufferDisplayTextSegments()
-    theState.data.rawDisplayTextSegments = rawDisplayTextSegmentsIfNeeded
-    theState.data.cursor = convertCursorForDisplay(assembler.cursor)
-    let markerBackup = assembler.marker
-    if assembler.isCursorAtAssemblerEdge(direction: .front) {
-      try? assembler.jumpCursorBySegment(to: .rear, isMarker: true)
-    } else if assembler.isCursorAtAssemblerEdge(direction: .rear) {
-      try? assembler.jumpCursorBySegment(to: .front, isMarker: true)
-    } else {
-      try? assembler.jumpCursorBySegment(to: prefs.useRearCursorMode ? .front : .rear, isMarker: true)
+    // 高亮預覽是純試算交易：組句、分數、overlay 與世代、游標／標記全數還原，
+    // 不得因反白候選而作廢現行 DOTF overlay 或推進世代。
+    assembler.withRestoredState {
+      consolidateNode(
+        candidate: highlightedPair,
+        respectCursorPushing: false,
+        preConsolidate: prefs.consolidateContextOnCandidateSelection,
+        skipObservation: true
+      )
+      theState.data.displayTextSegments = compositionBufferDisplayTextSegments()
+      theState.data.rawDisplayTextSegments = rawDisplayTextSegmentsIfNeeded
+      theState.data.cursor = convertCursorForDisplay(assembler.cursor)
+      let markerBackup = assembler.marker
+      if assembler.isCursorAtAssemblerEdge(direction: .front) {
+        try? assembler.jumpCursorBySegment(to: .rear, isMarker: true)
+      } else if assembler.isCursorAtAssemblerEdge(direction: .rear) {
+        try? assembler.jumpCursorBySegment(to: .front, isMarker: true)
+      } else {
+        try? assembler.jumpCursorBySegment(
+          to: prefs.useRearCursorMode ? .front : .rear,
+          isMarker: true
+        )
+      }
+      theState.data.marker = assembler.marker
+      assembler.marker = markerBackup
     }
-    theState.data.marker = assembler.marker
-    assembler.marker = markerBackup
     session.state = theState // 直接就地取代，不經過 switchState 處理，免得選字窗被重新載入。
     session.updateCompositionBufferDisplay()
   }
@@ -1311,5 +1309,17 @@ extension InputHandlerProtocol {
       assembler.cursor = newCursor
     }
     return textToCommit
+  }
+
+  /// 若組字器超過 PCB 上限，立即以「中間遞交」送出溢出前綴。
+  ///
+  /// 供固化前方讀音、就地選字、成對標點拆對等不經 `.ofInputting` 之 `textToCommit`
+  /// 管線的路徑使用；同步裁切組字器並記錄 pending 前文，避免 PCB 客體上組字區超過 20 鍵。
+  @discardableResult
+  func commitOverflownCompositionAsIntermediateIfNeeded() -> String {
+    let overflow = commitOverflownComposition
+    guard !overflow.isEmpty, let session else { return overflow }
+    session.commitIntermediate(text: overflow)
+    return overflow
   }
 }

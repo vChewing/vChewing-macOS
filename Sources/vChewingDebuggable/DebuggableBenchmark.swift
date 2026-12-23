@@ -48,6 +48,10 @@ struct DebuggableBenchmarkRequest: Decodable {
     let expected: String
     let readingChain: [String]?
     let keys: String?
+    /// 每鍵之後的固定等待（毫秒）；未指定時沿用 request 層級之值，皆未指定則為 0。
+    let interKeyDelayMilliseconds: Int?
+    /// 逐鍵覆寫等待（毫秒）：索引 i 表示第 i 鍵之後的等待，長度須與 events 相同。
+    let keyDelaysMilliseconds: [Int]?
   }
 
   struct FlexibleInt: Decodable {
@@ -138,6 +142,11 @@ struct DebuggableBenchmarkRequest: Decodable {
   let keyboardParser: FlexibleInt?
   let furiousTyping: String?
   let useExternalReranker: Bool?
+  /// 節奏模擬：每鍵之後的固定等待（毫秒），供重現依賴停手 debounce 的行為。
+  let interKeyDelayMilliseconds: Int?
+  /// 模擬 PCB（浮動組字窗）客體：開啟 SecurityHardenedCompositionBuffer（clientMitigationLevel = 2），
+  /// 觸發超過 20 鍵時的「一邊吃一邊屙」溢出遞交路徑。
+  let pcb: Bool?
   let manifestPath: String?
   let effectivenessRate: Int?
   let chineseModeLimit: Int?
@@ -156,6 +165,7 @@ struct DebuggableBenchmarkReport: Encodable {
     let keyboardParserName: String
     let furiousTyping: String
     let useExternalReranker: Bool
+    let pcb: Bool
     let manifestPath: String
     let effectivenessRate: Int
     let chineseModeLimit: Int
@@ -465,6 +475,9 @@ enum DebuggableBenchmark {
     if let useExternalReranker = request.useExternalReranker {
       prefs.useExternalReranker = useExternalReranker
     }
+    if let pcb = request.pcb {
+      prefs.securityHardenedCompositionBuffer = pcb
+    }
     if !manifestPath.isEmpty {
       prefs.externalRerankerManifestPath = manifestPath
     }
@@ -557,11 +570,33 @@ enum DebuggableBenchmark {
           keys = try DachenReadingChainConverter.keys(for: benchmarkCase.readingChain ?? [])
         }
         let events = try makeEvents(for: keys)
+        let interKeyDelay = max(
+          0,
+          benchmarkCase.interKeyDelayMilliseconds ?? request.interKeyDelayMilliseconds ?? 0
+        )
+        if let delays = benchmarkCase.keyDelaysMilliseconds {
+          guard delays.count == events.count else {
+            throw DebuggableBenchmarkError.invalidCase(
+              index,
+              "keyDelaysMilliseconds count \(delays.count) does not match keys count \(events.count)"
+            )
+          }
+          guard delays.allSatisfy({ $0 >= 0 }) else {
+            throw DebuggableBenchmarkError.invalidCase(
+              index,
+              "keyDelaysMilliseconds must be non-negative"
+            )
+          }
+        }
         let scheduledBefore = session.rerankCoordinator?.scheduledCount ?? 0
         let inputStart = DispatchTime.now().uptimeNanoseconds
-        for event in events {
+        for (eventIndex, event) in events.enumerated() {
           autoreleasepool {
             _ = session.handleEvent(event)
+          }
+          let delayMilliseconds = benchmarkCase.keyDelaysMilliseconds?[eventIndex] ?? interKeyDelay
+          if delayMilliseconds > 0 {
+            try await Task.sleep(nanoseconds: UInt64(delayMilliseconds) * 1_000_000)
           }
         }
         inputMs = elapsedMilliseconds(since: inputStart)
@@ -615,8 +650,9 @@ enum DebuggableBenchmark {
       }
 
       let expected = benchmarkCase.expected
-      let dpEvaluatedText = dpText.isEmpty ? dpCommittedText : dpText
-      let evaluatedText = displayedText.isEmpty ? committedText : displayedText
+      // PCB 溢出會先遞交前段，剩餘組字仍在 displayedText；完整結果為兩者相接。
+      let dpEvaluatedText = dpCommittedText + dpText
+      let evaluatedText = committedText + displayedText
       let dpCorrect = caseError == nil && dpEvaluatedText == expected
       let correct = caseError == nil && evaluatedText == expected
       let totalMs = elapsedMilliseconds(since: caseStart)
@@ -692,6 +728,7 @@ enum DebuggableBenchmark {
         keyboardParserName: resolvedParserName,
         furiousTyping: resolvedFurious,
         useExternalReranker: prefs.useExternalReranker,
+        pcb: prefs.securityHardenedCompositionBuffer,
         manifestPath: manifestPath,
         effectivenessRate: prefs.externalRerankerEffectivenessRate,
         chineseModeLimit: prefs.externalRerankerChineseModeLimit,
@@ -740,6 +777,11 @@ enum DebuggableBenchmark {
     timeoutMilliseconds: Int
   ) async
     -> (completed: Bool, timedOut: Bool) {
+    if !session.state.hasComposition { return (false, false) }
+    // 狂打尚有未結算之前方讀音時，rerank 依閘門刻意延後到讀音結算後；不應等待必然不套用之世代。
+    if let handler = session.inputHandler, !handler.isFuriousFrontReadingSettledForRerank {
+      return (false, false)
+    }
     let deadline = Date().addingTimeInterval(Double(timeoutMilliseconds) / 1_000.0)
     while true {
       if let coordinator = session.rerankCoordinator,
