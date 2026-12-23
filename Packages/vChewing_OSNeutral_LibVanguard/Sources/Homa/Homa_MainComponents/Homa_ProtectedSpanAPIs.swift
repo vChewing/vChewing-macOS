@@ -88,6 +88,8 @@ extension Homa.Assembler {
     }
     config.protectedSpans.append(span)
     config.protectedSpans.sort { $0.position < $1.position }
+    // 保護範圍會改變可重排語言段與候選資格：任何既有 overlay／在途快照皆屬舊世代。
+    invalidateRerankOverlay()
   }
 
   private func makeProtectedSpan(

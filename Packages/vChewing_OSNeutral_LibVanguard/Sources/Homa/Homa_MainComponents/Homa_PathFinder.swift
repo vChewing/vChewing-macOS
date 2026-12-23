@@ -19,6 +19,10 @@ extension Homa.Assembler {
       displayedPathScore = overlay.score
       return assembledSentence
     }
+    if rerankOverlay != nil || overlayGeneration != 0 || overlayCursor != 0 {
+      // 先前 overlay 已不敷現況而遭丟棄：這是可見組句狀態的變更，須推進世代。
+      editGeneration &+= 1
+    }
     rerankOverlay = nil
     overlayGeneration = 0
     overlayCursor = 0
@@ -282,6 +286,8 @@ extension Homa.Assembler {
       grams: oldOverlay.grams + [newGram]
     ) else { return false }
 
+    // overlay 路徑內容已變（新鍵的延續選字）：推進世代，令既有快照失效。
+    editGeneration &+= 1
     rerankOverlay = extended
     overlayGeneration = editGeneration
     overlayCursor = cursor
@@ -352,7 +358,8 @@ extension Homa.Assembler {
 
     let previousValue = oldOverlay.grams.last?.value
     let anteriorValue = oldOverlay.grams.dropLast().last?.value
-    for order in appendedNode.grams.indices {
+    for order in appendedNode.grams.indices
+      where appendedNode.grams[order].keyArray.count == 1 {
       guard let score = rerankScore(
         for: appendedNode,
         order: order,
@@ -384,7 +391,7 @@ extension Homa.Assembler {
       let prefixGrams = Array(oldOverlay.grams[..<suffixStartIndex])
       let previous = prefixGrams.last?.value
       let anterior = prefixGrams.dropLast().last?.value
-      for order in node.grams.indices {
+      for order in node.grams.indices where node.grams[order].keyArray.count == crossLength {
         guard let score = rerankScore(
           for: node,
           order: order,
@@ -412,6 +419,8 @@ extension Homa.Assembler {
       node.adopt(gramIndex: Int(step.gramOrder))
       config.segments[step.position][step.segLength] = node
     }
+    // 尾端合併改動了 overlay 路徑內容：推進世代，令既有快照失效。
+    editGeneration &+= 1
     rerankOverlay = best
     overlayGeneration = editGeneration
     overlayCursor = cursor
@@ -470,6 +479,8 @@ extension Homa.Assembler {
       node.adopt(gramIndex: Int(step.gramOrder))
       segments[step.position][step.segLength] = node
     }
+    // 局部選字後前綴接回改變了 overlay 路徑內容：推進世代，令既有快照失效。
+    editGeneration &+= 1
     rerankOverlay = combined
     overlayGeneration = editGeneration
     overlayCursor = cursor

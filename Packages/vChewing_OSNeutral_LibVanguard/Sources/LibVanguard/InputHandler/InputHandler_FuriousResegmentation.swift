@@ -266,6 +266,12 @@ extension InputHandlerProtocol {
   ///   （見 `furiousFrontUnfinishedReading` 之 `.DualPin` 臂）。
   public var hasFuriousFrontPending: Bool { furiousFrontUnfinishedReading != nil }
 
+  /// 狂打模式之前方讀音素材是否已全數結算入 main assembler（非狂打模式恆真）。
+  /// 未結算時，main assembler 僅反映前綴，不可作為 DOTF rerank 的快照或套用對象。
+  public var isFuriousFrontReadingSettledForRerank: Bool {
+    !isFuriousCopilotEligible || (!hasFuriousFrontPending && isComposerOrCalligrapherEmpty)
+  }
+
   /// 狂打 copilot 窗顯示中，Shift＋選字鍵就地選字（提前確認前方讀音）。
   ///
   /// 注音側與雙拼側**共用同一份判準**：該鍵須確為選字鍵（與 `handleCandidate` 之
@@ -383,7 +389,9 @@ extension InputHandlerProtocol {
     // 「雙拼的非碼鍵全部按照漢語拼音（非雙拼）的處理方式」），於本處先結算、再由呼叫端落本鍵。
     // 素材住翻譯狀態機而非注拼槽，故固化成功後須連帶消費之（見本函式末）。
     guard let furiousContext = furiousFrontContext else {
-      return solidifyAbbreviatedFrontReading()
+      let succeeded = solidifyAbbreviatedFrontReading()
+      if succeeded { commitOverflownCompositionAsIntermediateIfNeeded() }
+      return succeeded
     }
     let bucket = furiousContext.bucket
     let isPinyin = composer.isPinyinMode
@@ -400,6 +408,7 @@ extension InputHandlerProtocol {
       composer.clear()
       furiousHighlightOverride = nil // 高亮覆寫僅供當拍消費。
       retrievePOMSuggestions(apply: true)
+      commitOverflownCompositionAsIntermediateIfNeeded()
       return true
     }
     guard (try? assembler.insertKeyPreservingRerankOverlay(bucket)) != nil else { return false }
@@ -421,6 +430,7 @@ extension InputHandlerProtocol {
       }
     }
     retrievePOMSuggestions(apply: true)
+    commitOverflownCompositionAsIntermediateIfNeeded()
     return true
   }
 
@@ -557,7 +567,10 @@ extension InputHandlerProtocol {
     composer.replacePinyinBuffer(with: "")
     furiousHighlightOverride = nil // 高亮覆寫僅供當拍消費。
     invalidateFuriousTrail() // 簡拼前綴非完整音節：trail 失效（同「z」政策）。
-    session?.switchState(generateStateOfInputting())
+    let textToCommit = commitOverflownComposition
+    var inputting = generateStateOfInputting()
+    inputting.textToCommit = textToCommit
+    session?.switchState(inputting)
     return true
   }
 

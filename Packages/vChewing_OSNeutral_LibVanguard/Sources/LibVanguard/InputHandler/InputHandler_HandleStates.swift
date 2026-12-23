@@ -490,6 +490,7 @@ extension InputHandlerProtocol {
         assembler.protectSpan(matching: candidate.value, near: selectionLocation)
         restorePreviousOverlayPrefix()
       }
+      commitOverflownCompositionAsIntermediateIfNeeded()
       return
     }
     // α 路徑：注拼槽整段無法展開成單一音節桶（如「ysxb」）時，以簡拼整詞候選確認。
@@ -533,6 +534,7 @@ extension InputHandlerProtocol {
       assembler.protectSpan(matching: candidate.value, near: preservedCursorPosition)
       restorePreviousOverlayPrefix()
       if consumesDualpinFirstKey { dualpinFlushPending() }
+      commitOverflownCompositionAsIntermediateIfNeeded()
       return
     case .overridden:
       assembler.protectSpan(matching: candidate.value, near: preservedCursorPosition)
@@ -540,12 +542,14 @@ extension InputHandlerProtocol {
     }
     if consumesDualpinFirstKey { dualpinFlushPending() }
     // 僅使用者顯式選字（memorizePOM）才進入 POM 觀察；Enter 固化高亮候選不寫入。
-    guard memorizePOM else { return }
-    memorizeFuriousPOMObservation(
-      pomObservation,
-      previouslyAssembled: preservedSentenceBeforeConsolidation,
-      cursor: preservedCursorPosition
-    )
+    if memorizePOM {
+      memorizeFuriousPOMObservation(
+        pomObservation,
+        previouslyAssembled: preservedSentenceBeforeConsolidation,
+        cursor: preservedCursorPosition
+      )
+    }
+    commitOverflownCompositionAsIntermediateIfNeeded()
   }
 
   /// 標準選字窗內所選之候選若屬注音狂打之「簡拼整詞候選」，則改走狂打之套用路徑。
@@ -584,6 +588,7 @@ extension InputHandlerProtocol {
       previouslyAssembled: preservedSentenceBeforeConsolidation,
       cursor: preservedCursorPosition
     )
+    commitOverflownCompositionAsIntermediateIfNeeded()
     return true
   }
 
@@ -1720,6 +1725,7 @@ extension InputHandlerProtocol {
     } else {
       if !input.isCommandHeld, !input.isControlHeld,
          splitPairedPunctuationIfCursorWouldCross(direction: .front) {
+        commitOverflownCompositionAsIntermediateIfNeeded()
         session.switchState(generateStateOfInputting())
         return true
       }
@@ -1796,6 +1802,7 @@ extension InputHandlerProtocol {
     } else {
       if !input.isCommandHeld, !input.isControlHeld,
          splitPairedPunctuationIfCursorWouldCross(direction: .rear) {
+        commitOverflownCompositionAsIntermediateIfNeeded()
         session.switchState(generateStateOfInputting())
         return true
       }

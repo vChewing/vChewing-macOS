@@ -36,11 +36,17 @@ extension InputSession {
   /// 按鍵 triage 成功後排程一次 rerank；預設做交易式可見套用，診斷模式可顯式開啟。
   /// 狂打模式改以停手後的 idle debounce 排程，且只作用於 main assembler。
   public func rerankScheduleAfterTriage() {
-    guard isRerankGateOpen,
-          state.hasComposition,
-          let inputHandler
-    else { return }
+    guard let inputHandler else { return }
     let furious = inputHandler.isFuriousCopilotEligible
+    // 狂打之未完成前方讀音尚未進入 main assembler；此時的 rerank 只會看到較短的前綴，
+    // 在讀音固化後即已過期。取消待辦／在途工作並延後到前方讀音結算後再排程。
+    if !inputHandler.isFuriousFrontReadingSettledForRerank {
+      rerankCoordinator?.cancel()
+      return
+    }
+    guard isRerankGateOpen,
+          state.hasComposition
+    else { return }
     let generation = inputHandler.assembler.rerankGeneration
     if !furious {
       guard !inputHandler.assembler.isRerankOverlayActive else { return }
@@ -104,6 +110,7 @@ extension InputSession {
     guard !isSecureEventInputEnabledProvider() else { return false }
     guard let proxy = clientProxy, proxy.hasClient() else { return false }
     guard let inputHandler else { return false }
+    guard inputHandler.isFuriousFrontReadingSettledForRerank else { return false }
     guard !inputHandler.assembler.rerankSegments().isEmpty else { return false }
     guard !clientBundleIdentifier.isEmpty else { return false }
     guard !prefs.externalRerankerDisabledClients.contains(clientBundleIdentifier) else { return false }
@@ -145,6 +152,10 @@ extension InputSession {
     guard let inputHandler, inputHandler.assembler === assembler,
           state.type == .ofInputting || state.type == .ofCandidates
     else { return .failed(.staleGeneration) }
+    guard inputHandler.isFuriousFrontReadingSettledForRerank else {
+      rerankCoordinator?.cancel()
+      return .failed(.staleGeneration)
+    }
     if state.type == .ofInputting, inputHandler.backupCursor != nil {
       return .failed(.rejected)
     }

@@ -459,6 +459,68 @@ extension LibVanguardTestsRoot.InputHandlerTests {
       #expect(testSession.rerankContext.isEmpty)
     }
 
+    @Test("P415 PCB overflow commits when furious solidification grows the buffer")
+    func p415PCBSolidificationOverflow() {
+      let originalHardened = testHandler.prefs.securityHardenedCompositionBuffer
+      defer {
+        testHandler.prefs.securityHardenedCompositionBuffer = originalHardened
+        testSession.resetInputHandler(forceComposerCleanup: true)
+        testSession.switchState(.ofAbortion())
+        testSession.clearRerankContext()
+        testClientProxy.clear()
+      }
+      enableFuriousZhuyinForRerank()
+      testHandler.prefs.securityHardenedCompositionBuffer = true
+      #expect(testSession.clientMitigationLevel >= 2)
+      testSession.clearRerankContext()
+      testClientProxy.clear()
+
+      // 前 19 音節由自動切分固化；第 20 音節住注拼槽，再敲下一音節首鍵令其固化進組字器。
+      typeSentenceOrCandidates(String(repeating: "dk", count: 20) + "d")
+      #expect(testHandler.assembler.length == 20)
+      press(.dataEnterReturn)
+
+      #expect(testHandler.assembler.length <= 20)
+      #expect(!testClientProxy.toString().isEmpty)
+      #expect(testSession.state.displayedText.count == 20)
+      #expect(testClientProxy.toString().count == 1)
+      #expect(testSession.rerankContext.isEmpty)
+    }
+
+    @Test("P415 PCB overflow commits when splitting paired punctuation crosses 20 keys")
+    func p415PCBSplitPairedPunctuationOverflow() throws {
+      let originalHardened = testHandler.prefs.securityHardenedCompositionBuffer
+      defer {
+        testHandler.prefs.securityHardenedCompositionBuffer = originalHardened
+        testSession.resetInputHandler(forceComposerCleanup: true)
+        testSession.switchState(.ofAbortion())
+        testSession.clearRerankContext()
+        testClientProxy.clear()
+      }
+      enableFuriousZhuyinForRerank()
+      testHandler.prefs.securityHardenedCompositionBuffer = true
+      #expect(testSession.clientMitigationLevel >= 2)
+      testSession.clearRerankContext()
+      testClientProxy.clear()
+
+      for _ in 0 ..< 19 {
+        try testHandler.assembler.insertKey("ㄍㄠ")
+      }
+      try testHandler.assembler.insertKey("_punct_\\")
+      testSession.switchState(testHandler.generateStateOfInputting())
+      testSession.switchState(testHandler.generateStateOfCandidates())
+      let index = try #require(
+        testSession.state.candidates.firstIndex(where: { $0.value == "【】" })
+      )
+      testSession.candidatePairSelectionConfirmed(at: index)
+
+      #expect(testHandler.assembler.length <= 20)
+      #expect(testHandler.assembler.actualKeys.suffix(2) == ["_punct_[", "_punct_]"])
+      #expect(!testClientProxy.toString().isEmpty)
+      #expect(testSession.state.displayedText.count == 20)
+      #expect(testSession.rerankContext.isEmpty)
+    }
+
     @Test("P403 abort, deactivation and clear discard pending rerank context")
     func pendingRerankContextLifecycle() {
       testSession.clearRerankContext()
@@ -857,6 +919,183 @@ extension LibVanguardTestsRoot.InputHandlerTests {
       #expect(assembler.assembledSentence.values.joined() == extendedText)
       #expect(testSession.state.displayedText == extendedText)
       #expect(testSession.state.displayedText != baselineText)
+    }
+
+    @Test("P415 furious pending front reading defers idle rerank until resolved")
+    func p415FuriousPendingReadingDefersIdleRerank() async throws {
+      let env = testEnv!
+      let backend = RerankTestBackend(selectingIndex: 1)
+      let runtime = LXAssembly.RerankRuntime(backendFactory: { backend }, prefs: env.prefs)
+      env.host.rerankRuntime = { runtime }
+      env.prefs.useExternalReranker = true
+      defer {
+        testSession.resetRerankScheduling()
+        testSession.clearRerankContext()
+        env.prefs.useExternalReranker = false
+        testHandler.prefs.furiousTypingEnabled4Zhuyin = false
+        testHandler.prefs.furiousTypingEnabled4Pinyin = false
+        testHandler.prefs.fetchSuggestionsFromPerceptionOverrideModel = true
+        runtime.free()
+      }
+      enableFuriousZhuyinForRerank()
+
+      let assembler = try prepareSessionRerankFixture()
+      testHandler.composer.receiveKey(fromString: "e") // ㄍ：未完成之前方讀音
+      #expect(testHandler.hasFuriousFrontPending)
+      testSession.switchState(testHandler.generateStateOfInputting())
+
+      testSession.rerankScheduleAfterTriage()
+      #expect(testSession.rerankCoordinator == nil)
+      #expect(backend.runCount == 0)
+
+      testHandler.composer.clear()
+      try assembler.insertKeyPreservingRerankOverlay("ㄉㄜ˙")
+      #expect(!testHandler.hasFuriousFrontPending)
+      testSession.switchState(testHandler.generateStateOfInputting())
+      testSession.rerankScheduleAfterTriage()
+      let coordinator = try #require(testSession.rerankCoordinator)
+      #expect(coordinator.scheduledCount == 1)
+      for _ in 0 ..< 400 {
+        if coordinator.completedCount == 1 { break }
+        try await Task.sleep(nanoseconds: 10_000_000)
+      }
+      #expect(coordinator.completedCount == 1)
+      #expect(coordinator.lastOutcome == .applied(selected: 1))
+      #expect(assembler.rerankOverlay != nil)
+    }
+
+    @Test("P415 furious pending front reading cancels stale in-flight rerank")
+    func p415FuriousPendingReadingCancelsInFlightRerank() async throws {
+      let env = testEnv!
+      let gate = DispatchSemaphore(value: 0)
+      let backend = RerankTestBackend(selectingIndex: 1, runGate: gate)
+      let runtime = LXAssembly.RerankRuntime(backendFactory: { backend }, prefs: env.prefs)
+      env.host.rerankRuntime = { runtime }
+      env.prefs.useExternalReranker = true
+      defer {
+        gate.signal()
+        testSession.resetRerankScheduling()
+        testSession.clearRerankContext()
+        env.prefs.useExternalReranker = false
+        testHandler.prefs.furiousTypingEnabled4Zhuyin = false
+        testHandler.prefs.furiousTypingEnabled4Pinyin = false
+        testHandler.prefs.fetchSuggestionsFromPerceptionOverrideModel = true
+        runtime.free()
+      }
+      enableFuriousZhuyinForRerank()
+
+      let assembler = try prepareSessionRerankFixture()
+      testSession.rerankScheduleAfterTriage()
+      let coordinator = try #require(testSession.rerankCoordinator)
+      for _ in 0 ..< 400 {
+        if backend.runCount == 1 { break }
+        try await Task.sleep(nanoseconds: 10_000_000)
+      }
+      #expect(backend.runCount == 1)
+      #expect(coordinator.hasInFlightJob)
+
+      let scheduledCountBefore = coordinator.scheduledCount
+      testHandler.composer.receiveKey(fromString: "e")
+      #expect(testHandler.hasFuriousFrontPending)
+      testSession.switchState(testHandler.generateStateOfInputting())
+      testSession.rerankScheduleAfterTriage()
+      #expect(coordinator.scheduledCount == scheduledCountBefore)
+
+      gate.signal()
+      for _ in 0 ..< 400 {
+        if !coordinator.hasInFlightJob { break }
+        try await Task.sleep(nanoseconds: 10_000_000)
+      }
+      #expect(!coordinator.hasInFlightJob)
+      #expect(coordinator.lastOutcome == nil)
+      #expect(coordinator.staleDropCount == 1)
+      #expect(assembler.rerankOverlay == nil)
+    }
+
+    @Test("P415 furious pending reading blocks in-flight apply even without a cancel")
+    func p415FuriousPendingReadingBlocksInFlightApplyAtGate() async throws {
+      let env = testEnv!
+      let gate = DispatchSemaphore(value: 0)
+      let backend = RerankTestBackend(selectingIndex: 1, runGate: gate)
+      let runtime = LXAssembly.RerankRuntime(backendFactory: { backend }, prefs: env.prefs)
+      env.host.rerankRuntime = { runtime }
+      env.prefs.useExternalReranker = true
+      defer {
+        gate.signal()
+        testSession.resetRerankScheduling()
+        testSession.clearRerankContext()
+        env.prefs.useExternalReranker = false
+        testHandler.prefs.furiousTypingEnabled4Zhuyin = false
+        testHandler.prefs.furiousTypingEnabled4Pinyin = false
+        testHandler.prefs.fetchSuggestionsFromPerceptionOverrideModel = true
+        runtime.free()
+      }
+      enableFuriousZhuyinForRerank()
+
+      let assembler = try prepareSessionRerankFixture()
+      testSession.rerankScheduleAfterTriage()
+      let coordinator = try #require(testSession.rerankCoordinator)
+      for _ in 0 ..< 400 {
+        if backend.runCount == 1 { break }
+        try await Task.sleep(nanoseconds: 10_000_000)
+      }
+      #expect(backend.runCount == 1)
+      #expect(coordinator.hasInFlightJob)
+
+      // 模擬漏掉排程取消的分支：前方讀音直接出現在注拼槽，世代不變。
+      testHandler.composer.receiveKey(fromString: "e")
+      #expect(testHandler.hasFuriousFrontPending)
+      let generationAtStart = assembler.rerankGeneration
+
+      gate.signal()
+      for _ in 0 ..< 400 {
+        if !coordinator.hasInFlightJob { break }
+        try await Task.sleep(nanoseconds: 10_000_000)
+      }
+      #expect(!coordinator.hasInFlightJob)
+      #expect(coordinator.lastOutcome == nil)
+      #expect(coordinator.staleDropCount == 1)
+      #expect(assembler.rerankGeneration == generationAtStart)
+      #expect(assembler.rerankOverlay == nil)
+    }
+
+    @Test("P415 candidate highlight preview preserves the active rerank overlay and generation")
+    func p415CandidatePreviewPreservesOverlayGeneration() async throws {
+      let env = testEnv!
+      let backend = RerankTestBackend(selectingIndex: 1)
+      let runtime = LXAssembly.RerankRuntime(backendFactory: { backend }, prefs: env.prefs)
+      env.host.rerankRuntime = { runtime }
+      env.prefs.useExternalReranker = true
+      let savedConsolidate = testHandler.prefs.consolidateContextOnCandidateSelection
+      testHandler.prefs.consolidateContextOnCandidateSelection = false
+      defer {
+        testHandler.prefs.consolidateContextOnCandidateSelection = savedConsolidate
+        testSession.resetRerankScheduling()
+        env.prefs.useExternalReranker = false
+        runtime.free()
+      }
+
+      let assembler = try prepareSessionRerankFixture()
+      var candidateState = testHandler.generateStateOfCandidates(dodge: false)
+      candidateState.highlightedCandidateIndex = 0
+      testSession.switchState(candidateState)
+      #expect(testSession.state.candidates.count >= 2)
+      testSession.rerankScheduleAfterTriage()
+      let coordinator = try #require(testSession.rerankCoordinator)
+      for _ in 0 ..< 400 {
+        if coordinator.completedCount == 1 { break }
+        try await Task.sleep(nanoseconds: 10_000_000)
+      }
+      #expect(coordinator.completedCount == 1)
+      let generationBeforePreview = assembler.rerankGeneration
+      let overlayBeforePreview = try #require(assembler.rerankOverlay)
+
+      testSession.candidatePairHighlightChanged(at: 1)
+
+      #expect(assembler.rerankGeneration == generationBeforePreview)
+      #expect(assembler.isRerankOverlayActive)
+      #expect(assembler.rerankOverlay?.text == overlayBeforePreview.text)
+      #expect(assembler.assembledSentence.values.joined() == overlayBeforePreview.text)
     }
 
     @Test("P403 furious commit commits visible text without waiting for rerank")

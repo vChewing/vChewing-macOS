@@ -167,7 +167,12 @@ extension Homa {
     /// 該軌格內可以允許的最大幅節長度。
     public var maxSegLength: Int {
       get { config.maxSegLength }
-      set { config.maxSegLength = newValue }
+      set {
+        guard newValue != config.maxSegLength else { return }
+        config.maxSegLength = newValue
+        // 幅節上限改變會改變可用節點與候選集，既有 overlay／快照不再代表同一格網。
+        invalidateRerankOverlay()
+      }
     }
 
     /// 該組字器的長度，組字器內已經插入的單筆索引鍵的數量，也就是內建漢字讀音的數量（唯讀）。
@@ -230,24 +235,27 @@ extension Homa {
 
     /// 在游標末端追加單一索引鍵，保留已套用的 rerank overlay。
     ///
-    /// 僅在目前游標位於末端、且 overlay 與現況相符時生效；插入後為新鍵挑選統計最佳元圖，
-    /// 其餘既有路徑維持原樣。非末端追加或 overlay 失效時退回一般插入語義。
+    /// 僅在目前游標位於末端、且 overlay 與現況相符時生效；插入後為新鍵挑選統計最佳延續，
+    /// 並允許新鍵與尾端既有步驟合併成多字詞，其餘既有路徑維持原樣。
+    /// 非末端追加或 overlay 失效時退回一般插入語義。
     /// - Parameter key: 要追加的索引鍵。
     public func insertKeyPreservingRerankOverlay(_ key: String) throws {
       let oldOverlay = (isRerankOverlayActive && cursor == keys.count) ? rerankOverlay : nil
       try insertKey(key)
       guard let oldOverlay else { return }
-      _ = restoreRerankOverlayAfterAppend(oldOverlay)
+      _ = restoreRerankOverlayAfterAppendAllowingTailMerge(oldOverlay)
     }
 
     /// 在游標末端追加給定索引鍵（可含聲調替代桶），保留已套用的 rerank overlay。
     ///
     /// 供狂打 copilot 試算與固化路徑使用：主段維持 overlay 的既定選句；
-    /// `allowingTailMerge` 為真時另允許新鍵與尾端合併成跨邊界詞（僅供暫態預覽）。
+    /// 預設允許新鍵與尾端既有步驟合併成跨邊界詞——否則暫留 overlay 後的新輸入
+    /// 會被鎖成逐字單字，多字詞再也組不出來。`allowingTailMerge` 為假時退回
+    /// 逐鍵延續（僅供相容用途）。
     /// 無合法延續或非末端追加時退回一般插入語義。
     public func insertKeyPreservingRerankOverlay(
       _ key: [String],
-      allowingTailMerge: Bool = false
+      allowingTailMerge: Bool = true
     ) throws {
       let oldOverlay = (isRerankOverlayActive && cursor == keys.count) ? rerankOverlay : nil
       try insertKey(key)
@@ -574,6 +582,41 @@ extension Homa {
     /// - Parameter mirror: 節點 ID 與覆寫狀態的對應字典。
     public func restoreFromNodeOverrideStatusMirror(_ mirror: [FIUUID: Homa.NodeOverrideStatus]) {
       config.restoreFromNodeOverrideStatusMirror(mirror)
+      // 節點選取與覆寫狀態已變：既有 overlay／在途快照一律作廢。
+      invalidateRerankOverlay()
+    }
+
+    /// 在完整的乾操控交易中執行 `body`；結束（含拋錯）時還原組字器全部可見與內隱狀態。
+    ///
+    /// 還原項目涵蓋節點覆寫狀態與目前選取、組句、分數、overlay 與世代、游標／標記與感知器。
+    /// 供候選高亮預覽這類「只為試算、不得留下任何狀態或使快照過期」的呼叫端使用。
+    public func withRestoredState<R>(_ body: () throws -> R) rethrows -> R {
+      let gridOverrideStatusMirror = createNodeOverrideStatusMirror()
+      let currentAssembledSentence = assembledSentence
+      let mostRecentPathScoreBackup = mostRecentPathScore
+      let displayedPathScoreBackup = displayedPathScore
+      let rerankOverlayBackup = rerankOverlay
+      let overlayGenerationBackup = overlayGeneration
+      let overlayCursorBackup = overlayCursor
+      let editGenerationBackup = editGeneration
+      let cursorBackup = cursor
+      let markerBackup = marker
+      let perceptorBackup = perceptor
+      perceptor = nil
+      defer {
+        config.restoreFromNodeOverrideStatusMirror(gridOverrideStatusMirror)
+        config.assembledSentence = currentAssembledSentence
+        config.cursor = cursorBackup
+        config.marker = markerBackup
+        mostRecentPathScore = mostRecentPathScoreBackup
+        displayedPathScore = displayedPathScoreBackup
+        rerankOverlay = rerankOverlayBackup
+        overlayGeneration = overlayGenerationBackup
+        overlayCursor = overlayCursorBackup
+        editGeneration = editGenerationBackup
+        perceptor = perceptorBackup
+      }
+      return try body()
     }
 
     /// 作廢目前的 rerank overlay；不改句、不改分數，只讓下一次 `assemble()` 走 DP。
