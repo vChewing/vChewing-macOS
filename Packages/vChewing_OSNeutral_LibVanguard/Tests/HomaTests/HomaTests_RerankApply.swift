@@ -95,6 +95,64 @@ extension HomaTestsRoot {
       #expect(assembler.rerankOverlay?.text == "小時候看的霹靂遊俠")
     }
 
+    /// 新鍵令統計組句在舊鍵尾端重切時，保留式追加不得把舊 overlay 的舊切段鎖成錯字。
+    @Test("Preserved append re-segments a stale word boundary when the new key changes DP")
+    func testPreservedAppendResegmentsStaleWordBoundary() throws {
+      let assembler = try makeAssembler(rawData: """
+      ㄕˋ 是 -1
+      ㄈㄡˇ 否 -1
+      ㄏㄨㄟˋ 會 -0.9
+      ㄏㄨㄟˋ 惠 -1.1
+      ㄧㄣ 因 -1
+      ㄧㄣ 陰 -1
+      ㄏㄨㄟˋ-ㄧㄣ 惠音 -1.5
+      ㄨㄟˋ 未 -0.9
+      ㄨㄟˋ 為 -1
+      ㄧㄣ-ㄨㄟˋ 因為 -0.1
+      """, keys: ["ㄕˋ", "ㄈㄡˇ", "ㄏㄨㄟˋ", "ㄧㄣ"])
+      assembler.assemble()
+      #expect(assembler.assembledSentence.values.joined() == "是否惠音")
+      let baseline = try #require(assembler.nBest(limit: 1).first)
+      try assembler.apply(path: baseline, generation: assembler.rerankGeneration)
+
+      try assembler.insertKeyPreservingRerankOverlay("ㄨㄟˋ")
+
+      #expect(assembler.isRerankOverlayActive)
+      #expect(assembler.assembledSentence.values.joined() == "是否會因為")
+      #expect(assembler.rerankOverlay?.text == "是否會因為")
+      #expect(assembler.rerankOverlay?.steps.last?.segLength == 2)
+      #expect(assembler.assemble().values.joined() == "是否會因為")
+    }
+
+    /// 舊 overlay 尾端為多字詞時，新鍵造成的重切同樣不得被鎖在舊詞界。
+    @Test("Preserved append re-segments a stale multi-key tail word")
+    func testPreservedAppendResegmentsStaleTailWord() throws {
+      let assembler = try makeAssembler(rawData: """
+      ㄕˋ 是 -1
+      ㄈㄡˇ 否 -1
+      ㄏㄨㄟˋ 會 -0.9
+      ㄏㄨㄟˋ 惠 -1.1
+      ㄧㄣ 因 -1
+      ㄧㄣ 陰 -0.8
+      ㄏㄨㄟˋ-ㄧㄣ 會陰 -1.5
+      ㄨㄟˋ 未 -0.9
+      ㄨㄟˋ 為 -1
+      ㄧㄣ-ㄨㄟˋ 因為 -0.1
+      """, keys: ["ㄕˋ", "ㄈㄡˇ", "ㄏㄨㄟˋ", "ㄧㄣ"])
+      assembler.assemble()
+      #expect(assembler.assembledSentence.values.joined() == "是否會陰")
+      let baseline = try #require(assembler.nBest(limit: 1).first)
+      try assembler.apply(path: baseline, generation: assembler.rerankGeneration)
+
+      try assembler.insertKeyPreservingRerankOverlay("ㄨㄟˋ")
+
+      #expect(assembler.isRerankOverlayActive)
+      #expect(assembler.assembledSentence.values.joined() == "是否會因為")
+      #expect(assembler.rerankOverlay?.text == "是否會因為")
+      #expect(assembler.rerankOverlay?.steps.last?.segLength == 2)
+      #expect(assembler.assemble().values.joined() == "是否會因為")
+    }
+
     /// 狂打 copilot 的聲調桶末端追加亦保留既有主段 overlay。
     @Test("Appending a possible-key bucket preserves the applied rerank overlay")
     func testAppendingBucketPreservesOverlay() throws {
