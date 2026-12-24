@@ -55,6 +55,361 @@ extension LibVanguardTestsRoot.InputHandlerTests.Session {
     press(.ctrlOptionGEvent, shouldHandle: false)
   }
 
+  // MARK: - SS.MarkedText
+
+  /// FCPX 所需之既有緩解：同一客體仍持有相同內容時，重複的 setMarkedText 必須省略。
+  @Test("SS-MarkedText-001 Identical marked text is skipped while the client still holds it")
+  func test_SS_MarkedText_001_DuplicateMarkedTextIsSkipped() throws {
+    let originalHardened = testHandler.prefs.securityHardenedCompositionBuffer
+    let originalTracks = testClientProxy.tracksMarkedRange
+    defer {
+      testHandler.prefs.securityHardenedCompositionBuffer = originalHardened
+      testClientProxy.tracksMarkedRange = originalTracks
+    }
+    testHandler.prefs.securityHardenedCompositionBuffer = false
+    testClientProxy.tracksMarkedRange = true
+    InputSession.current = testSession
+    testSession.resetInputHandler(forceComposerCleanup: true)
+    testSession.performServerActivation()
+    resetToEmptyAndClear()
+
+    typeSentenceOrCandidates("s")
+    let countAfterTyping = testClientProxy.markedTexts.count
+    let lastText = try #require(testClientProxy.markedTexts.last)
+    #expect(!lastText.isEmpty, "組字中應於客體落下標記文字。")
+
+    testSession.updateCompositionBufferDisplay()
+    #expect(
+      testClientProxy.markedTexts.count == countAfterTyping,
+      "客體仍持有相同標記文字時，不得重複呼叫 setMarkedText。"
+    )
+  }
+
+  /// 客體（如 OpenCode 之 Rune 介面）自行丟棄 marked text 後，下一次相同顯示更新仍須送達。
+  @Test("SS-MarkedText-002 Client-side discard causes identical marked text to be resent")
+  func test_SS_MarkedText_002_ClientDiscardResendsIdenticalMarkedText() throws {
+    let originalHardened = testHandler.prefs.securityHardenedCompositionBuffer
+    let originalTracks = testClientProxy.tracksMarkedRange
+    defer {
+      testHandler.prefs.securityHardenedCompositionBuffer = originalHardened
+      testClientProxy.tracksMarkedRange = originalTracks
+    }
+    testHandler.prefs.securityHardenedCompositionBuffer = false
+    testClientProxy.tracksMarkedRange = true
+    InputSession.current = testSession
+    testSession.resetInputHandler(forceComposerCleanup: true)
+    testSession.performServerActivation()
+    resetToEmptyAndClear()
+
+    typeSentenceOrCandidates("s")
+    let countAfterTyping = testClientProxy.markedTexts.count
+    let lastText = try #require(testClientProxy.markedTexts.last)
+    #expect(!lastText.isEmpty)
+
+    // Rune 之 discardMarkedText 等客體自清，不會通知輸入法。
+    testClientProxy.markedRangeStorage = NSRange(location: NSNotFound, length: 0)
+    testSession.updateCompositionBufferDisplay()
+    #expect(
+      testClientProxy.markedTexts.count == countAfterTyping + 1,
+      "客體已遺失 marked text 時，縱使顯示內容未變亦須重新送達。"
+    )
+    #expect(testClientProxy.markedTexts.last == lastText)
+
+    // 客體狀態既已恢復，再次重複更新仍回到省略路徑。
+    testSession.updateCompositionBufferDisplay()
+    #expect(testClientProxy.markedTexts.count == countAfterTyping + 1)
+  }
+
+  /// replacementRange 異動時，即使文字與 selectionRange 相同也不得省略。
+  @Test("SS-MarkedText-003 Replacement range change invalidates marked text dedupe")
+  func test_SS_MarkedText_003_ReplacementRangeChangeInvalidatesDedupe() throws {
+    let originalHardened = testHandler.prefs.securityHardenedCompositionBuffer
+    let originalTracks = testClientProxy.tracksMarkedRange
+    let originalProvider = testSession.replacementRangeProvider
+    defer {
+      testHandler.prefs.securityHardenedCompositionBuffer = originalHardened
+      testClientProxy.tracksMarkedRange = originalTracks
+      testSession.replacementRangeProvider = originalProvider
+    }
+    testHandler.prefs.securityHardenedCompositionBuffer = false
+    testClientProxy.tracksMarkedRange = true
+    InputSession.current = testSession
+    testSession.resetInputHandler(forceComposerCleanup: true)
+    testSession.performServerActivation()
+    resetToEmptyAndClear()
+
+    typeSentenceOrCandidates("s")
+    let countAfterTyping = testClientProxy.markedTexts.count
+    #expect(!(testClientProxy.markedTextSetups.last?.text.isEmpty ?? true))
+
+    let newReplacement = NSRange(location: 7, length: 0)
+    testSession.replacementRangeProvider = { newReplacement }
+    testSession.updateCompositionBufferDisplay()
+    #expect(testClientProxy.markedTexts.count == countAfterTyping + 1)
+    #expect(testClientProxy.markedTextSetups.last?.replacementRange == newReplacement)
+
+    testSession.updateCompositionBufferDisplay()
+    #expect(testClientProxy.markedTexts.count == countAfterTyping + 1)
+  }
+
+  /// 會話格被重新綁定至另一枚 controller 時，快取不得跨客體沿用。
+  @Test("SS-MarkedText-004 Client rebinding invalidates marked text dedupe")
+  func test_SS_MarkedText_004_ClientRebindingInvalidatesDedupe() throws {
+    let originalHardened = testHandler.prefs.securityHardenedCompositionBuffer
+    let originalTracks = testClientProxy.tracksMarkedRange
+    let originalAddr = try #require(testSession.inputControllerAssignedAddr)
+    defer {
+      testHandler.prefs.securityHardenedCompositionBuffer = originalHardened
+      testClientProxy.tracksMarkedRange = originalTracks
+      testSession.reassign(toAddr: originalAddr)
+    }
+    testHandler.prefs.securityHardenedCompositionBuffer = false
+    testClientProxy.tracksMarkedRange = true
+    InputSession.current = testSession
+    testSession.resetInputHandler(forceComposerCleanup: true)
+    testSession.performServerActivation()
+    resetToEmptyAndClear()
+
+    typeSentenceOrCandidates("s")
+    let lastText = try #require(testClientProxy.markedTexts.last)
+    let cachedText = try #require(testSession.recentMarkedText.text)
+    #expect(!lastText.isEmpty)
+
+    let anotherProxy = MockClientProxy()
+    anotherProxy.tracksMarkedRange = true
+    let anotherAddr = UInt(bitPattern: Unmanaged.passUnretained(anotherProxy).toOpaque())
+    testSession.reassign(toAddr: anotherAddr)
+    testClientProxy.clear()
+
+    testSession.doSetMarkedText(cachedText)
+    #expect(anotherProxy.markedTexts == [lastText], "新綁定之客體不得因舊快取而漏收標記文字。")
+  }
+
+  /// 派送當下沒有客體時不得寫入快取，否則稍後同內容更新會被誤判為重複。
+  @Test("SS-MarkedText-005 Missing client does not poison the marked text cache")
+  func test_SS_MarkedText_005_MissingClientDoesNotPoisonCache() throws {
+    let originalHardened = testHandler.prefs.securityHardenedCompositionBuffer
+    let originalAddr = try #require(testSession.inputControllerAssignedAddr)
+    defer {
+      testHandler.prefs.securityHardenedCompositionBuffer = originalHardened
+      testSession.inputControllerAssignedAddr = originalAddr
+    }
+    testHandler.prefs.securityHardenedCompositionBuffer = false
+    InputSession.current = testSession
+    testSession.resetInputHandler(forceComposerCleanup: true)
+    testSession.performServerActivation()
+    resetToEmptyAndClear()
+
+    let attributed = IMEStateParsed.AttrStrULStyle.single.getMarkedAttrStr("你")
+    testSession.inputControllerAssignedAddr = nil
+    testSession.doSetMarkedText(attributed)
+    #expect(testClientProxy.markedTexts.isEmpty)
+
+    testSession.inputControllerAssignedAddr = originalAddr
+    testSession.doSetMarkedText(attributed)
+    #expect(testClientProxy.markedTexts == ["你"])
+  }
+
+  /// 快取認為空字串之際，若客體仍持有 marked text，清空呼叫不得被 no-op 省略。
+  @Test("SS-MarkedText-006 Empty clear is delivered when the client still has marked text")
+  func test_SS_MarkedText_006_EmptyClearDeliveredWhenClientHasStaleMarkedText() throws {
+    let originalHardened = testHandler.prefs.securityHardenedCompositionBuffer
+    let originalTracks = testClientProxy.tracksMarkedRange
+    defer {
+      testHandler.prefs.securityHardenedCompositionBuffer = originalHardened
+      testClientProxy.tracksMarkedRange = originalTracks
+    }
+    testHandler.prefs.securityHardenedCompositionBuffer = false
+    testClientProxy.tracksMarkedRange = true
+    InputSession.current = testSession
+    testSession.resetInputHandler(forceComposerCleanup: true)
+    testSession.performServerActivation()
+    resetToEmptyAndClear()
+
+    // 建立「客體無 marked text」之空快取：不應實際送出 setMarkedText("")。
+    testSession.clearInlineDisplay()
+    #expect(testClientProxy.markedTexts.isEmpty)
+
+    // 模擬客體殘留 marked text（快取仍以為是空）。
+    testClientProxy.markedRangeStorage = NSRange(location: 0, length: 1)
+    testSession.clearInlineDisplay()
+    #expect(testClientProxy.markedTexts == [""], "客體仍持有標記文字時須實際清空。")
+  }
+
+  /// 客體若無法可靠回報 markedRange，僅容許一次探測；其後仍沿用舊快取省略以免效能退化。
+  @Test("SS-MarkedText-007 Unreliable client markedRange falls back to cache-only dedupe")
+  func test_SS_MarkedText_007_UnreliableClientMarkedRangeFallsBackToCache() throws {
+    let originalHardened = testHandler.prefs.securityHardenedCompositionBuffer
+    let originalTracks = testClientProxy.tracksMarkedRange
+    defer {
+      testHandler.prefs.securityHardenedCompositionBuffer = originalHardened
+      testClientProxy.tracksMarkedRange = originalTracks
+    }
+    testHandler.prefs.securityHardenedCompositionBuffer = false
+    testClientProxy.tracksMarkedRange = false
+    InputSession.current = testSession
+    testSession.resetInputHandler(forceComposerCleanup: true)
+    testSession.performServerActivation()
+    resetToEmptyAndClear()
+
+    let attributed = IMEStateParsed.AttrStrULStyle.single.getMarkedAttrStr("你")
+    testSession.doSetMarkedText(attributed)
+    #expect(testClientProxy.markedTexts.count == 1)
+    testSession.doSetMarkedText(attributed)
+    #expect(testClientProxy.markedTexts.count == 2, "首次不一致僅容許一次補送探測。")
+    testSession.doSetMarkedText(attributed)
+    #expect(testClientProxy.markedTexts.count == 2, "確認客體不回報 markedRange 後應沿用快取省略。")
+  }
+
+  /// 客體查詢回報不可用時不得誤當成 cleared，也不得因此永久關閉後續探測。
+  @Test("SS-MarkedText-008 Unavailable markedRange neither resends nor disables later probes")
+  func test_SS_MarkedText_008_UnavailableMarkedRangeDoesNotPoisonDedupe() throws {
+    let originalHardened = testHandler.prefs.securityHardenedCompositionBuffer
+    let originalTracks = testClientProxy.tracksMarkedRange
+    defer {
+      testHandler.prefs.securityHardenedCompositionBuffer = originalHardened
+      testClientProxy.tracksMarkedRange = originalTracks
+    }
+    testHandler.prefs.securityHardenedCompositionBuffer = false
+    testClientProxy.tracksMarkedRange = true
+    InputSession.current = testSession
+    testSession.resetInputHandler(forceComposerCleanup: true)
+    testSession.performServerActivation()
+    resetToEmptyAndClear()
+
+    typeSentenceOrCandidates("s")
+    let countAfterTyping = testClientProxy.markedTexts.count
+    let lastText = try #require(testClientProxy.markedTexts.last)
+    #expect(!lastText.isEmpty)
+
+    // 模擬 IMK 查詢逾時／不支援：位置與長度皆為 NSNotFound（未知，非 cleared）。
+    testClientProxy.markedRangeStorage = NSRange(location: NSNotFound, length: NSNotFound)
+    testSession.updateCompositionBufferDisplay()
+    #expect(
+      testClientProxy.markedTexts.count == countAfterTyping,
+      "markedRange 不可用時不得當成不符而重送 setMarkedText。"
+    )
+
+    // 客體其後才真正自清：仍須因先前的未知結果而保有補送能力。
+    testClientProxy.markedRangeStorage = NSRange(location: NSNotFound, length: 0)
+    testSession.updateCompositionBufferDisplay()
+    #expect(testClientProxy.markedTexts.count == countAfterTyping + 1)
+    #expect(testClientProxy.markedTexts.last == lastText)
+  }
+
+  /// 回退為只信快取的狀態不得跨新文字沿用；新文字須重新探測。
+  @Test("SS-MarkedText-009 Cache-only fallback resets when marked text content changes")
+  func test_SS_MarkedText_009_CacheFallbackResetsOnContentChange() throws {
+    let originalHardened = testHandler.prefs.securityHardenedCompositionBuffer
+    let originalTracks = testClientProxy.tracksMarkedRange
+    defer {
+      testHandler.prefs.securityHardenedCompositionBuffer = originalHardened
+      testClientProxy.tracksMarkedRange = originalTracks
+    }
+    testHandler.prefs.securityHardenedCompositionBuffer = false
+    testClientProxy.tracksMarkedRange = false
+    InputSession.current = testSession
+    testSession.resetInputHandler(forceComposerCleanup: true)
+    testSession.performServerActivation()
+    resetToEmptyAndClear()
+
+    let first = IMEStateParsed.AttrStrULStyle.single.getMarkedAttrStr("你")
+    let second = IMEStateParsed.AttrStrULStyle.single.getMarkedAttrStr("妳")
+    testSession.doSetMarkedText(first)
+    #expect(testClientProxy.markedTexts.count == 1)
+    testSession.doSetMarkedText(first)
+    #expect(testClientProxy.markedTexts.count == 2)
+    testSession.doSetMarkedText(first)
+    #expect(testClientProxy.markedTexts.count == 2)
+
+    testSession.doSetMarkedText(second)
+    #expect(testClientProxy.markedTexts.count == 3)
+    testSession.doSetMarkedText(second)
+    #expect(
+      testClientProxy.markedTexts.count == 4,
+      "內容變更後須重新探測，不得沿用前一文字之只信快取回退。"
+    )
+  }
+
+  /// 非同步派送亂序時，較舊 snapshot 不得覆蓋較新狀態；同長度內容亦須正確。
+  @Test("SS-MarkedText-010 Out-of-order async delivery drops superseded snapshot")
+  func test_SS_MarkedText_010_OutOfOrderAsyncDeliveryDropsStaleSnapshot() throws {
+    let originalHardened = testHandler.prefs.securityHardenedCompositionBuffer
+    let originalTracks = testClientProxy.tracksMarkedRange
+    let originalActivated = testSession.isActivated
+    let originalScheduler = testSession.markedTextAsyncScheduler
+    var scheduled: [() -> ()] = []
+    defer {
+      testHandler.prefs.securityHardenedCompositionBuffer = originalHardened
+      testClientProxy.tracksMarkedRange = originalTracks
+      testSession.isActivated = originalActivated
+      testSession.markedTextAsyncScheduler = originalScheduler
+    }
+    testHandler.prefs.securityHardenedCompositionBuffer = false
+    testClientProxy.tracksMarkedRange = true
+    InputSession.current = testSession
+    testSession.resetInputHandler(forceComposerCleanup: true)
+    testSession.performServerActivation()
+    resetToEmptyAndClear()
+    testSession.isActivated = false
+    testSession.markedTextAsyncScheduler = { work in scheduled.append(work) }
+
+    let older = IMEStateParsed.AttrStrULStyle.single.getMarkedAttrStr("你")
+    let newer = IMEStateParsed.AttrStrULStyle.single.getMarkedAttrStr("妳")
+    testSession.doSetMarkedText(older)
+    testSession.doSetMarkedText(newer)
+    #expect(scheduled.count == 2)
+
+    // 先執行較新的派送，再執行較舊者：舊者必須被丟棄。
+    scheduled[1]()
+    #expect(testClientProxy.markedTexts == ["妳"])
+    scheduled[0]()
+    #expect(
+      testClientProxy.markedTexts == ["妳"],
+      "較舊的非同步 snapshot 不得覆蓋較新的客體標記文字。"
+    )
+
+    // 同長度新內容既已在客體上，重複更新應省略。
+    let countAfterDelivery = testClientProxy.markedTexts.count
+    testSession.doSetMarkedText(newer)
+    #expect(testClientProxy.markedTexts.count == countAfterDelivery)
+  }
+
+  /// activation 必須清除只信快取的回退，讓新生命週期重新探測客體。
+  @Test("SS-MarkedText-011 Activation resets cache-only fallback")
+  func test_SS_MarkedText_011_ActivationResetsCacheFallback() throws {
+    let originalHardened = testHandler.prefs.securityHardenedCompositionBuffer
+    let originalTracks = testClientProxy.tracksMarkedRange
+    defer {
+      testHandler.prefs.securityHardenedCompositionBuffer = originalHardened
+      testClientProxy.tracksMarkedRange = originalTracks
+    }
+    testHandler.prefs.securityHardenedCompositionBuffer = false
+    testClientProxy.tracksMarkedRange = false
+    InputSession.current = testSession
+    testSession.resetInputHandler(forceComposerCleanup: true)
+    testSession.performServerActivation()
+    resetToEmptyAndClear()
+
+    let attributed = IMEStateParsed.AttrStrULStyle.single.getMarkedAttrStr("你")
+    testSession.doSetMarkedText(attributed)
+    testSession.doSetMarkedText(attributed)
+    #expect(testClientProxy.markedTexts.count == 2)
+    testSession.doSetMarkedText(attributed)
+    #expect(testClientProxy.markedTexts.count == 2)
+
+    testClientProxy.tracksMarkedRange = true
+    testSession.performServerActivation()
+    testSession.doSetMarkedText(attributed)
+    let countBeforeClear = testClientProxy.markedTexts.count
+    testClientProxy.markedRangeStorage = NSRange(location: NSNotFound, length: 0)
+    testSession.doSetMarkedText(attributed)
+    #expect(
+      testClientProxy.markedTexts.count == countBeforeClear + 1,
+      "reactivation 後不得延續前次的只信快取回退，客體自清仍須被偵測。"
+    )
+  }
+
   // MARK: - Test harness
 
   /// 跨平台讀取 `NSAttributedString` 屬性內的整數值。

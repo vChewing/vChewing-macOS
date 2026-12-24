@@ -105,7 +105,10 @@ public final class InputSession: SessionProtocol, Sendable {
   public internal(set) var rerankCoordinator: LXAssembly.RerankCoordinator?
 
   /// 最近一個被 set 的 marked text。
-  public var recentMarkedText: (text: NSAttributedString?, selectionRange: NSRange?) = (nil, nil)
+  public var recentMarkedText = RecentMarkedTextState()
+
+  /// marked text 派送世代計數器。
+  public var markedTextDeliveryGeneration: UInt64 = 0
 
   /// 當前客體應用是否採用 Web 技術構築（例：Electron）。
   public var isClientElectronBased = false
@@ -300,6 +303,7 @@ public final class InputSession: SessionProtocol, Sendable {
   /// 重新綁定至新的 controller 位址。
   public func reassign(toAddr newAddr: UInt) {
     inputControllerAssignedAddr = newAddr
+    recentMarkedText = RecentMarkedTextState()
   }
 
   /// 令觸發本次回呼的 controller 成為本會話之客體綁定正本。
@@ -380,6 +384,9 @@ public final class InputSession: SessionProtocol, Sendable {
   }
 
   // MARK: Internal
+
+  /// 測試注入點：非同步 setMarkedText 派送之排程器；nil 時走 `asyncOnMain`。
+  var markedTextAsyncScheduler: ((@escaping () -> ()) -> ())?
 
   /// 測試注入點；生產環境直接問 Carbon。Secure Input 為真時不累積、不送出。
   var isSecureEventInputEnabledProvider: () -> Bool = {

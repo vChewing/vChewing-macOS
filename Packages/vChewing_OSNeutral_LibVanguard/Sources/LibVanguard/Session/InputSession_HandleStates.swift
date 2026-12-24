@@ -5,6 +5,14 @@
 import Foundation
 import SwiftExtension
 
+// MARK: - ClientMarkedRangeProbeResult
+
+private enum ClientMarkedRangeProbeResult {
+  case matches
+  case mismatch
+  case unavailable
+}
+
 // MARK: - 狀態調度 (State Handling)
 
 extension SessionProtocol {
@@ -173,30 +181,191 @@ extension SessionProtocol {
   ///   警告：replacementRange 不要亂填，否則會在 Microsoft Office 等軟體內出現故障。
   ///   該功能是給某些想設計「重新組字」功能的輸入法設計的，但一字多音的漢語在注音/拼音輸入這方面不適用這個輸入法特性。
   public func doSetMarkedText(_ string: NSAttributedString, allowAsync: Bool = true) {
-    let isRecentMarkEmpty = recentMarkedText.text?.string.isEmpty ?? true
-    if string.string.isEmpty, isRecentMarkEmpty {
-      // No-op.
-      return
-    }
-    // 唯音用不到 replacementRange，所以不用檢查 replacementRange 的異動情況。
     let range = attributedStringSecured.range
-    let isSameText = recentMarkedText.text.map { string.isEqual(to: $0) } ?? false
-    guard !(isSameText && recentMarkedText.selectionRange == range)
-    else { return }
-    recentMarkedText = (string, range)
-    // 得複製一份，因為 NSAttributedString 不支援 Sendable 特性。
-    let newString = string.copy() as? NSAttributedString ?? .init(string: string.string)
-    var async = allowAsync && !OSUtils.isRunningUnitTests
-    async = async && (isServingIMEItself || !isActivated)
-    asyncOnMain(bypassAsync: !async) { [weak self] in
-      guard let this = self else { return }
-      if let clientProxy = this.clientProxy {
-        clientProxy.clientMarkedTextSetup(
-          with: newString,
-          selectionRange: range,
-          replacementRange: this.replacementRange()
-        )
+    let proxy = clientProxy
+    let identity = proxy.map { ObjectIdentifier($0 as AnyObject) }
+    let cached = recentMarkedText
+    let isSameClient = identity != nil && cached.clientIdentity == identity
+    let isSameText = cached.text.map { string.isEqual(to: $0) } ?? false
+    let isSameSelection = cached.selectionRange == range
+    let cachedIsEmpty = cached.text?.string.isEmpty ?? true
+    let inheritedReliability: Bool? = if !isSameClient {
+      nil
+    } else if isSameText {
+      cached.clientReportsMarkedRange
+    } else {
+      cached.clientReportsMarkedRange == true ? true : nil
+    }
+    var resolvedReplacement: NSRange?
+    var verifyClientMarkedRangeAfterDelivery = false
+
+    if string.string.isEmpty, cachedIsEmpty {
+      // 舊制於「快取亦已為空」時直接 no-op；但仍須確認客體未殘留 marked text。
+      if let proxy {
+        if isSameClient, cached.clientReportsMarkedRange == false { return }
+        switch probeClientMarkedRange(proxy, matching: string) {
+        case .matches, .unavailable:
+          recentMarkedText = makeMarkedTextSnapshot(
+            text: string,
+            selectionRange: range,
+            replacementRange: replacementRange(),
+            clientIdentity: identity,
+            clientReportsMarkedRange: inheritedReliability
+          )
+          return
+        case .mismatch:
+          break
+        }
+      } else {
+        return
+      }
+    } else if isSameClient, isSameText, isSameSelection {
+      let replacement = replacementRange()
+      resolvedReplacement = replacement
+      if cached.replacementRange == replacement {
+        // 客體無法確認 markedRange 時，維持舊制「只信快取」之省略路徑。
+        if cached.clientReportsMarkedRange == false { return }
+        if let proxy {
+          switch probeClientMarkedRange(proxy, matching: string) {
+          case .matches:
+            recentMarkedText.clientReportsMarkedRange = true
+            return
+          case .unavailable:
+            return
+          case .mismatch:
+            verifyClientMarkedRangeAfterDelivery = true
+          }
+        } else {
+          return
+        }
       }
     }
+
+    let replacement = resolvedReplacement ?? replacementRange()
+    // 得複製一份，因為 NSAttributedString 不支援 Sendable 特性。
+    let newString = string.copy() as? NSAttributedString ?? .init(string: string.string)
+    let snapshot = makeMarkedTextSnapshot(
+      text: string,
+      selectionRange: range,
+      replacementRange: replacement,
+      clientIdentity: identity,
+      clientReportsMarkedRange: inheritedReliability
+    )
+    let scheduler = (self as? InputSession)?.markedTextAsyncScheduler
+    var async = allowAsync && (scheduler != nil || !OSUtils.isRunningUnitTests)
+    async = async && (isServingIMEItself || !isActivated)
+    let deliver: () -> () = { [weak self] in
+      guard let this = self else { return }
+      guard let proxy = this.clientProxy,
+            proxy.hasClient(),
+            snapshot.clientIdentity == nil
+            || snapshot.clientIdentity == ObjectIdentifier(proxy as AnyObject)
+      else {
+        this.invalidateRecentMarkedText(ifMatching: snapshot)
+        return
+      }
+      guard this.recentMarkedTextMatches(snapshot) else { return }
+      var delivered = snapshot
+      delivered.clientIdentity = ObjectIdentifier(proxy as AnyObject)
+      proxy.clientMarkedTextSetup(
+        with: newString,
+        selectionRange: range,
+        replacementRange: replacement
+      )
+      this.recentMarkedText = delivered
+      if verifyClientMarkedRangeAfterDelivery {
+        this.updateClientMarkedRangeReliability(afterDeliveryTo: proxy, matching: string)
+      }
+    }
+    if async {
+      recentMarkedText = snapshot
+      if let scheduler {
+        scheduler(deliver)
+      } else {
+        asyncOnMain(bypassAsync: false) { deliver() }
+      }
+      return
+    }
+    guard let proxy, proxy.hasClient() else { return }
+    proxy.clientMarkedTextSetup(
+      with: newString,
+      selectionRange: range,
+      replacementRange: replacement
+    )
+    recentMarkedText = snapshot
+    if verifyClientMarkedRangeAfterDelivery {
+      updateClientMarkedRangeReliability(afterDeliveryTo: proxy, matching: string)
+    }
+  }
+
+  private func makeMarkedTextSnapshot(
+    text: NSAttributedString,
+    selectionRange: NSRange,
+    replacementRange: NSRange,
+    clientIdentity: ObjectIdentifier?,
+    clientReportsMarkedRange: Bool?
+  )
+    -> RecentMarkedTextState {
+    markedTextDeliveryGeneration &+= 1
+    return RecentMarkedTextState(
+      text: text,
+      selectionRange: selectionRange,
+      replacementRange: replacementRange,
+      clientIdentity: clientIdentity,
+      clientReportsMarkedRange: clientReportsMarkedRange,
+      deliveryGeneration: markedTextDeliveryGeneration
+    )
+  }
+
+  private func probeClientMarkedRange(
+    _ proxy: any SessionClientProxy,
+    matching string: NSAttributedString
+  )
+    -> ClientMarkedRangeProbeResult {
+    let marked = proxy.clientMarkedRange()
+    if marked.length == NSNotFound { return .unavailable }
+    if string.string.isEmpty {
+      return marked.location == NSNotFound || marked.length == 0 ? .matches : .mismatch
+    }
+    return marked.location != NSNotFound
+      && marked.length == string.string.utf16.count ? .matches : .mismatch
+  }
+
+  private func updateClientMarkedRangeReliability(
+    afterDeliveryTo proxy: any SessionClientProxy,
+    matching string: NSAttributedString
+  ) {
+    switch probeClientMarkedRange(proxy, matching: string) {
+    case .matches:
+      recentMarkedText.clientReportsMarkedRange = true
+    case .mismatch:
+      if recentMarkedText.clientReportsMarkedRange != true {
+        recentMarkedText.clientReportsMarkedRange = false
+      }
+    case .unavailable:
+      break
+    }
+  }
+
+  private func recentMarkedTextMatches(_ snapshot: RecentMarkedTextState) -> Bool {
+    let cached = recentMarkedText
+    guard cached.clientIdentity == snapshot.clientIdentity,
+          cached.selectionRange == snapshot.selectionRange,
+          cached.replacementRange == snapshot.replacementRange,
+          cached.deliveryGeneration == snapshot.deliveryGeneration
+    else { return false }
+    switch (cached.text, snapshot.text) {
+    case let (cachedText?, snapshotText?):
+      return cachedText.isEqual(to: snapshotText)
+    case (nil, nil):
+      return true
+    case (_, nil), (nil, _):
+      return false
+    }
+  }
+
+  private func invalidateRecentMarkedText(ifMatching snapshot: RecentMarkedTextState) {
+    guard recentMarkedTextMatches(snapshot) else { return }
+    recentMarkedText = RecentMarkedTextState()
   }
 }

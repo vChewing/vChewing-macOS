@@ -5,6 +5,42 @@
 import Foundation
 import SwiftExtension
 
+// MARK: - RecentMarkedTextState
+
+/// 最近一次送達客體之標記文字快照：去重快取所比對之內容與客體身分，
+/// 另併入客體 `markedRange` 回報可靠度之探測結果。
+public struct RecentMarkedTextState {
+  // MARK: Lifecycle
+
+  public init(
+    text: NSAttributedString? = nil,
+    selectionRange: NSRange? = nil,
+    replacementRange: NSRange? = nil,
+    clientIdentity: ObjectIdentifier? = nil,
+    clientReportsMarkedRange: Bool? = nil,
+    deliveryGeneration: UInt64 = 0
+  ) {
+    self.text = text
+    self.selectionRange = selectionRange
+    self.replacementRange = replacementRange
+    self.clientIdentity = clientIdentity
+    self.clientReportsMarkedRange = clientReportsMarkedRange
+    self.deliveryGeneration = deliveryGeneration
+  }
+
+  // MARK: Public
+
+  public var text: NSAttributedString?
+  public var selectionRange: NSRange?
+  public var replacementRange: NSRange?
+  public var clientIdentity: ObjectIdentifier?
+  /// 客體之 `markedRange` 是否可靠反映最新狀態；`nil` 表示尚未探測，
+  /// `false` 表示同一文字補送後仍未能確認（暫時退回只信快取）。
+  public var clientReportsMarkedRange: Bool?
+  /// 送入客體之派送世代；用以確保非同步派送不會以舊快照覆蓋新狀態。
+  public var deliveryGeneration: UInt64
+}
+
 // MARK: - SessionProtocol
 
 /// 輸入法控制模組，乃在輸入法端用以控制輸入行為的基礎型別。
@@ -56,7 +92,9 @@ public protocol SessionProtocol: AnyObject, CtlCandidateDelegate,
   /// 按鍵 triage 成功後，於合格狀態排程一次診斷用 rerank。
   func rerankScheduleAfterTriage()
   /// 最近一個被 set 的 marked text。
-  var recentMarkedText: (text: NSAttributedString?, selectionRange: NSRange?) { get set }
+  var recentMarkedText: RecentMarkedTextState { get set }
+  /// marked text 派送世代計數器（單調遞增，不隨快取失效歸零）。
+  var markedTextDeliveryGeneration: UInt64 { get set }
   /// 當前選字窗是否為縱向。（縱排輸入時，只會啟用縱排選字窗。）
   var isVerticalCandidateWindow: Bool { get }
   /// 記錄當前輸入環境是縱排輸入還是橫排輸入。
@@ -220,6 +258,9 @@ extension SessionProtocol {
     resetRerankScheduling()
     clearRerankContext()
     guard Self.current?.id != id else { return }
+    if recentMarkedText.clientReportsMarkedRange == false {
+      recentMarkedText.clientReportsMarkedRange = nil
+    }
     isActivated = false
     // `resetInputHandler()` 會自動搞定 Empty 狀態。
     resetInputHandler(commitExisting: false)
@@ -240,6 +281,9 @@ extension SessionProtocol {
   public func performServerActivation() {
     resetRerankScheduling()
     clearRerankContext()
+    if recentMarkedText.clientReportsMarkedRange == false {
+      recentMarkedText.clientReportsMarkedRange = nil
+    }
     host.rerankBackendResetFailureState()
     host.rerankBackendPrewarm()
     // 延遲 0.05s 執行打字模式提示，以避免 flickering、避免被緊跟著 Server Activation 執行
