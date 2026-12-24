@@ -304,7 +304,9 @@ extension Homa.Assembler {
   /// 無合法延續時回 `false`，維持追加後的統計結果。
   @discardableResult
   func restoreRerankOverlayAfterAppendAllowingTailMerge(
-    _ oldOverlay: Homa.CandidatePath
+    _ oldOverlay: Homa.CandidatePath,
+    previousBaseline: Homa.CandidatePath? = nil,
+    currentBaseline: Homa.CandidatePath? = nil
   )
     -> Bool {
     guard oldOverlay.steps.count == oldOverlay.grams.count,
@@ -412,20 +414,55 @@ extension Homa.Assembler {
     }
 
     guard let best else { return false }
-    for step in best.steps {
+    // 新鍵可能令統計組句在舊鍵尾端重切（例如舊 overlay 的「會陰」被拆成「會」＋
+    // 「因為」）：此類拆分不在舊步驟邊界內，尾端合併構不到。僅當新鍵確實改變了舊鍵
+    // 區的統計切段，且新統計路徑的切段不同於舊 overlay 延伸時，才改用新統計路徑；
+    // 若切段未變（僅同音字不同），仍保留 overlay 的既定選字。
+    let selectedPath: Homa.CandidatePath = {
+      func hasConsistentKeyArrays(_ path: Homa.CandidatePath) -> Bool {
+        path.steps.count == path.grams.count
+          && zip(path.steps, path.grams).allSatisfy { $0.segLength == $1.keyArray.count }
+      }
+      guard let currentBaseline,
+            hasConsistentKeyArrays(currentBaseline),
+            let validatedCurrent = validatedCandidatePath(
+              steps: currentBaseline.steps,
+              grams: currentBaseline.grams
+            )
+      else { return best }
+      func boundaries(_ path: Homa.CandidatePath) -> Set<Int> {
+        Set(path.steps.map { $0.position + $0.segLength })
+      }
+      guard boundaries(best) != boundaries(validatedCurrent) else { return best }
+      let oldKeyCount = max(0, config.keys.count - 1)
+      func oldRegionBoundaries(_ path: Homa.CandidatePath) -> Set<Int> {
+        Set(path.steps.compactMap { step in
+          let end = step.position + step.segLength
+          return end <= oldKeyCount ? end : nil
+        })
+      }
+      guard let previousBaseline,
+            hasConsistentKeyArrays(previousBaseline)
+      else { return best }
+      guard oldRegionBoundaries(previousBaseline)
+        != oldRegionBoundaries(validatedCurrent)
+      else { return best }
+      return validatedCurrent
+    }()
+    for step in selectedPath.steps {
       guard var node = config.segments[step.position][step.segLength],
             node.grams.indices.contains(Int(step.gramOrder))
       else { return false }
       node.adopt(gramIndex: Int(step.gramOrder))
       config.segments[step.position][step.segLength] = node
     }
-    // 尾端合併改動了 overlay 路徑內容：推進世代，令既有快照失效。
+    // 尾端合併或重切改動了 overlay 路徑內容：推進世代，令既有快照失效。
     editGeneration &+= 1
-    rerankOverlay = best
+    rerankOverlay = selectedPath
     overlayGeneration = editGeneration
     overlayCursor = cursor
-    assembledSentence = best.grams
-    displayedPathScore = best.score
+    assembledSentence = selectedPath.grams
+    displayedPathScore = selectedPath.score
     succeeded = true
     return true
   }

@@ -241,9 +241,14 @@ extension Homa {
     /// - Parameter key: 要追加的索引鍵。
     public func insertKeyPreservingRerankOverlay(_ key: String) throws {
       let oldOverlay = (isRerankOverlayActive && cursor == keys.count) ? rerankOverlay : nil
+      let oldBaseline = oldOverlay == nil ? nil : nBest(limit: 1).first
       try insertKey(key)
       guard let oldOverlay else { return }
-      _ = restoreRerankOverlayAfterAppendAllowingTailMerge(oldOverlay)
+      _ = restoreRerankOverlayAfterAppendAllowingTailMerge(
+        oldOverlay,
+        previousBaseline: oldBaseline,
+        currentBaseline: nBest(limit: 1).first
+      )
     }
 
     /// 在游標末端追加給定索引鍵（可含聲調替代桶），保留已套用的 rerank overlay。
@@ -258,10 +263,15 @@ extension Homa {
       allowingTailMerge: Bool = true
     ) throws {
       let oldOverlay = (isRerankOverlayActive && cursor == keys.count) ? rerankOverlay : nil
+      let oldBaseline = oldOverlay == nil || !allowingTailMerge ? nil : nBest(limit: 1).first
       try insertKey(key)
       guard let oldOverlay else { return }
       if allowingTailMerge {
-        _ = restoreRerankOverlayAfterAppendAllowingTailMerge(oldOverlay)
+        _ = restoreRerankOverlayAfterAppendAllowingTailMerge(
+          oldOverlay,
+          previousBaseline: oldBaseline,
+          currentBaseline: nBest(limit: 1).first
+        )
       } else {
         _ = restoreRerankOverlayAfterAppend(oldOverlay)
       }
