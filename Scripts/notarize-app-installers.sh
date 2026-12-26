@@ -5,11 +5,11 @@
 #
 # 從前這一步只能在 Xcode Organizer 裡手動 Distribute：Organizer 乾的活其實就是
 # ① 由內而外重簽、② `notarytool` 送審、③ 把回條 staple 回 bundle。三者都有 CLI，
-# 故本腳本照抄那條路，只是把「哪個 bundle 用哪份 entitlements」交給 archive 自己交代——
-# archive 裡的 bundle 雖是 adhoc 簽章，但各 bundle 的 entitlements 早已由 `BundleApps`／
-# `BundleAppsLegacy` 蓋好（外層安裝器帶 `disable-library-validation`，內嵌的 IME 帶
-# 沙盒與那串 temporary-exception），於是逐件 `codesign -d --entitlements :-` 取回再套，
-# 既不猜也不漏。`BuildPKG.sh --sign` 走的是同一條路，差別只在它簽的是 pkg 內的暫存副本。
+# 故本腳本照抄那條路，把 archive 內各 bundle 的 entitlements 逐件
+# `codesign -d --entitlements :-` 取回再套（內嵌的 IME 帶沙盒與那串 temporary-exception），
+# 但不沿用 ad-hoc 簽章才需要的 `com.apple.security.cs.disable-library-validation`：
+# 發行版所有巢狀程式碼都以同一 Developer ID Team ID 重簽，hardened runtime 的 library
+# validation 自會放行。`BuildPKG.sh --sign` 走的是同一條路，差別只在它簽的是 pkg 內的暫存副本。
 #
 # 為何非得由內而外：bundle 的 CodeDirectory 會記住主執行檔的雜湊，先簽 bundle 再動
 # 裡面的執行檔等於把簽章弄壞。故簽章次序按「路徑深度」由深到淺排，外層安裝器永遠最後。
@@ -109,13 +109,23 @@ archive_version() {
 }
 
 # 逐件重簽：先取回既有的 entitlements，再有則套、無則不套。
+# 發行簽章一律剝除 ad-hoc 才需要的 disable-library-validation；同一 Team ID 由內而外重簽後，
+# hardened runtime 的 library validation 自會放行。
 re_sign() {
   local target="$1"
   local ent
   ent="$(mktemp -t vchewing-entitlements)"
   if codesign -d --entitlements :- "$target" >"$ent" 2>/dev/null && [ -s "$ent" ]; then
-    codesign --force --options runtime --timestamp --sign "$IDENTITY" \
-      --entitlements "$ent" "$target"
+    if /usr/libexec/PlistBuddy -c 'Print :com.apple.security.cs.disable-library-validation' \
+      "$ent" >/dev/null 2>&1; then
+      /usr/libexec/PlistBuddy -c 'Delete :com.apple.security.cs.disable-library-validation' "$ent"
+    fi
+    if grep -q '<key>' "$ent"; then
+      codesign --force --options runtime --timestamp --sign "$IDENTITY" \
+        --entitlements "$ent" "$target"
+    else
+      codesign --force --options runtime --timestamp --sign "$IDENTITY" "$target"
+    fi
   else
     codesign --force --options runtime --timestamp --sign "$IDENTITY" "$target"
   fi
@@ -131,22 +141,22 @@ collect_targets() {
       \( -name '*.app' -o -name '*.framework' -o -name '*.xpc' -o -name '*.appex' \) -print
     # 資源型 bundle 沒有主執行檔，簽它只會多出無用的 _CodeSignature；只有帶 Info.plist 的才收。
     while IFS= read -r bundle; do
-      [ -f "$bundle/Contents/Info.plist" ] && printf '%s\n' "$bundle"
+      if [ -f "$bundle/Contents/Info.plist" ]; then printf '%s\n' "$bundle"; fi
     done < <(find "$app" -mindepth 1 -type d -name '*.bundle' -print)
-    # Mach-O：`file` 對多架構二進位會斷成多行、欄位又用空白補齊，故先按可執行位篩候選，
-    # 再逐件 `file -b` 確認（兩顆 bundle 內不過數十件，成本可忽略）。
+    # Mach-O：`file` 對多架構二進位會斷成多行、欄位又用空白補齊，故逐件 `file -b` 確認。
+    # 不以可執行位篩選：dylib／framework 可為 0644，仍須逐一重簽。
     while IFS= read -r candidate; do
       case "$(file -b "$candidate" 2>/dev/null)" in
         Mach-O*) printf '%s\n' "$candidate" ;;
       esac
-    done < <(find "$app" -type f -perm -u+x -print)
+    done < <(find "$app" -type f -print)
   } | awk '{ n=gsub(/\//, "/"); print n "\t" $0 }' | sort -t "$(printf '\t')" -k1,1nr \
     | cut -f2-
 }
 
 verify_signature() {
   local app="$1"
-  local target info failures=0 total=0
+  local target info ent failures=0 total=0
   log "  ── 驗章 ──"
   codesign --verify --deep --strict --verbose=2 "$app" 2>&1 | tail -2
   while IFS= read -r target; do
@@ -162,11 +172,18 @@ verify_signature() {
         failures=$((failures + 1))
         ;;
     esac
+    ent="$(mktemp -t vchewing-check-entitlements)"
+    if codesign -d --entitlements :- "$target" >"$ent" 2>/dev/null \
+      && grep -q 'com\.apple\.security\.cs\.disable-library-validation' "$ent"; then
+      log "  ✗ 仍帶 disable-library-validation：${target#"$PWD"/}"
+      failures=$((failures + 1))
+    fi
+    rm -f "$ent"
   done < <(collect_targets "$app")
   if [ "$failures" -ne 0 ]; then
-    die "有 $failures 件程式碼未以 Developer ID Application 簽章（共 $total 件）。"
+    die "有 $failures 件程式碼簽章或 entitlements 不符（共 $total 件）。"
   fi
-  log "  ✓ $total 件程式碼皆為 Developer ID Application 簽章"
+  log "  ✓ $total 件程式碼皆為 Developer ID Application 簽章，且無 disable-library-validation"
   codesign -dvvv "$app" 2>&1 \
     | grep -E "Authority=Developer|TeamIdentifier|Timestamp|Runtime Version" | sed 's/^/    /'
 }
