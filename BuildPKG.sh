@@ -185,12 +185,15 @@ if [ "${SIGN_PRODUCT}" -eq 1 ]; then
 
         # Resolve the entitlements file used by the SPM bundle-apps plugin.
         # The plugin (Plugins/BundleApps/plugin.swift ← assembleMainIMEApp) injects
-        # three Xcode build-setting-derived entitlements on top of vChewing.entitlements:
-        #   com.apple.security.app-sandbox              = true
-        #   com.apple.security.network.client           = true
+        # these Xcode build-setting-derived entitlements on top of vChewing.entitlements:
+        #   com.apple.security.app-sandbox                    = true
+        #   com.apple.security.network.client                 = true
         #   com.apple.security.files.user-selected.read-write = true
         # We must include them here as well, otherwise re-signing with a different
         # set of entitlements strips the app sandbox and breaks runtime behaviour.
+        # The ad-hoc-only disable-library-validation relaxation is deliberately NOT
+        # copied here: distribution signs every nested binary with the same Team ID
+        # inside-out, so hardened-runtime library validation passes without it.
         ENTITLEMENTS_STAGING="${SCRIPT_DIR}/.build/pkg-staging/vChewing.entitlements"
         if [ -f "${ENTITLEMENTS_SRC}" ]; then
             sed -e 's/\$(PRODUCT_BUNDLE_IDENTIFIER)/org.atelierInmu.inputmethod.vChewing/g' \
@@ -203,13 +206,37 @@ if [ "${SIGN_PRODUCT}" -eq 1 ]; then
                 "${ENTITLEMENTS_STAGING}" 2>/dev/null || true
         fi
 
-        codesign --force --deep --sign "${TEAM_ID}" \
-            --entitlements "${ENTITLEMENTS_STAGING}" \
-            --options runtime \
-            --timestamp \
-            "${STAGING_ROOT}/Library/Input Methods/${TARGET}.app"
-        codesign --verify --verbose=1 \
-            "${STAGING_ROOT}/Library/Input Methods/${TARGET}.app" || true
+        # Sign nested code inside-out without inheriting the host app's entitlements.
+        # `codesign --deep` with --entitlements copies app-sandbox onto the bundled
+        # reranker helper; that single-file executable has no Info.plist bundle id,
+        # so macOS kills it in libsecinit before main() (#629). The nested helper and
+        # dylibs keep their own (empty) entitlements; only the outer app gets sandbox.
+        /bin/bash "${SCRIPT_DIR}/Scripts/sign-app-inside-out.sh" \
+            "${STAGING_ROOT}/Library/Input Methods/${TARGET}.app" \
+            "${TEAM_ID}" \
+            "${ENTITLEMENTS_STAGING}"
+    fi
+
+    APP_STAGED="${STAGING_ROOT}/Library/Input Methods/${TARGET}.app"
+    codesign --verify --deep --strict --verbose=2 "${APP_STAGED}"
+    APP_ENTITLEMENTS="$(mktemp /tmp/vchewing-app-entitlements.XXXXXX)"
+    if codesign -d --entitlements :- "${APP_STAGED}" >"${APP_ENTITLEMENTS}" 2>/dev/null \
+        && grep -q 'com\.apple\.security\.cs\.disable-library-validation' "${APP_ENTITLEMENTS}"; then
+        rm -f "${APP_ENTITLEMENTS}"
+        echo "Error: distribution app must not carry disable-library-validation." >&2
+        exit 1
+    fi
+    rm -f "${APP_ENTITLEMENTS}"
+    RERANKER_STAGED="${APP_STAGED}/Contents/MacOS/reranker"
+    if [ -f "${RERANKER_STAGED}" ]; then
+        RERANKER_ENTITLEMENTS="$(mktemp /tmp/vchewing-reranker-entitlements.XXXXXX)"
+        if codesign -d --entitlements :- "${RERANKER_STAGED}" >"${RERANKER_ENTITLEMENTS}" 2>/dev/null \
+            && grep -q 'com\.apple\.security\.app-sandbox' "${RERANKER_ENTITLEMENTS}"; then
+            rm -f "${RERANKER_ENTITLEMENTS}"
+            echo "Error: reranker inherits app-sandbox from the host app entitlements." >&2
+            exit 1
+        fi
+        rm -f "${RERANKER_ENTITLEMENTS}"
     fi
 
 fi
