@@ -319,6 +319,17 @@ public final class PKSMModel: ModelScorer {
     context: String, readingChain _: [String], candidates: [String]
   ) throws
     -> [Double] {
+    #if canImport(Accelerate)
+      return try scoreAccelerated(context: context, candidates: candidates)
+    #else
+      return try scoreScalar(context: context, candidates: candidates)
+    #endif
+  }
+
+  // MARK: Internal
+
+  /// Scalar reference path; also the fallback when Accelerate is unavailable.
+  func scoreScalar(context: String, candidates: [String]) throws -> [Double] {
     if candidates.isEmpty { return [] }
     let longest = candidates.map(\.unicodeScalars.count).max() ?? 0
     if longest > config.context - 1 {
@@ -526,6 +537,306 @@ public final class PKSMModel: ModelScorer {
       layers: layers, lnfW: lnfW, lnfB: lnfB
     )
   }
+
+  #if canImport(Accelerate)
+
+    // MARK: - Accelerated scoring
+
+    private func layerNormRowsAccelerated(
+      _ x: UnsafePointer<Float>,
+      _ out: UnsafeMutablePointer<Float>,
+      rows: Int,
+      dim: Int,
+      weight: [Float],
+      bias: [Float]
+    ) {
+      let invD = 1.0 / Double(dim)
+      weight.withUnsafeBufferPointer { wb in
+        bias.withUnsafeBufferPointer { bb in
+          guard let wBase = wb.baseAddress, let bBase = bb.baseAddress else { return }
+          for row in 0 ..< rows {
+            let off = row * dim
+            var mean = 0.0
+            for i in 0 ..< dim {
+              mean += Double(x[off + i])
+            }
+            mean *= invD
+            var variance = 0.0
+            for i in 0 ..< dim {
+              let delta = Double(x[off + i]) - mean
+              variance += delta * delta
+            }
+            variance *= invD
+            let inv = 1.0 / sqrt(variance + pksmLnEps)
+            for i in 0 ..< dim {
+              out[off + i] = Float((Double(x[off + i]) - mean) * inv) * wBase[i] + bBase[i]
+            }
+          }
+        }
+      }
+    }
+
+    private func forwardHiddenAccelerated(_ tokens: [Int]) -> [Float] {
+      let dim = config.embd
+      let heads = config.heads
+      let headDim = dim / heads
+      let tokenCount = tokens.count
+      let ffDim = 4 * dim
+      let headScale = Float(sqrt(Double(headDim)))
+
+      var h = [Float](repeating: 0, count: tokenCount * dim)
+      for token in 0 ..< tokenCount {
+        let id = tokens[token]
+        let tokenBase = id * dim
+        let posBase = token * dim
+        let row = token * dim
+        for j in 0 ..< dim {
+          h[row + j] = tokenEmbedding[tokenBase + j] + positionEmbedding[posBase + j]
+        }
+      }
+      var norm = [Float](repeating: 0, count: tokenCount * dim)
+      var qkv = [Float](repeating: 0, count: tokenCount * 3 * dim)
+      var attended = [Float](repeating: 0, count: tokenCount * dim)
+      var h2 = [Float](repeating: 0, count: tokenCount * dim)
+      var expanded = [Float](repeating: 0, count: tokenCount * ffDim)
+      var ffScratch = [Float](repeating: 0, count: tokenCount * ffDim)
+      var reduced = [Float](repeating: 0, count: tokenCount * dim)
+      var next = [Float](repeating: 0, count: tokenCount * dim)
+      var scores = [Float](repeating: 0, count: tokenCount)
+      var result = [Float](repeating: 0, count: tokenCount * dim)
+
+      for layer in layers {
+        h.withUnsafeBufferPointer { hb in
+          norm.withUnsafeMutableBufferPointer { nb in
+            guard let hBase = hb.baseAddress, let nBase = nb.baseAddress else { return }
+            layerNormRowsAccelerated(
+              hBase, nBase, rows: tokenCount, dim: dim,
+              weight: layer.ln1W, bias: layer.ln1B
+            )
+          }
+        }
+        ModelAccel.fillBias(tokenCount, 3 * dim, bias: layer.attnB, into: &qkv)
+        norm.withUnsafeBufferPointer { aBuf in
+          layer.attnW.withUnsafeBufferPointer { bBuf in
+            qkv.withUnsafeMutableBufferPointer { cBuf in
+              guard let aBase = aBuf.baseAddress, let bBase = bBuf.baseAddress,
+                    let cBase = cBuf.baseAddress
+              else { return }
+              ModelAccel.sgemm(
+                rows: tokenCount, cols: 3 * dim, inner: dim,
+                a: aBase, lda: dim, b: bBase, ldb: 3 * dim,
+                beta: 1, c: cBase, ldc: 3 * dim
+              )
+            }
+          }
+        }
+        qkv.withUnsafeBufferPointer { qb in
+          attended.withUnsafeMutableBufferPointer { ab in
+            scores.withUnsafeMutableBufferPointer { sb in
+              guard let qBase = qb.baseAddress, let aBase = ab.baseAddress,
+                    let sBase = sb.baseAddress
+              else { return }
+              for token in 0 ..< tokenCount {
+                let qkvRow = token * 3 * dim
+                let outOff = token * dim
+                for head in 0 ..< heads {
+                  let off = head * headDim
+                  let qOff = qkvRow + off
+                  var best = -Float.infinity
+                  for j in 0 ... token {
+                    let keyBase = j * 3 * dim + dim + off
+                    var dot: Float = 0
+                    for z in 0 ..< headDim {
+                      dot += qBase[qOff + z] * qBase[keyBase + z]
+                    }
+                    let score = dot / headScale
+                    sBase[j] = score
+                    if score > best { best = score }
+                  }
+                  var sum: Float = 0
+                  for j in 0 ... token {
+                    let value = expf(sBase[j] - best)
+                    sBase[j] = value
+                    sum += value
+                  }
+                  let invSum = 1 / sum
+                  for z in 0 ..< headDim {
+                    var acc: Float = 0
+                    for j in 0 ... token {
+                      acc += sBase[j] * invSum * qBase[j * 3 * dim + 2 * dim + off + z]
+                    }
+                    aBase[outOff + off + z] = acc
+                  }
+                }
+              }
+            }
+          }
+        }
+        ModelAccel.fillBias(tokenCount, dim, bias: layer.projB, into: &h2)
+        attended.withUnsafeBufferPointer { aBuf in
+          layer.projW.withUnsafeBufferPointer { bBuf in
+            h2.withUnsafeMutableBufferPointer { cBuf in
+              guard let aBase = aBuf.baseAddress, let bBase = bBuf.baseAddress,
+                    let cBase = cBuf.baseAddress
+              else { return }
+              ModelAccel.sgemm(
+                rows: tokenCount, cols: dim, inner: dim,
+                a: aBase, lda: dim, b: bBase, ldb: dim,
+                beta: 1, c: cBase, ldc: dim
+              )
+            }
+          }
+        }
+        for i in 0 ..< tokenCount * dim {
+          h2[i] += h[i]
+        }
+        h2.withUnsafeBufferPointer { hb in
+          norm.withUnsafeMutableBufferPointer { nb in
+            guard let hBase = hb.baseAddress, let nBase = nb.baseAddress else { return }
+            layerNormRowsAccelerated(
+              hBase, nBase, rows: tokenCount, dim: dim,
+              weight: layer.ln2W, bias: layer.ln2B
+            )
+          }
+        }
+        ModelAccel.fillBias(tokenCount, ffDim, bias: layer.fcB, into: &expanded)
+        norm.withUnsafeBufferPointer { aBuf in
+          layer.fcW.withUnsafeBufferPointer { bBuf in
+            expanded.withUnsafeMutableBufferPointer { cBuf in
+              guard let aBase = aBuf.baseAddress, let bBase = bBuf.baseAddress,
+                    let cBase = cBuf.baseAddress
+              else { return }
+              ModelAccel.sgemm(
+                rows: tokenCount, cols: ffDim, inner: dim,
+                a: aBase, lda: dim, b: bBase, ldb: ffDim,
+                beta: 1, c: cBase, ldc: ffDim
+              )
+            }
+          }
+        }
+        expanded.withUnsafeMutableBufferPointer { ffBuf in
+          ffScratch.withUnsafeMutableBufferPointer { scratchBuf in
+            guard let ffBase = ffBuf.baseAddress, let sBase = scratchBuf.baseAddress else { return }
+            ModelAccel.geluInPlace(ffBase, scratch: sBase, count: tokenCount * ffDim)
+          }
+        }
+        ModelAccel.fillBias(tokenCount, dim, bias: layer.fcProjB, into: &reduced)
+        expanded.withUnsafeBufferPointer { aBuf in
+          layer.fcProjW.withUnsafeBufferPointer { bBuf in
+            reduced.withUnsafeMutableBufferPointer { cBuf in
+              guard let aBase = aBuf.baseAddress, let bBase = bBuf.baseAddress,
+                    let cBase = cBuf.baseAddress
+              else { return }
+              ModelAccel.sgemm(
+                rows: tokenCount, cols: dim, inner: ffDim,
+                a: aBase, lda: ffDim, b: bBase, ldb: dim,
+                beta: 1, c: cBase, ldc: dim
+              )
+            }
+          }
+        }
+        for i in 0 ..< tokenCount * dim {
+          next[i] = h2[i] + reduced[i]
+        }
+        swap(&h, &next)
+      }
+
+      h.withUnsafeBufferPointer { hb in
+        result.withUnsafeMutableBufferPointer { rb in
+          guard let hBase = hb.baseAddress, let rBase = rb.baseAddress else { return }
+          layerNormRowsAccelerated(
+            hBase, rBase, rows: tokenCount, dim: dim,
+            weight: lnfW, bias: lnfB
+          )
+        }
+      }
+      return result
+    }
+
+    private func scoreAccelerated(context: String, candidates: [String]) throws -> [Double] {
+      if candidates.isEmpty { return [] }
+      let longest = candidates.map(\.unicodeScalars.count).max() ?? 0
+      if longest > config.context - 1 {
+        throw makeError("pksm: candidate too long: \(longest) exceeds context \(config.context)")
+      }
+      let prefix = contextTokens(for: context, longestCandidateLength: longest)
+      if prefix.count > max(0, config.context - 1 - longest) {
+        throw makeError("pksm: context prefix overflow")
+      }
+      var out = [Double](repeating: 0, count: candidates.count)
+      let dim = config.embd
+      let vocab = config.vocabSize
+      let selfNorm = config.isSelfNormalized
+      var scratch = [Float](repeating: 0, count: vocab)
+      for (index, candidate) in candidates.enumerated() {
+        if candidate.isEmpty {
+          out[index] = 0
+          continue
+        }
+        let candidateTokens = candidate.unicodeScalars.map { scalar in
+          ids[scalar] ?? pksmUnkID
+        }
+        let targets = prefix + candidateTokens
+        if targets.count > config.context - 1 {
+          throw makeError("pksm: sequence too long for context \(config.context)")
+        }
+        let input = [pksmClsID] + targets
+        let hidden = forwardHiddenAccelerated(input)
+        var total = 0.0
+        let positions = targets.count + 1
+        if selfNorm {
+          let normLogZ = Double(config.selfNormLogZ)
+          tokenEmbedding.withUnsafeBufferPointer { eb in
+            hidden.withUnsafeBufferPointer { hb in
+              guard let eBase = eb.baseAddress, let hBase = hb.baseAddress else { return }
+              for position in 0 ..< positions {
+                let target = position < targets.count ? targets[position] : pksmSepID
+                let hiddenBase = position * dim
+                let weightBase = target * dim
+                var dot = 0.0
+                for j in 0 ..< dim {
+                  dot += Double(hBase[hiddenBase + j]) * Double(eBase[weightBase + j])
+                }
+                total += (dot - normLogZ) / pksmLn10
+              }
+            }
+          }
+        } else {
+          var logits = [Float](repeating: 0, count: positions * vocab)
+          hidden.withUnsafeBufferPointer { hb in
+            tokenEmbedding.withUnsafeBufferPointer { eb in
+              logits.withUnsafeMutableBufferPointer { lb in
+                guard let hBase = hb.baseAddress, let eBase = eb.baseAddress,
+                      let lBase = lb.baseAddress
+                else { return }
+                ModelAccel.sgemm(
+                  rows: positions, cols: vocab, inner: dim,
+                  a: hBase, lda: dim, b: eBase, ldb: dim,
+                  beta: 0, c: lBase, ldc: vocab,
+                  transB: true
+                )
+              }
+            }
+          }
+          logits.withUnsafeBufferPointer { lb in
+            scratch.withUnsafeMutableBufferPointer { sb in
+              guard let lBase = lb.baseAddress, let sBase = sb.baseAddress else { return }
+              for position in 0 ..< positions {
+                let target = position < targets.count ? targets[position] : pksmSepID
+                let row = lBase.advanced(by: position * vocab)
+                let dot = Double(row[target])
+                let logZ = ModelAccel.logSumExp(row: row, count: vocab, scratch: sBase)
+                total += (dot - logZ) / pksmLn10
+              }
+            }
+          }
+        }
+        guard total.isFinite else { throw makeError("pksm: non-finite score") }
+        out[index] = total
+      }
+      return out
+    }
+  #endif
 
   private func layerNorm(
     _ x: [Double], offset: Int, weight: [Float], bias: [Float], dim: Int

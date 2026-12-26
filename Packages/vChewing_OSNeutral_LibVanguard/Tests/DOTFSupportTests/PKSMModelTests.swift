@@ -244,6 +244,35 @@ struct PKSMModelTests {
     }
   }
 
+  @Test
+  func testAcceleratedMatchesScalar() throws {
+    #if canImport(Accelerate)
+      let models = [
+        "synthetic-v1-fp16.pksm", "synthetic-v2-int8.pksm", "synthetic-v2-int8-selfnorm.pksm",
+      ]
+      let contexts = [
+        "",
+        "在提瓦特的官修歷史裡，安娜絲塔夏只死過一次。",
+        String(repeating: "非常的新鮮", count: 5),
+      ]
+      let candidates = ["事情", "事件", "候選字", "快端上來", ""]
+      for name in models {
+        let model = try pksmFixtureModel(name)
+        for context in contexts {
+          let fast = try model.score(context: context, readingChain: [], candidates: candidates)
+          let slow = try model.scoreScalar(context: context, candidates: candidates)
+          #expect(fast.count == slow.count)
+          var maxDiff = 0.0
+          for (a, b) in zip(fast, slow) {
+            #expect(a.isFinite)
+            maxDiff = max(maxDiff, abs(a - b))
+          }
+          #expect(maxDiff <= 1e-4)
+        }
+      }
+    #endif
+  }
+
   @Test(.enabled(if: !(ProcessInfo.processInfo.environment["PKSM_MODEL_PATH"] ?? "").isEmpty))
   func testRealPKSMWhenEnvSet() throws {
     let path = try #require(ProcessInfo.processInfo.environment["PKSM_MODEL_PATH"])

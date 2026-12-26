@@ -61,4 +61,27 @@ struct DOTFModelTests {
     #expect(throws: (any Error).self) { try DOTFModel(data: Data("not a DOTF model".utf8)) }
     #expect(throws: (any Error).self) { try DOTFModel(data: Data()) }
   }
+
+  @Test
+  func testAcceleratedMatchesScalar() throws {
+    #if canImport(Accelerate)
+      let model = try loadDOTFTestModel()
+      let contexts = [
+        "",
+        "在提瓦特的官修歷史裡，安娜絲塔夏只死過一次。",
+        String(repeating: "在提瓦特的官修歷史裡，安娜絲塔夏只死過一次。", count: 4),
+      ]
+      let candidates = ["事情", "事物", "事件", "歷史", "", "很長的候選字串測試視窗", "在提瓦特的官修歷史裡"]
+      var maxDiff = 0.0
+      for context in contexts {
+        for candidate in candidates {
+          let fast = model.scoreCandidate(context: context, candidate: candidate)
+          let slow = model.scoreCandidateScalar(context: context, candidate: candidate)
+          #expect(fast.isFinite)
+          maxDiff = max(maxDiff, abs(fast - slow))
+        }
+      }
+      #expect(maxDiff <= 1e-4)
+    #endif
+  }
 }
