@@ -239,6 +239,17 @@ if [ "${SIGN_PRODUCT}" -eq 1 ]; then
         rm -f "${RERANKER_ENTITLEMENTS}"
     fi
 
+    # `make pkg-signed` depends on `archive`, whose plugin output in
+    # Build/Products/Release still carries the ad-hoc-only library-validation
+    # relaxation. Replace that release build product with the distribution-signed
+    # staging copy so the build product itself no longer carries the relaxation.
+    DIST_APP_UPDATE="${IME_APP}.distribution"
+    rm -rf "${DIST_APP_UPDATE}"
+    /usr/bin/ditto "${APP_STAGED}" "${DIST_APP_UPDATE}"
+    rm -rf "${IME_APP}"
+    mv "${DIST_APP_UPDATE}" "${IME_APP}"
+    echo "Updated ${IME_APP} with the distribution-signed app."
+
 fi
 
 # Stage installer scripts with the canonical names expected by pkgbuild.
