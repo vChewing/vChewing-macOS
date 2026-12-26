@@ -656,6 +656,20 @@ extension LXMgr {
 
   // MARK: - 檢查具體的使用者片語檔案是否存在
 
+  /// 取得使用者資料範本檔之位置。
+  ///
+  /// 一般使用者片語範本平鋪於 `Bundle.main`；關聯詞範本（`template-associatedPhrases-*`）
+  /// 隨原廠核心辭典一同注入 `MainAssembly4Darwin_MainAssembly4Darwin.bundle`，故須再查
+  /// `Bundle.currentSPM`（與 `getBundleDataPath` 同一個 bundle）。
+  private static func templateFileURL(
+    named basename: String,
+    withExtension ext: String = "txt"
+  )
+    -> URL? {
+    Bundle.main.url(forResource: basename, withExtension: ext)
+      ?? Bundle.currentSPMURL(forResource: basename, withExtension: ext)
+  }
+
   private static func ensureFileExists(
     _ fileURL: URL, deployTemplate templateBasename: String = "1145141919810",
     extension ext: String = "txt"
@@ -663,7 +677,7 @@ extension LXMgr {
     -> Bool {
     let filePath = fileURL.path
     if !FileManager.default.fileExists(atPath: filePath) {
-      let templateURL = Bundle.main.url(forResource: templateBasename, withExtension: ext)
+      let templateURL = templateFileURL(named: templateBasename, withExtension: ext)
       var templateData = Data("".utf8)
       if templateBasename != "" {
         do {
@@ -714,7 +728,7 @@ extension LXMgr {
     -> URL? {
     let basename = templateName(for: type, mode: mode)
     guard !basename.isEmpty else { return nil }
-    return Bundle.main.url(forResource: basename, withExtension: "txt")
+    return templateFileURL(named: basename)
   }
 
   internal static func templateName(

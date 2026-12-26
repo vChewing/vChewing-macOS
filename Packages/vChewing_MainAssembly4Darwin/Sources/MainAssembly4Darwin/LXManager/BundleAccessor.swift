@@ -30,5 +30,20 @@ extension Foundation.Bundle {
     return resolved
   }
 
+  /// 於原廠資源 bundle（`MainAssembly4Darwin_MainAssembly4Darwin.bundle`）中查找指定檔案。
+  ///
+  /// 關聯詞範本隨原廠核心辭典一併注入該 bundle，不在 `Bundle.main` 內；然而在同一套件內
+  /// `Bundle.currentSPM` 未解析成功時（如測試宿主之佈局），改由 `ResourceLocator` 依候選位置
+  /// 直接回退查找。
+  static func currentSPMURL(forResource name: String, withExtension ext: String) -> URL? {
+    if let url = currentSPM?.url(forResource: name, withExtension: ext) { return url }
+    return ResourceLocator.url(
+      forResource: name,
+      withExtension: ext,
+      inSwiftPMResourceBundleNamed: "MainAssembly4Darwin_MainAssembly4Darwin",
+      anchor: _BundleFinder.self
+    )
+  }
+
   private static var cachedCurrentSPM: Bundle?
 }

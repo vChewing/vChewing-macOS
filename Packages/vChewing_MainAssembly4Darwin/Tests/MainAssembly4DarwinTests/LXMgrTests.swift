@@ -473,6 +473,31 @@ final class LXMgrTests {
     #expect(FileManager.default.fileExists(atPath: url.path))
   }
 
+  @Test
+  func testAssociatedPhraseTemplatesResolveFromSPMResourceBundle() throws {
+    // 關聯詞範本隨原廠核心辭典住 `MainAssembly4Darwin_MainAssembly4Darwin.bundle`，
+    // 不在 `Bundle.main` 的 `Contents/Resources/`。
+    for mode in [Shared.InputMode.imeModeCHS, Shared.InputMode.imeModeCHT] {
+      let url = try #require(LXMgr.templateURL(for: .theAssociates, mode: mode))
+      let data = try Data(contentsOf: url)
+      #expect(!data.isEmpty, "Associated-phrase template for \(mode) must not be empty.")
+    }
+  }
+
+  @Test
+  func testChkUserLMFilesWritesAssociatedPhraseTemplates() throws {
+    for mode in [Shared.InputMode.imeModeCHS, Shared.InputMode.imeModeCHT] {
+      let url = LXMgr.userDictDataURL(mode: mode, type: .theAssociates)
+      try? FileManager.default.removeItem(at: url)
+      #expect(LXMgr.chkUserLMFilesExist(mode))
+      let templateURL = try #require(LXMgr.templateURL(for: .theAssociates, mode: mode))
+      let expected = try Data(contentsOf: templateURL)
+      let written = try Data(contentsOf: url)
+      #expect(!written.isEmpty)
+      #expect(written == expected)
+    }
+  }
+
   // MARK: - 增量套用與寫入失敗之通報（P346）
 
   /// 增量套用：只把該列收進記憶體索引，不必整檔重載。
