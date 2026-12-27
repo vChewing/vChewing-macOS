@@ -245,6 +245,28 @@ struct PKSMModelTests {
   }
 
   @Test
+  func testPrefixKVSharingMatchesScalar() throws {
+    #if canImport(Accelerate)
+      let context = String(repeating: "非常的新鮮", count: 8)
+      let candidates = [
+        "事情", "事件", "候選字", "快端上來", "", String(repeating: "我", count: 12),
+      ]
+      for name in [
+        "synthetic-v1-fp16.pksm", "synthetic-v2-int8.pksm", "synthetic-v2-int8-selfnorm.pksm",
+      ] {
+        let model = try pksmFixtureModel(name)
+        let fast = try model.score(context: context, readingChain: [], candidates: candidates)
+        let slow = try model.scoreScalar(context: context, candidates: candidates)
+        #expect(fast.count == slow.count)
+        for (a, b) in zip(fast, slow) {
+          #expect(a.isFinite)
+          #expect(abs(a - b) <= 1e-4)
+        }
+      }
+    #endif
+  }
+
+  @Test
   func testAcceleratedMatchesScalar() throws {
     #if canImport(Accelerate)
       let models = [
