@@ -260,6 +260,7 @@ enum DOTFDiagnosticsFormatter {
     case .unavailable: return "unavailable"
     case .notPrepared: return "notPrepared"
     case .timeout: return "timeout"
+    case .conversionUnavailable: return "conversionUnavailable"
     case .invalidOutput: return "invalidOutput"
     case .staleGeneration: return "staleGeneration"
     case .rejected: return "rejected"

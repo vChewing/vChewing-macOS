@@ -84,6 +84,8 @@ extension SessionHost {
     // UI / Prefs 動作依賴。
     host.ui = { SessionUI.shared }
     host.prefs = { PrefMgr.shared }
+    // P423：將宿主端唯讀繁簡轉換器注入共享 rerank runtime；方向仍由各次快照攜帶。
+    host.rerankRuntime().setTextConverter(ChineseConverter.makeRerankTextConverter())
     host.rerankBackendResetFailureState = {
       host.rerankRuntime().resetFailureState()
     }

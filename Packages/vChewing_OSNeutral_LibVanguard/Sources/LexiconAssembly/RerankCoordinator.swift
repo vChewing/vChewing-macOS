@@ -4,6 +4,7 @@
 
 import Foundation
 import Homa
+import Shared
 import SwiftExtension
 
 extension LXAssembly {
@@ -124,7 +125,8 @@ extension LXAssembly {
     public func schedule(
       _ assembler: Homa.Assembler,
       context: String,
-      debounceNanoseconds: UInt64? = nil
+      debounceNanoseconds: UInt64? = nil,
+      inputMode: Shared.InputMode = .imeModeNULL
     ) {
       scheduledCount += 1
       scheduleToken &+= 1
@@ -136,6 +138,7 @@ extension LXAssembly {
         assembler: assembler,
         context: context,
         generation: assembler.rerankGeneration,
+        inputMode: inputMode,
         ready: false
       )
       let delay = Double(debounceNanoseconds ?? self.debounceNanoseconds) / 1_000_000_000
@@ -193,6 +196,7 @@ extension LXAssembly {
       let assembler: Homa.Assembler
       let context: String
       let generation: Int
+      let inputMode: Shared.InputMode
       var ready: Bool
     }
 
@@ -299,7 +303,8 @@ extension LXAssembly {
       switch session.prepare(
         pending.assembler,
         context: pending.context,
-        clientBundleIdentifier: clientBundleIdentifier
+        clientBundleIdentifier: clientBundleIdentifier,
+        inputMode: pending.inputMode
       ) {
       case let .skip(outcome):
         lastOutcome = outcome

@@ -8,6 +8,40 @@ import Shared
 import SwiftExtension
 
 extension LXAssembly {
+  /// 送交重排模型前的唯讀文字轉換器：方向由呼叫端逐次傳入，不在轉換器內固定。
+  ///
+  /// - Important: 轉換器本身不可依賴全域輸入模式；使用何種轉換一律來自快照之
+  ///   `textConversion`。回傳 `nil` 代表「本次需要轉換、但轉換器無法執行」，
+  ///   呼叫端必須中止此次重排而非原樣送錯腳本。
+  public struct RerankTextConverter: Sendable {
+    // MARK: Lifecycle
+
+    nonisolated public init(_ body: @escaping Body) {
+      self.body = body
+    }
+
+    // MARK: Public
+
+    public typealias Body = @Sendable (String, UserDef.RerankTextConversion) -> String?
+
+    /// 跨平台預設：無方向轉換需求時原樣送回；其餘方向亦原樣送回（宿主應注入真正的轉換器）。
+    nonisolated public static let identity = Self { text, _ in text }
+
+    /// 依指定方向轉換整段文字；`.none` 一律原樣送回且不呼叫底層轉換器。
+    nonisolated public func convert(
+      _ text: String,
+      using conversion: UserDef.RerankTextConversion
+    )
+      -> String? {
+      guard conversion != .none else { return text }
+      return body(text, conversion)
+    }
+
+    // MARK: Private
+
+    nonisolated private let body: Body
+  }
+
   /// 一次 rerank 的結果。呼叫端不需要處理錯誤：所有失敗都已收斂成 `failed`。
   public enum RerankOutcome: Equatable, Sendable, Codable {
     /// 偏好關閉；沒有建立 backend，也沒有讀取候選。
@@ -28,6 +62,8 @@ extension LXAssembly {
     case unavailable
     case notPrepared
     case timeout
+    /// 本次需要跨腳本轉換，但轉換器無法執行（例如轉換資料不可用）。
+    case conversionUnavailable
     case invalidOutput
     case staleGeneration
     case rejected
@@ -69,7 +105,8 @@ extension LXAssembly {
       baseline: Homa.CandidatePath,
       context: String,
       tasks: [RerankSegmentRequest],
-      effectivenessRate: Int = 100
+      effectivenessRate: Int = 100,
+      textConversion: UserDef.RerankTextConversion = .none
     ) {
       self.generation = generation
       self.epoch = epoch
@@ -77,6 +114,7 @@ extension LXAssembly {
       self.context = context
       self.tasks = tasks
       self.effectivenessRate = effectivenessRate
+      self.textConversion = textConversion
     }
 
     // MARK: Public
@@ -88,6 +126,9 @@ extension LXAssembly {
     nonisolated public let tasks: [RerankSegmentRequest]
     /// 準備此快照時的組句重排模型建議有效度百分比（10…100）。
     nonisolated public let effectivenessRate: Int
+    /// 將 `context + before` 與候選完整 text 送交模型前套用的跨腳本轉換方向。
+    /// 由主執行緒依當時輸入模式決定並隨快照傳遞；背景與共享 backend 不得另行判斷方向。
+    nonisolated public let textConversion: UserDef.RerankTextConversion
 
     /// 相容舊 API：第一段的完整候選。
     public var candidates: [Homa.CandidatePath] { tasks.first?.candidates ?? [] }
@@ -176,17 +217,20 @@ extension LXAssembly {
 
     public init(
       backendFactory: @escaping BackendFactory,
-      prefs: any PrefMgrProtocol = PrefMgr.sharedSansDidSetOps
+      prefs: any PrefMgrProtocol = PrefMgr.sharedSansDidSetOps,
+      textConverter: RerankTextConverter = .identity
     ) {
       self.backendFactory = backendFactory
       self.prefs = prefs
+      self.textConverterBox = TextConverterBox(textConverter)
     }
 
     public convenience init(
       backend: RerankBackend,
-      prefs: any PrefMgrProtocol = PrefMgr.sharedSansDidSetOps
+      prefs: any PrefMgrProtocol = PrefMgr.sharedSansDidSetOps,
+      textConverter: RerankTextConverter = .identity
     ) {
-      self.init(backendFactory: { backend }, prefs: prefs)
+      self.init(backendFactory: { backend }, prefs: prefs, textConverter: textConverter)
     }
 
     // MARK: Public
@@ -208,6 +252,11 @@ extension LXAssembly {
     public var candidateLimit: Int {
       get { candidateLimitBox.value }
       set { candidateLimitBox.set(min(max(newValue, 1), 16)) }
+    }
+
+    /// 設定送交模型前使用的跨腳本轉換器；方向仍由各次快照攜帶。
+    public func setTextConverter(_ converter: RerankTextConverter) {
+      textConverterBox.set(converter)
     }
 
     // MARK: Internal
@@ -258,6 +307,33 @@ extension LXAssembly {
       // MARK: Internal
 
       nonisolated(unsafe) let value: Homa.Assembler
+    }
+
+    final class TextConverterBox: @unchecked Sendable {
+      // MARK: Lifecycle
+
+      nonisolated init(_ value: RerankTextConverter) {
+        self.valueStorage = value
+      }
+
+      // MARK: Internal
+
+      nonisolated func value() -> RerankTextConverter {
+        lock.lock()
+        defer { lock.unlock() }
+        return valueStorage
+      }
+
+      nonisolated func set(_ value: RerankTextConverter) {
+        lock.lock()
+        valueStorage = value
+        lock.unlock()
+      }
+
+      // MARK: Private
+
+      nonisolated(unsafe) private var valueStorage: RerankTextConverter
+      private let lock = NSLock()
     }
 
     final class CandidateLimitBox: @unchecked Sendable {
@@ -373,6 +449,7 @@ extension LXAssembly {
     }
 
     let backendFactory: BackendFactory
+    let textConverterBox: TextConverterBox
     let candidateLimitBox = CandidateLimitBox(8)
     let holder = BackendHolder()
     let workQueue = DispatchQueue(label: "org.vchewing.rerank.session")

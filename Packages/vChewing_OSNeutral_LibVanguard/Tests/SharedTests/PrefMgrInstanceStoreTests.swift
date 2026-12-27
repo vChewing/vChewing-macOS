@@ -82,31 +82,64 @@ struct PrefMgrInstanceStoreTests {
     #expect(prefs.externalRerankerEffectivenessRate == 100)
   }
 
-  @Test("External reranker Chinese mode limit defaults to 0, binds to the injected store, and clamps")
-  func externalRerankerChineseModeLimitBinds() {
+  @Test("External reranker Chinese mode behavior defaults to 0, binds to the injected store, and clamps")
+  func externalRerankerChineseModeBehaviorBinds() {
     let store = InMemoryDefaultsStore()
     let prefs = PrefMgr(store: store)
-    #expect(UserDef.kExternalRerankerChineseModeLimit.intDefaultValue == 0)
-    #expect(UserDef.kExternalRerankerChineseModeLimit.validNumeralValueRange == 0 ... 2)
-    #expect(UserDef.kExternalRerankerChineseModeLimit.metaData?.options?.keys.sorted() == [0, 1, 2])
-    #expect(prefs.externalRerankerChineseModeLimit == 0)
-    prefs.externalRerankerChineseModeLimit = 2
-    #expect(prefs.externalRerankerChineseModeLimit == 2)
+    #expect(UserDef.kExternalRerankerChineseModeBehavior.intDefaultValue == 0)
+    #expect(UserDef.kExternalRerankerChineseModeBehavior.validNumeralValueRange == 0 ... 4)
+    #expect(UserDef.kExternalRerankerChineseModeBehavior.metaData?.options?.keys.sorted() == [0, 1, 2, 3, 4])
+    #expect(prefs.externalRerankerChineseModeBehavior == 0)
+    prefs.externalRerankerChineseModeBehavior = 4
+    #expect(prefs.externalRerankerChineseModeBehavior == 4)
     #expect(
-      store.object(forKey: UserDef.kExternalRerankerChineseModeLimit.rawValue) as? Int == 2
+      store.object(forKey: UserDef.kExternalRerankerChineseModeBehavior.rawValue) as? Int == 4
     )
-    store.set(3, forKey: UserDef.kExternalRerankerChineseModeLimit.rawValue)
+    store.set(5, forKey: UserDef.kExternalRerankerChineseModeBehavior.rawValue)
     prefs.fixOddPreferencesCore()
-    #expect(prefs.externalRerankerChineseModeLimit == 0)
-    #expect(UserDef.RerankChineseModeLimit.allCases.map(\.rawValue) == [0, 1, 2])
-    #expect(UserDef.RerankChineseModeLimit.simplifiedOnly.allows(.imeModeCHS))
-    #expect(!UserDef.RerankChineseModeLimit.simplifiedOnly.allows(.imeModeCHT))
-    #expect(UserDef.RerankChineseModeLimit.notLimited.allows(.imeModeCHS))
-    #expect(UserDef.RerankChineseModeLimit.notLimited.allows(.imeModeCHT))
-    #expect(UserDef.RerankChineseModeLimit.notLimited.allows(.imeModeNULL))
-    #expect(UserDef.RerankChineseModeLimit.traditionalOnly.allows(.imeModeCHT))
-    #expect(!UserDef.RerankChineseModeLimit.traditionalOnly.allows(.imeModeCHS))
-    #expect(!UserDef.RerankChineseModeLimit.simplifiedOnly.allows(.imeModeNULL))
+    #expect(prefs.externalRerankerChineseModeBehavior == 0)
+    #expect(UserDef.RerankBehaviorWithChineseMode.allCases.map(\.rawValue) == [0, 1, 2, 3, 4])
+    #expect(UserDef.RerankBehaviorWithChineseMode.simplifiedOnly.allows(.imeModeCHS))
+    #expect(!UserDef.RerankBehaviorWithChineseMode.simplifiedOnly.allows(.imeModeCHT))
+    #expect(UserDef.RerankBehaviorWithChineseMode.notLimited.allows(.imeModeCHS))
+    #expect(UserDef.RerankBehaviorWithChineseMode.notLimited.allows(.imeModeCHT))
+    #expect(UserDef.RerankBehaviorWithChineseMode.notLimited.allows(.imeModeNULL))
+    #expect(UserDef.RerankBehaviorWithChineseMode.traditionalOnly.allows(.imeModeCHT))
+    #expect(!UserDef.RerankBehaviorWithChineseMode.traditionalOnly.allows(.imeModeCHS))
+    #expect(!UserDef.RerankBehaviorWithChineseMode.simplifiedOnly.allows(.imeModeNULL))
+    // 原模型繁体／簡體：兩種中文模式皆啟用、NULL 不啟用。
+    #expect(UserDef.RerankBehaviorWithChineseMode.traditionalModel.allows(.imeModeCHT))
+    #expect(UserDef.RerankBehaviorWithChineseMode.traditionalModel.allows(.imeModeCHS))
+    #expect(!UserDef.RerankBehaviorWithChineseMode.traditionalModel.allows(.imeModeNULL))
+    #expect(UserDef.RerankBehaviorWithChineseMode.simplifiedModel.allows(.imeModeCHT))
+    #expect(UserDef.RerankBehaviorWithChineseMode.simplifiedModel.allows(.imeModeCHS))
+    #expect(!UserDef.RerankBehaviorWithChineseMode.simplifiedModel.allows(.imeModeNULL))
+    // 轉換方向：僅在錯腳本側轉換，其餘一律不轉。
+    #expect(
+      UserDef.RerankBehaviorWithChineseMode.traditionalModel.textConversion(for: .imeModeCHS)
+        == .simplifiedToTraditional
+    )
+    #expect(
+      UserDef.RerankBehaviorWithChineseMode.traditionalModel.textConversion(for: .imeModeCHT)
+        == .none
+    )
+    #expect(
+      UserDef.RerankBehaviorWithChineseMode.simplifiedModel.textConversion(for: .imeModeCHT)
+        == .traditionalToSimplified
+    )
+    #expect(
+      UserDef.RerankBehaviorWithChineseMode.simplifiedModel.textConversion(for: .imeModeCHS)
+        == .none
+    )
+    for behavior in [
+      UserDef.RerankBehaviorWithChineseMode.notLimited,
+      .traditionalOnly,
+      .simplifiedOnly,
+    ] {
+      for mode in [Shared.InputMode.imeModeCHT, .imeModeCHS, .imeModeNULL] {
+        #expect(behavior.textConversion(for: mode) == .none)
+      }
+    }
   }
 
   @Test("注入容器之實例：didSet 回呼照常觸發")

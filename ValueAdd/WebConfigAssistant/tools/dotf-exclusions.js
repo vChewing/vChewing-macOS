@@ -4,7 +4,7 @@
 const DOTF_EXCLUDED_CASE_KEYS = [
   'kUseExternalReranker',
   'kExternalRerankerEffectivenessRate',
-  'kExternalRerankerChineseModeLimit',
+  'kExternalRerankerChineseModeBehavior',
   'kExternalRerankerManifestPath',
   'kExternalRerankerDisabledClients',
 ];

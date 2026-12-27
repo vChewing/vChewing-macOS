@@ -62,7 +62,8 @@ extension InputSession {
     coordinator.schedule(
       inputHandler.assembler,
       context: rerankContextForScheduling(),
-      debounceNanoseconds: furiousIdleNanoseconds
+      debounceNanoseconds: furiousIdleNanoseconds,
+      inputMode: inputMode
     )
   }
 
@@ -97,15 +98,15 @@ extension InputSession {
   /// 狂打模式改由 Session 的 idle 排程與 copilot overlay 保留機制處理，不再整模式排除。
   /// SCPC（逐字選字）與 CIN（磁帶）模式不使用 DOTF。
   /// 至少要有一個可重排語言段。
-  /// 依偏好之繁簡限定，只在指定之繁簡輸入模式啟用 DOTF。
+  /// 依偏好之繁簡行為，只在允許之繁簡輸入模式啟用 DOTF（含原模型跨腳本模式）。
   private var isRerankGateOpen: Bool {
     guard prefs.useExternalReranker else { return false }
     guard rerankCoordinator?.isCircuitOpen != true else { return false }
     guard !prefs.useSCPCTypingMode, !prefs.cassetteEnabled else { return false }
-    let chineseModeLimit = UserDef.RerankChineseModeLimit(
-      rawValue: prefs.externalRerankerChineseModeLimit
+    let behavior = UserDef.RerankBehaviorWithChineseMode(
+      rawValue: prefs.externalRerankerChineseModeBehavior
     ) ?? .notLimited
-    guard chineseModeLimit.allows(inputMode) else { return false }
+    guard behavior.allows(inputMode) else { return false }
     guard isActivated else { return false }
     guard !isSecureEventInputEnabledProvider() else { return false }
     guard let proxy = clientProxy, proxy.hasClient() else { return false }

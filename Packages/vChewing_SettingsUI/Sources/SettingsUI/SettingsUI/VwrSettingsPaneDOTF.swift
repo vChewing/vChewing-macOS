@@ -37,7 +37,7 @@
             RerankSettingsSupport.rerankerPreferenceDidChange()
           }
           UserDef.kExternalRerankerEffectivenessRate.renderUI()
-          UserDef.kExternalRerankerChineseModeLimit.renderUI()
+          UserDef.kExternalRerankerChineseModeBehavior.renderUI()
         }
 
         Section {

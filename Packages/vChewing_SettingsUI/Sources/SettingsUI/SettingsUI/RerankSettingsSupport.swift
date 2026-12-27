@@ -213,7 +213,7 @@ enum RerankSettingsSupport {
   static func resetExternalRerankerPreferences() {
     PrefMgr.shared.useExternalReranker = false
     PrefMgr.shared.externalRerankerEffectivenessRate = 100
-    PrefMgr.shared.externalRerankerChineseModeLimit = 0
+    PrefMgr.shared.externalRerankerChineseModeBehavior = 0
     PrefMgr.shared.externalRerankerManifestPath = ""
     PrefMgr.shared.externalRerankerDisabledClients = []
     LXAssembly.RerankRuntime.shared.updateManifestPath("")

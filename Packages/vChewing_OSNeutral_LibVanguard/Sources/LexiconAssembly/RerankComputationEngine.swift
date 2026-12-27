@@ -4,16 +4,23 @@
 
 import Foundation
 import Homa
+import Shared
 
 extension LXAssembly.RerankSession {
   /// 純背景計算入口：不碰組字器、不 apply；所有失敗都收斂為 `.failed`。
   nonisolated static func makeComputation(
     snapshot: LXAssembly.RerankRequestSnapshot,
     holder: BackendHolder,
-    factory: @escaping BackendFactory
+    factory: @escaping BackendFactory,
+    textConverter: LXAssembly.RerankTextConverter = .identity
   )
     -> LXAssembly.RerankComputation {
-    LXAssembly.RerankComputationContext(snapshot: snapshot, holder: holder, factory: factory).makeComputation()
+    LXAssembly.RerankComputationContext(
+      snapshot: snapshot,
+      holder: holder,
+      factory: factory,
+      textConverter: textConverter
+    ).makeComputation()
   }
 
   /// 將背景計算或 apply 階段的錯誤映射為對外的失敗分類。
@@ -58,6 +65,20 @@ extension LXAssembly {
     nonisolated let snapshot: RerankRequestSnapshot
     nonisolated let holder: RerankSession.BackendHolder
     nonisolated let factory: RerankSession.BackendFactory
+    nonisolated let textConverter: LXAssembly.RerankTextConverter
+
+    nonisolated static func replacingText(of gram: Homa.Gram, with text: String) -> Homa.Gram {
+      Homa.Gram(
+        keyArray: gram.keyArray,
+        current: text,
+        previous: gram.previous,
+        anterior: gram.anterior,
+        probability: gram.probability,
+        backoff: gram.backoff,
+        id: gram.id,
+        isFromUserDictionary: gram.isFromUserDictionary
+      )
+    }
 
     nonisolated func make(
       _ result: RerankComputationResult,
@@ -285,10 +306,34 @@ extension LXAssembly {
       throws
       -> TaskResult {
       let before = renderContextBefore(task.segment.keyRange.lowerBound, entries: entries)
+      // 轉換對象是最終送模型的整串前文與每個候選完整 text；不逐 gram 轉換，也不改動
+      // 宿主的 CandidatePath、readingChain、readingKeys、診斷與顯示文字。此處先於
+      // `ProcessRerankBackend.take` 的 `contextRunes` 截尾執行。
+      let rawContext = snapshot.context + before
+      let requestContext: String
+      let requestCandidates: [Homa.CandidatePath]
+      if snapshot.textConversion == .none {
+        requestContext = rawContext
+        requestCandidates = task.requestCandidates
+      } else {
+        guard let convertedContext = textConverter.convert(
+          rawContext,
+          using: snapshot.textConversion
+        ),
+          let convertedCandidates = convertedCandidates(
+            task.requestCandidates,
+            using: snapshot.textConversion
+          )
+        else {
+          return failureResult(for: task, failure: .conversionUnavailable)
+        }
+        requestContext = convertedContext
+        requestCandidates = convertedCandidates
+      }
       let request = Homa.RerankRequest(
-        context: snapshot.context + before,
+        context: requestContext,
         readingChain: task.readingChain,
-        candidates: task.requestCandidates
+        candidates: requestCandidates
       )
       let backend = try holder.preparedBackend(factory: factory)
       let job = try backend.take(request, generation: snapshot.generation)
@@ -379,6 +424,41 @@ extension LXAssembly {
         selected: selected,
         replacement: task.candidates[selected]
       )
+    }
+
+    /// 逐候選以「完整 text」呼叫轉換器一次；保留原候選順序、分數、steps 與
+    /// 逐 gram 的 readingKeys。wire 契約只讀完整 `text` 與 `readingKeys`，故將轉換後
+    /// 全文置於首 gram、其餘 gram 文字留空，避免逐 gram 轉換改變詞界。
+    nonisolated func convertedCandidates(
+      _ candidates: [Homa.CandidatePath],
+      using conversion: UserDef.RerankTextConversion
+    )
+      -> [Homa.CandidatePath]? {
+      var result = [Homa.CandidatePath]()
+      result.reserveCapacity(candidates.count)
+      for path in candidates {
+        guard let convertedText = textConverter.convert(path.text, using: conversion) else {
+          return nil
+        }
+        guard convertedText != path.text, let first = path.grams.first else {
+          result.append(path)
+          continue
+        }
+        var grams = path.grams
+        grams[0] = Homa.GramInPath(
+          gram: Self.replacingText(of: first.gram, with: convertedText),
+          isExplicit: first.isExplicit
+        )
+        for index in grams.indices.dropFirst() {
+          let gram = grams[index]
+          grams[index] = Homa.GramInPath(
+            gram: Self.replacingText(of: gram.gram, with: ""),
+            isExplicit: gram.isExplicit
+          )
+        }
+        result.append(Homa.CandidatePath(steps: path.steps, grams: grams, score: path.score))
+      }
+      return result
     }
 
     nonisolated func renderContextBefore(

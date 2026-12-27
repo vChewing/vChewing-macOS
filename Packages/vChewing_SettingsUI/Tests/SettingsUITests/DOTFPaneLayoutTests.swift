@@ -30,7 +30,7 @@ struct DOTFPaneLayoutTests {
     let keys = [
       "kUseExternalReranker",
       "kExternalRerankerEffectivenessRate",
-      "kExternalRerankerChineseModeLimit",
+      "kExternalRerankerChineseModeBehavior",
     ]
     for key in keys {
       #expect(try occurrences(of: key, in: .dictionaryUI) == 0, "\(key) 仍留於 Dictionary（SwiftUI）")

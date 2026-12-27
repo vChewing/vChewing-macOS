@@ -25,7 +25,8 @@ extension LXAssembly.RerankSession {
   public func prepare(
     _ assembler: Homa.Assembler,
     context: String,
-    clientBundleIdentifier: String? = nil
+    clientBundleIdentifier: String? = nil,
+    inputMode: Shared.InputMode = .imeModeNULL
   )
     -> LXAssembly.RerankPreparation {
     guard isEnabled(forClientBundleIdentifier: clientBundleIdentifier) else {
@@ -35,6 +36,14 @@ extension LXAssembly.RerankSession {
     guard !prefs.useSCPCTypingMode, !prefs.cassetteEnabled else {
       return .skip(.disabled)
     }
+    // 繁簡模式閘門與轉換方向一律在主執行緒依呼叫端之輸入模式定案，寫入快照。
+    let behavior = UserDef.RerankBehaviorWithChineseMode(
+      rawValue: prefs.externalRerankerChineseModeBehavior
+    ) ?? .notLimited
+    guard behavior.allows(inputMode) else {
+      return .skip(.disabled)
+    }
+    let textConversion = behavior.textConversion(for: inputMode)
     // DOTF 以語言段為重排單位；少於兩個語言鍵的段不重排。
     let segments = assembler.rerankSegments()
     guard !segments.isEmpty,
@@ -68,7 +77,8 @@ extension LXAssembly.RerankSession {
       baseline: baseline,
       context: context,
       tasks: tasks,
-      effectivenessRate: prefs.externalRerankerEffectivenessRate
+      effectivenessRate: prefs.externalRerankerEffectivenessRate,
+      textConversion: textConversion
     )
     return .ready(snapshot)
   }
@@ -89,7 +99,12 @@ extension LXAssembly.RerankSession {
 
   /// 純背景 compute（同步回傳供測試與呼叫端自行排程）。不碰組字器、不 apply。
   nonisolated public func compute(_ snapshot: LXAssembly.RerankRequestSnapshot) -> LXAssembly.RerankComputation {
-    Self.makeComputation(snapshot: snapshot, holder: holder, factory: backendFactory)
+    Self.makeComputation(
+      snapshot: snapshot,
+      holder: holder,
+      factory: backendFactory,
+      textConverter: textConverterBox.value()
+    )
   }
 
   /// 非同步 compute：只跑 backend，completion 在背景佇列上觸發；apply 由呼叫端回主執行緒做。
@@ -99,12 +114,14 @@ extension LXAssembly.RerankSession {
   ) {
     let holder = holder
     let factory = backendFactory
+    let textConverter = textConverterBox.value()
     let completionBox = ComputationBox(completion)
     workQueue.async {
       let computation = Self.makeComputation(
         snapshot: snapshot,
         holder: holder,
-        factory: factory
+        factory: factory,
+        textConverter: textConverter
       )
       completionBox.value(computation)
     }
@@ -265,6 +282,7 @@ extension LXAssembly.RerankSession {
     case let .ready(snapshot):
       let holder = holder
       let factory = backendFactory
+      let textConverter = textConverterBox.value()
       let box = AssemblerBox(assembler)
       let completionBox = CompletionBox(completion)
       let sessionBox = SessionBox(self)
@@ -272,7 +290,8 @@ extension LXAssembly.RerankSession {
         let computation = Self.makeComputation(
           snapshot: snapshot,
           holder: holder,
-          factory: factory
+          factory: factory,
+          textConverter: textConverter
         )
         DispatchQueue.main.async {
           mainSync {

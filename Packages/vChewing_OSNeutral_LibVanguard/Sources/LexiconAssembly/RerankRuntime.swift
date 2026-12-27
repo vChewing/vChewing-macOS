@@ -14,7 +14,10 @@ extension LXAssembly {
 
     /// 以偏好設定的 manifest 路徑建立預設 runtime；路徑為空時 backend 惰性失敗，不啟動子行程。
     /// 若偏好未指定 manifest、但固定的匯入目錄已有 manifest，則自動採用它（手動部署後重啟生效）。
-    public init(prefs: any PrefMgrProtocol = PrefMgr.sharedSansDidSetOps) {
+    public init(
+      prefs: any PrefMgrProtocol = PrefMgr.sharedSansDidSetOps,
+      textConverter: LXAssembly.RerankTextConverter = .identity
+    ) {
       let box = ManifestPathBox(path: Self.resolvedManifestPath(prefs.externalRerankerManifestPath))
       self.prefs = prefs
       self.manifestPathBox = box
@@ -34,7 +37,8 @@ extension LXAssembly {
             throw RerankBackendError.disabled
           #endif
         },
-        prefs: prefs
+        prefs: prefs,
+        textConverter: textConverter
       )
       refreshCandidateLimit()
     }
@@ -42,12 +46,17 @@ extension LXAssembly {
     /// 測試與替換 backend 用；仍共用同一個 runtime 生命週期與 free 語意。
     public init(
       backendFactory: @escaping RerankSession.BackendFactory,
-      prefs: any PrefMgrProtocol = PrefMgr.sharedSansDidSetOps
+      prefs: any PrefMgrProtocol = PrefMgr.sharedSansDidSetOps,
+      textConverter: LXAssembly.RerankTextConverter = .identity
     ) {
       let box = ManifestPathBox(path: Self.resolvedManifestPath(prefs.externalRerankerManifestPath))
       self.prefs = prefs
       self.manifestPathBox = box
-      self.session = RerankSession(backendFactory: backendFactory, prefs: prefs)
+      self.session = RerankSession(
+        backendFactory: backendFactory,
+        prefs: prefs,
+        textConverter: textConverter
+      )
       refreshCandidateLimit()
     }
 
@@ -135,6 +144,11 @@ extension LXAssembly {
         clientBundleIdentifier: clientBundleIdentifier,
         precommit: precommit
       )
+    }
+
+    /// 安裝送交模型前的跨腳本轉換器（由宿主注入；LexiconAssembly 本身不依賴任何轉換字典）。
+    public func setTextConverter(_ converter: RerankTextConverter) {
+      session.setTextConverter(converter)
     }
 
     /// 設定頁變更 manifest 後呼叫：更新路徑並立刻 free 舊子行程與在途 backend。

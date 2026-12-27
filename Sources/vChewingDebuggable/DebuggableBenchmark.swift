@@ -149,6 +149,8 @@ struct DebuggableBenchmarkRequest: Decodable {
   let pcb: Bool?
   let manifestPath: String?
   let effectivenessRate: Int?
+  let chineseModeBehavior: Int?
+  /// 舊版基準請求相容欄位；讀取時以 `chineseModeBehavior` 為先。
   let chineseModeLimit: Int?
   let rerankTimeoutMilliseconds: Int?
   let preferences: [String: PreferenceValue]?
@@ -168,7 +170,7 @@ struct DebuggableBenchmarkReport: Encodable {
     let pcb: Bool
     let manifestPath: String
     let effectivenessRate: Int
-    let chineseModeLimit: Int
+    let chineseModeBehavior: Int
     let rerankTimeoutMilliseconds: Int
     let caseCount: Int
   }
@@ -484,8 +486,8 @@ enum DebuggableBenchmark {
     if let effectivenessRate = request.effectivenessRate {
       prefs.externalRerankerEffectivenessRate = effectivenessRate
     }
-    if let chineseModeLimit = request.chineseModeLimit {
-      prefs.externalRerankerChineseModeLimit = chineseModeLimit
+    if let chineseModeBehavior = request.chineseModeBehavior ?? request.chineseModeLimit {
+      prefs.externalRerankerChineseModeBehavior = chineseModeBehavior
     }
     prefs.fixOddPreferencesCore()
 
@@ -731,7 +733,7 @@ enum DebuggableBenchmark {
         pcb: prefs.securityHardenedCompositionBuffer,
         manifestPath: manifestPath,
         effectivenessRate: prefs.externalRerankerEffectivenessRate,
-        chineseModeLimit: prefs.externalRerankerChineseModeLimit,
+        chineseModeBehavior: prefs.externalRerankerChineseModeBehavior,
         rerankTimeoutMilliseconds: timeoutMilliseconds,
         caseCount: request.cases.count
       ),

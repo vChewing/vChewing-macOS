@@ -51,8 +51,9 @@ public enum UserDef: String, CaseIterable, Identifiable, Sendable {
   case kUseExternalReranker = "UseExternalReranker"
   /// 組句重排模型建議有效度百分比（10…100，預設 100）。
   case kExternalRerankerEffectivenessRate = "ExternalRerankerEffectivenessRate"
-  /// 組句重排模型只作用的繁簡模式：0 不刻意限定、1 僅限繁體、2 僅限簡體（預設 0）。
-  case kExternalRerankerChineseModeLimit = "ExternalRerankerChineseModeLimit"
+  /// 組句重排模型的繁簡模式與跨腳本轉換：0 不刻意限定、1 僅限繁體、2 僅限簡體、3 原模型為繁體、4 原模型為簡體（預設 0）。
+  /// - Note: 舊儲存鍵 `ExternalRerankerChineseModeLimit` 由 `PrefMgr.migrateDeprecatedSettings()` 冪等遷移。
+  case kExternalRerankerChineseModeBehavior = "ExternalRerankerChineseModeBehavior"
   /// 外部 reranker 的 manifest 路徑（空字串表尚未設定）。
   case kExternalRerankerManifestPath = "ExternalRerankerManifestPath"
   /// 停用外部 reranker 的用戶端 bundle identifier 清單。
@@ -621,27 +622,101 @@ public enum UserDef: String, CaseIterable, Identifiable, Sendable {
 
 // MARK: - 各型別的範圍驗證，對應 PrefMgr.fixOddPreferencesCore() 的邏輯。
 
-extension UserDef {
-  /// DOTF 繁簡限定偏好之值域語義（`0` 不刻意限定、`1` 僅限繁體、`2` 僅限簡體）。
-  public enum RerankChineseModeLimit: Int, CaseIterable, Sendable {
-    case notLimited = 0
-    case traditionalOnly = 1
-    case simplifiedOnly = 2
+#if compiler(>=6.2)
+  extension UserDef {
+    /// 送入 DOTF 模型前可套用的跨腳本轉換方向。
+    nonisolated public enum RerankTextConversion: Equatable, Sendable {
+      case none
+      case simplifiedToTraditional
+      case traditionalToSimplified
+    }
 
-    // MARK: Public
+    /// DOTF 繁簡行為偏好之值域語義（0 不刻意限定、1 僅限繁體、2 僅限簡體、3 原模型為繁體、4 原模型為簡體）。
+    nonisolated public enum RerankBehaviorWithChineseMode: Int, CaseIterable, Sendable {
+      case notLimited = 0
+      case traditionalOnly = 1
+      case simplifiedOnly = 2
+      /// 原模型為繁體：繁／簡模式皆啟用；簡體模式先簡轉繁再送模型。
+      case traditionalModel = 3
+      /// 原模型為簡體：繁／簡模式皆啟用；繁體模式先繁轉簡再送模型。
+      case simplifiedModel = 4
 
-    public func allows(_ inputMode: Shared.InputMode) -> Bool {
-      switch self {
-      case .notLimited:
-        return true
-      case .traditionalOnly:
-        return inputMode == .imeModeCHT
-      case .simplifiedOnly:
-        return inputMode == .imeModeCHS
+      // MARK: Public
+
+      nonisolated public func allows(_ inputMode: Shared.InputMode) -> Bool {
+        switch self {
+        case .notLimited:
+          return true
+        case .traditionalOnly:
+          return inputMode == .imeModeCHT
+        case .simplifiedOnly:
+          return inputMode == .imeModeCHS
+        case .simplifiedModel, .traditionalModel:
+          return inputMode == .imeModeCHT || inputMode == .imeModeCHS
+        }
+      }
+
+      nonisolated public func textConversion(for inputMode: Shared.InputMode) -> RerankTextConversion {
+        switch self {
+        case .traditionalModel:
+          return inputMode == .imeModeCHS ? .simplifiedToTraditional : .none
+        case .simplifiedModel:
+          return inputMode == .imeModeCHT ? .traditionalToSimplified : .none
+        case .notLimited, .simplifiedOnly, .traditionalOnly:
+          return .none
+        }
       }
     }
   }
+#else
+  extension UserDef {
+    /// 送入 DOTF 模型前可套用的跨腳本轉換方向。
+    public enum RerankTextConversion: Equatable, Sendable {
+      case none
+      case simplifiedToTraditional
+      case traditionalToSimplified
+    }
 
+    /// DOTF 繁簡行為偏好之值域語義（0 不刻意限定、1 僅限繁體、2 僅限簡體、3 原模型為繁體、4 原模型為簡體）。
+    public enum RerankBehaviorWithChineseMode: Int, CaseIterable, Sendable {
+      case notLimited = 0
+      case traditionalOnly = 1
+      case simplifiedOnly = 2
+      /// 原模型為繁體：繁／簡模式皆啟用；簡體模式先簡轉繁再送模型。
+      case traditionalModel = 3
+      /// 原模型為簡體：繁／簡模式皆啟用；繁體模式先繁轉簡再送模型。
+      case simplifiedModel = 4
+
+      // MARK: Public
+
+      nonisolated public func allows(_ inputMode: Shared.InputMode) -> Bool {
+        switch self {
+        case .notLimited:
+          return true
+        case .traditionalOnly:
+          return inputMode == .imeModeCHT
+        case .simplifiedOnly:
+          return inputMode == .imeModeCHS
+        case .simplifiedModel, .traditionalModel:
+          return inputMode == .imeModeCHT || inputMode == .imeModeCHS
+        }
+      }
+
+      nonisolated public func textConversion(for inputMode: Shared.InputMode) -> RerankTextConversion {
+        switch self {
+        case .traditionalModel:
+          return inputMode == .imeModeCHS ? .simplifiedToTraditional : .none
+        case .simplifiedModel:
+          return inputMode == .imeModeCHT ? .traditionalToSimplified : .none
+        case .notLimited, .simplifiedOnly, .traditionalOnly:
+          return .none
+        }
+      }
+    }
+  }
+#endif
+
+extension UserDef {
   /// 選項以下降順顯示（例如有效度百分比由 100% 到 10%）。
   public var displaysOptionsDescending: Bool {
     self == .kExternalRerankerEffectivenessRate
@@ -675,8 +750,8 @@ extension UserDef {
     case .kPreferredRevolverForceLevel: 0 ... 2
     // 組句重排模型建議有效度百分比（選項與 `metaData.options` 一致，10…100）。
     case .kExternalRerankerEffectivenessRate: 10 ... 100
-    // 組句重排模型繁簡限定：0 不刻意限定、1 僅限繁體、2 僅限簡體（選項與 `metaData.options` 一致）。
-    case .kExternalRerankerChineseModeLimit: 0 ... 2
+    // 組句重排模型繁簡行為：0 不刻意限定、1 僅限繁體、2 僅限簡體、3 原模型為繁體、4 原模型為簡體（選項與 `metaData.options` 一致）。
+    case .kExternalRerankerChineseModeBehavior: 0 ... 4
     // 通知飄窗配色：-1 為淺色、0 為不指定、1 為深色（選項與 `metaData.options` 一致）。
     // 不得寫成 `0 ... 2`：那會把 -1 夾成 0、令「淺色模式」失效。
     case .kSpecifiedNotifyUIColorScheme: -1 ... 1
@@ -767,7 +842,7 @@ extension UserDef {
     case .kCoreLexiconMMAPEnabled: return .bool(true)
     case .kUseExternalReranker: return .bool(false)
     case .kExternalRerankerEffectivenessRate: return .integer(100)
-    case .kExternalRerankerChineseModeLimit: return .integer(0)
+    case .kExternalRerankerChineseModeBehavior: return .integer(0)
     case .kExternalRerankerManifestPath: return .string("")
     case .kExternalRerankerDisabledClients: return .arrayOfStrings([])
     case .kKanjiConversionPreferences: return .integer(0)
@@ -975,14 +1050,16 @@ extension UserDef {
           return result
         }()
       )
-    case .kExternalRerankerChineseModeLimit: return .init(
+    case .kExternalRerankerChineseModeBehavior: return .init(
         userDef: self,
-        shortTitle: "i18n:UserDef.kExternalRerankerChineseModeLimit.shortTitle",
-        description: "i18n:UserDef.kExternalRerankerChineseModeLimit.description",
+        shortTitle: "i18n:UserDef.kExternalRerankerChineseModeBehavior.shortTitle",
+        description: "i18n:UserDef.kExternalRerankerChineseModeBehavior.description",
         options: [
-          0: "i18n:UserDef.kExternalRerankerChineseModeLimit.option.0",
-          1: "i18n:UserDef.kExternalRerankerChineseModeLimit.option.1",
-          2: "i18n:UserDef.kExternalRerankerChineseModeLimit.option.2",
+          0: "i18n:UserDef.kExternalRerankerChineseModeBehavior.option.0",
+          1: "i18n:UserDef.kExternalRerankerChineseModeBehavior.option.1",
+          2: "i18n:UserDef.kExternalRerankerChineseModeBehavior.option.2",
+          3: "i18n:UserDef.kExternalRerankerChineseModeBehavior.option.3",
+          4: "i18n:UserDef.kExternalRerankerChineseModeBehavior.option.4",
         ]
       )
     case .kExternalRerankerManifestPath: return .init(

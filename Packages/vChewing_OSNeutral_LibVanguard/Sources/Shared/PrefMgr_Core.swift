@@ -48,7 +48,7 @@ public final class PrefMgr: PrefMgrProtocol, Sendable {
     _coreLexiconMMAPEnabled.store = store
     _useExternalReranker.store = store
     _externalRerankerEffectivenessRate.store = store
-    _externalRerankerChineseModeLimit.store = store
+    _externalRerankerChineseModeBehavior.store = store
     _externalRerankerManifestPath.store = store
     _externalRerankerDisabledClients.store = store
     _replaceSymbolMenuNodeWithUserSuppliedData.store = store
@@ -256,8 +256,8 @@ public final class PrefMgr: PrefMgrProtocol, Sendable {
   @AppProperty(userDef: .kExternalRerankerEffectivenessRate)
   public var externalRerankerEffectivenessRate: Int
 
-  @AppProperty(userDef: .kExternalRerankerChineseModeLimit)
-  public var externalRerankerChineseModeLimit: Int
+  @AppProperty(userDef: .kExternalRerankerChineseModeBehavior)
+  public var externalRerankerChineseModeBehavior: Int
 
   @AppProperty(userDef: .kExternalRerankerManifestPath)
   public var externalRerankerManifestPath: String
@@ -754,10 +754,10 @@ extension PrefMgr {
        !range.contains(externalRerankerEffectivenessRate) {
       externalRerankerEffectivenessRate = 100
     }
-    // 繁簡限定值域（0…2，預設 0＝不刻意限定）。
-    if let range = UserDef.kExternalRerankerChineseModeLimit.validNumeralValueRange,
-       !range.contains(externalRerankerChineseModeLimit) {
-      externalRerankerChineseModeLimit = 0
+    // 繁簡行為值域（0…4，預設 0＝不刻意限定）。
+    if let range = UserDef.kExternalRerankerChineseModeBehavior.validNumeralValueRange,
+       !range.contains(externalRerankerChineseModeBehavior) {
+      externalRerankerChineseModeBehavior = 0
     }
     migrateDeprecatedSettings()
   }
@@ -843,6 +843,16 @@ extension PrefMgr {
     if defaults.object(forKey: legacyAftermarketKey) != nil {
       useAftermarketCoreLexicon = defaults.bool(forKey: legacyAftermarketKey)
       defaults.removeObject(forKey: legacyAftermarketKey)
+    }
+    // 遷移舊設定：組句重排模型繁簡模式由 ...Limit 更名為 ...Behavior（P423）。
+    // 舊鍵存在即搬值並移除；兩鍵並存時以舊鍵為準；以舊鍵存在與否為閘，故冪等。
+    let legacyRerankChineseModeKey = "ExternalRerankerChineseModeLimit"
+    if let legacyRaw = defaults.object(forKey: legacyRerankChineseModeKey) {
+      if let legacyValue = legacyRaw as? Int {
+        let range = UserDef.kExternalRerankerChineseModeBehavior.validNumeralValueRange ?? 0 ... 4
+        externalRerankerChineseModeBehavior = range.contains(legacyValue) ? legacyValue : 0
+      }
+      defaults.removeObject(forKey: legacyRerankChineseModeKey)
     }
   }
 }

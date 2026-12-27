@@ -212,7 +212,7 @@ test('後設資料：DOTF 相關偏好一律不進入配置助手（P405）', fu
   const { VCA, metadata } = loadCore();
   const excluded = [
     'kUseExternalReranker', 'kExternalRerankerEffectivenessRate',
-    'kExternalRerankerChineseModeLimit', 'kExternalRerankerManifestPath',
+    'kExternalRerankerChineseModeBehavior', 'kExternalRerankerManifestPath',
     'kExternalRerankerDisabledClients',
   ];
   const metadataKeys = metadata.entries.map(function (e) { return e.key; });

@@ -119,7 +119,7 @@ extension SettingsPanesCocoa {
             fixWidth: contentWidth,
             prefUITab: .tabDOTF
           )
-          UserDef.kExternalRerankerChineseModeLimit.renderCocoa(
+          UserDef.kExternalRerankerChineseModeBehavior.renderCocoa(
             fixWidth: contentWidth,
             prefUITab: .tabDOTF
           )

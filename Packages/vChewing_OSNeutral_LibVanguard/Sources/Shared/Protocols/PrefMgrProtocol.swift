@@ -29,7 +29,7 @@ public protocol PrefMgrProtocol {
   var coreLexiconMMAPEnabled: Bool { get set }
   var useExternalReranker: Bool { get set }
   var externalRerankerEffectivenessRate: Int { get set }
-  var externalRerankerChineseModeLimit: Int { get set }
+  var externalRerankerChineseModeBehavior: Int { get set }
   var externalRerankerManifestPath: String { get set }
   var externalRerankerDisabledClients: [String] { get set }
   var checkUpdateAutomatically: Bool { get set }
