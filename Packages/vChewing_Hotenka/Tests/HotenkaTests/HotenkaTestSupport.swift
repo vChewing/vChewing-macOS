@@ -19,7 +19,7 @@ enum HotenkaTestSupport {
     .appendingPathComponent("Tests")
     .appendingPathComponent("HotenkaTestDictData")
 
-  static let sampleInput = "为中华崛起而读书"
+  static let sampleInput = "为家国命运而读书"
 
   static func ensureStringMapFixture() throws -> URL {
     let outputURL = testDataURL.appendingPathComponent("convdict.stringmap")
@@ -38,9 +38,9 @@ enum HotenkaTestSupport {
     let result1 = converter.convert(sampleInput, to: .zhHantTW)
     let result2 = converter.convert(result1, to: .zhHantKX)
     let result3 = converter.convert(result2, to: .zhHansJP)
-    #expect(result1 == "為中華崛起而讀書", sourceLocation: sourceLocation)
-    #expect(result2 == "爲中華崛起而讀書", sourceLocation: sourceLocation)
-    #expect(result3 == "為中華崛起而読書", sourceLocation: sourceLocation)
+    #expect(result1 == "為家國命運而讀書", sourceLocation: sourceLocation)
+    #expect(result2 == "爲家國命運而讀書", sourceLocation: sourceLocation)
+    #expect(result3 == "為家国命運而読書", sourceLocation: sourceLocation)
   }
 
   // MARK: Private

@@ -87,9 +87,110 @@ struct HotenkaTests {
     let profile = converter.debugProfile()
 
     #expect(profile.stringMapStorageBytes > 0)
-    #expect(profile.retainedIndexBytes > 0)
-    #expect(profile.retainedIndexBytes == profile.maximumKeyLengthTableBytes)
+    #expect(profile.prefixIndexBytes > 0)
+    #expect(profile.retainedIndexBytes > profile.maximumKeyLengthTableBytes)
+    #expect(
+      profile.retainedIndexBytes
+        == profile.maximumKeyLengthTableBytes + profile.prefixIndexBytes
+    )
     #expect(profile.retainedIndexBytes < profile.stringMapStorageBytes)
+  }
+
+  @Test
+  func exactQueryAndConvertMatchEveryStoredEntry() throws {
+    let data = try HotenkaTestSupport.stringMapFixtureData()
+    let stringMap = try Hotenka.StringMap(data: data)
+    let converter = HotenkaChineseConverter(stringMap: stringMap)
+
+    var checkedCount = 0
+    var mismatchCount = 0
+    for dictType in DictType.allCases {
+      stringMap.forEachEntry(dict: dictType) { key, value in
+        checkedCount += 1
+        if stringMap.query(dict: dictType, key: key) != value {
+          mismatchCount += 1
+        }
+        if converter.convert(key, to: dictType) != value {
+          mismatchCount += 1
+        }
+      }
+    }
+
+    #expect(checkedCount > 0)
+    #expect(mismatchCount == 0)
+  }
+
+  @Test
+  func longestMatchAndUnmatchedFallback() throws {
+    var dictionaryStore = makeEmptyDictionaryStore()
+    dictionaryStore[DictType.zhHantTW.rawKeyString] = [
+      "a": "A",
+      "ab": "AB",
+      "abc": "ABC",
+      "abd": "ABD",
+      "中": "中1",
+      "中華": "中2",
+      "中華文": "中3",
+      "🙂": "S",
+      "x🙂": "X",
+    ]
+    let stringMap = try Hotenka.StringMap(
+      data: Hotenka.StringMap.serialize(from: dictionaryStore)
+    )
+    let converter = HotenkaChineseConverter(stringMap: stringMap)
+
+    #expect(converter.convert("abcxab", to: .zhHantTW) == "ABCxAB")
+    #expect(converter.convert("abcd", to: .zhHantTW) == "ABCd")
+    #expect(converter.convert("abx", to: .zhHantTW) == "ABx")
+    #expect(converter.convert("中華文字", to: .zhHantTW) == "中3字")
+    #expect(converter.convert("中華人", to: .zhHantTW) == "中2人")
+    #expect(converter.convert("🙂x🙂", to: .zhHantTW) == "SX")
+    #expect(converter.convert("Hello 世界!", to: .zhHantTW) == "Hello 世界!")
+  }
+
+  @Test
+  func longTextConversionWithMixedScripts() throws {
+    let url = try HotenkaTestSupport.ensureStringMapFixture()
+    let converter = try HotenkaChineseConverter(stringMapPath: url.path)
+    let unit = "一丝不挂。Hello🙂\n"
+    let expectedUnit = "一絲不掛。Hello🙂\n"
+    let repetitions = 256
+
+    let input = String(repeating: unit, count: repetitions)
+    let expected = String(repeating: expectedUnit, count: repetitions)
+    #expect(converter.convert(input, to: .zhHantTW) == expected)
+  }
+
+  @Test
+  func concurrentConversionAndQueryAreSafeFromBackgroundTasks() async throws {
+    let url = try HotenkaTestSupport.ensureStringMapFixture()
+    let converter = try HotenkaChineseConverter(stringMapPath: url.path)
+    let results = try await withThrowingTaskGroup(
+      of: (String, String?).self,
+      returning: [(String, String?)].self
+    ) { group in
+      for _ in 0 ..< 32 {
+        group.addTask {
+          let converted = converter.convert(
+            HotenkaTestSupport.sampleInput,
+            to: .zhHantTW
+          )
+          let queried = converter.query(dict: .zhHantTW, key: "一丝不挂")
+          return (converted, queried)
+        }
+      }
+      var collected: [(String, String?)] = []
+      for try await result in group {
+        collected.append(result)
+      }
+      return collected
+    }
+    #expect(results.count == 32)
+    #expect(
+      results.allSatisfy {
+        $0.0 == "為家國命運而讀書" && $0.1 == "一絲不掛"
+      }
+    )
   }
 
   // MARK: Private

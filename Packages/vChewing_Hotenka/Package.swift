@@ -16,18 +16,12 @@ let package = Package(
   targets: [
     .target(
       name: "Hotenka",
-      dependencies: [],
-      swiftSettings: [
-        .defaultIsolation(MainActor.self), // set Default Actor Isolation
-      ]
+      dependencies: []
     ),
     .testTarget(
       name: "HotenkaTests",
       dependencies: [
         "Hotenka",
-      ],
-      swiftSettings: [
-        .defaultIsolation(MainActor.self), // set Default Actor Isolation
       ]
     ),
   ]
