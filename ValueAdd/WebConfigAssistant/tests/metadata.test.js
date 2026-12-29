@@ -28,8 +28,8 @@ const PARSER_LABEL_KEYS = [
 test('後設資料：基本不變式', function () {
   const { metadata } = loadCore();
   assert.strictEqual(metadata.schemaVersion, 1);
-  // P405：DOTF 相關偏好一律不進入配置助手（見 tools/dotf-exclusions.js），故為 136 − 5 = 131。
-  assert.strictEqual(metadata.count, 131);
+  // P405：DOTF 相關偏好一律不進入配置助手（見 tools/dotf-exclusions.js），故為 137 − 5 = 132。
+  assert.strictEqual(metadata.count, 132);
   assert.strictEqual(metadata.count, metadata.entries.length);
   assert.deepStrictEqual(metadata.locales, ['zh-Hant', 'zh-Hans', 'en', 'ja']);
   assert.deepStrictEqual(metadata.missingI18nKeys, []);

@@ -43,11 +43,6 @@ extension SettingsPanesCocoa {
             fixWidth: contentWidth,
             prefUITab: .tabDevZone
           )
-          UserDef.kDisableSegmentedThickUnderlineInMarkingModeForManagedClients
-            .renderCocoa(
-              fixWidth: contentWidth,
-              prefUITab: .tabDevZone
-            )
         }?.boxed()
         NSStackView.buildSection(width: contentWidth) {
           UserDef.kCheckAbusersOfSecureEventInputAPI.renderCocoa(

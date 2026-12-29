@@ -43,7 +43,6 @@ public enum SettingsUserDefTabs {
     .kDisableIMKSwiftControllerDelayedDeallocation: [.tabDevZone],
     .kDisableIMKSwiftEvictedClientInvalidation: [.tabDevZone],
     .kDisableIMKSwiftServerControllerPruning: [.tabDevZone],
-    .kDisableSegmentedThickUnderlineInMarkingModeForManagedClients: [.tabDevZone],
     .kDodgeInvalidEdgeCandidateCursorPosition: [.tabCandidates],
     .kDualpinEnabledForPinyinTyping: [.tabKeyboard],
     .kDualpinSchemaJSON: [.tabKeyboard],

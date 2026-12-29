@@ -64,10 +64,36 @@ public final class MainSputnik4IME {
     _ = NSApplicationMain(CommandLine.argc, CommandLine.unsafeArgv)
   }
 
+  // MARK: Internal
+
+  /// 解析 `--show-settings [分頁]` 之分頁引數：不分大小寫，亦接受省略 `tab` 前綴；
+  /// 省略或無法辨識時退回「一般設定」分頁。
+  static func resolvedSettingsTab(_ raw: String?) -> PrefUITabs {
+    guard let raw, !raw.isEmpty else { return .tabGeneral }
+    let needle = raw.lowercased()
+    return PrefUITabs.allCases.first {
+      let rawName = $0.rawValue.lowercased()
+      return rawName == needle || "tab\(rawName)" == needle
+    } ?? .tabGeneral
+  }
+
   // MARK: Private
 
   private static func handleVarArgs() -> Int32? {
     let cmdParameters = CommandLine.arguments.dropFirst(1)
+    // `--show-settings [分頁]`：不作為一次性的 varargs 指令退出，而是記下分頁並照常啟動 NSApp，
+    // 於 `applicationDidFinishLaunching` 開啟設定窗。用於命令列直接開啟設定畫面（免經輸入法選單）。
+    if let first = cmdParameters.first?.lowercased(),
+       first == "--show-settings" || first.hasPrefix("--show-settings=") {
+      let rawTab: String? = {
+        if let separator = first.firstIndex(of: "=") {
+          return String(first[first.index(after: separator)...])
+        }
+        return cmdParameters.dropFirst().first
+      }()
+      AppDelegate.shared.pendingSettingsTab = Self.resolvedSettingsTab(rawTab)
+      return nil
+    }
     switch cmdParameters.count {
     case 0: break
     case 1:

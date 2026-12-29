@@ -11,33 +11,63 @@ extension SettingsPanesCocoa {
     // MARK: Public
 
     override public func loadView() {
-      tblClients.reloadData()
+      configureContextMenu()
+      reloadList()
       view = body ?? .init()
       (view as? NSStackView)?.alignment = .centerX
       _ = view.makeSimpleConstraint(.width, relation: .equal, value: windowWidth)
       btnRemoveClient.keyEquivalent = .init(NSEvent.SpecialKey.delete.unicodeScalar)
+      updateButtonStates()
     }
 
     // MARK: Internal
 
     let buttonWidth: CGFloat = 150
-    let tableHeight: CGFloat = 390
+    let tableHeight: CGFloat = 340
 
-    lazy var tblClients: NSTableView = .init()
+    lazy var tblClients: SettingsCocoaContextTableView = .init()
     lazy var btnAddClient = AKButton(
       "i18n:ClientManager.AddClient",
       target: self,
       action: #selector(btnAddClientClicked(_:))
+    ).controlSize(.small).withNarrowedFont(size: NSFont.smallSystemFontSize)
+    lazy var btnEditClient = AKButton(
+      "i18n:ClientManager.EditClient",
+      target: self,
+      action: #selector(btnEditClientClicked(_:))
+    ).controlSize(.small).withNarrowedFont(size: NSFont.smallSystemFontSize)
+    lazy var btnPickApps = AKButton(
+      "i18n:Common.JustSelect",
+      target: self,
+      action: #selector(btnPickAppsClicked(_:))
+    ).controlSize(.small).withNarrowedFont(size: NSFont.smallSystemFontSize)
+    lazy var btnBuiltInRules = AKButton(
+      verbatim: "i18n:ClientManager.BuiltInRules".i18n + "…",
+      target: self,
+      action: #selector(btnBuiltInRulesClicked(_:))
     ).controlSize(.small).withNarrowedFont(size: NSFont.smallSystemFontSize)
     lazy var btnRemoveClient = AKButton(
       "i18n:Common.RemoveSelected",
       target: self,
       action: #selector(btnRemoveClientClicked(_:))
     ).controlSize(.small).withNarrowedFont(size: NSFont.smallSystemFontSize)
-    lazy var tableColumn1Cell = NSButtonCell()
+    lazy var btnCopyList = AKButton(
+      "i18n:ClientManager.CopyListToClipboard",
+      target: self,
+      action: #selector(btnCopyListClicked(_:))
+    ).controlSize(.small).withNarrowedFont(size: NSFont.smallSystemFontSize)
+    lazy var btnImportList = AKButton(
+      "i18n:ClientManager.ImportListFromClipboard",
+      target: self,
+      action: #selector(btnImportListClicked(_:))
+    ).controlSize(.small).withNarrowedFont(size: NSFont.smallSystemFontSize)
+    lazy var tableColumn1Cell = NSTextFieldCell()
     lazy var tableColumn1 = NSTableColumn()
     lazy var tableColumn2Cell = NSTextFieldCell()
     lazy var tableColumn2 = NSTableColumn()
+    lazy var tableColumn3Cell = NSTextFieldCell()
+    lazy var tableColumn3 = NSTableColumn()
+    var rules: [ClientTraitRule] = []
 
     var windowWidth: CGFloat { SettingsPanesCocoa.windowWidth }
     var contentWidth: CGFloat { SettingsPanesCocoa.contentWidth }
@@ -50,6 +80,9 @@ extension SettingsPanesCocoa {
         NSStackView.build(.vertical) {
           NSStackView.build(.horizontal, spacing: 6) {
             btnAddClient
+            btnEditClient
+            btnPickApps
+            btnBuiltInRules
             NSView()
             btnRemoveClient
           }
@@ -64,6 +97,11 @@ extension SettingsPanesCocoa {
                 .makeSimpleConstraint(.width, relation: .greaterThanOrEqual, value: descriptionWidth)
               NSView()
             }
+          }?.boxed()
+          NSStackView.build(.horizontal, spacing: 6) {
+            btnCopyList
+            btnImportList
+            NSView()
           }
         }?.boxed()
         NSView().makeSimpleConstraint(.height, relation: .equal, value: NSFont.systemFontSize)
@@ -86,15 +124,38 @@ extension SettingsPanesCocoa {
         scrollContainer.borderType = .lineBorder
       }
 
-      let narrowSysFont = NSFont.narrowedFont(size: 15)
+      let narrowSysFont = NSFont.narrowedFont(size: 14)
 
       if #available(macOS 11.0, *) {
         tblClients.style = .inset
       }
+      configureColumn(
+        tableColumn1,
+        cell: tableColumn1Cell,
+        id: "colBundle",
+        width: 230,
+        font: narrowSysFont
+      )
+      configureColumn(
+        tableColumn2,
+        cell: tableColumn2Cell,
+        id: "colRange",
+        width: 110,
+        font: narrowSysFont
+      )
+      configureColumn(
+        tableColumn3,
+        cell: tableColumn3Cell,
+        id: "colTraits",
+        width: 250,
+        font: narrowSysFont
+      )
       tblClients.addTableColumn(tableColumn1)
       tblClients.addTableColumn(tableColumn2)
+      tblClients.addTableColumn(tableColumn3)
       tblClients.headerView = nil
       tblClients.delegate = self
+      tblClients.dataSource = self
       tblClients.allowsExpansionToolTips = true
       tblClients.allowsMultipleSelection = true
       tblClients.autoresizingMask = [.width, .height]
@@ -103,250 +164,249 @@ extension SettingsPanesCocoa {
       tblClients.columnAutoresizingStyle = .lastColumnOnlyAutoresizingStyle
       tblClients.frame = CGRect(x: 0, y: 0, width: contentWidth - 20, height: tableHeight)
       tblClients.gridColor = NSColor.clear
-      tblClients.intercellSpacing = CGSize(width: 17, height: 0)
+      tblClients.intercellSpacing = CGSize(width: 12, height: 0)
       tblClients.rowHeight = Self.clientTableRowHeight(for: narrowSysFont)
       tblClients.setContentHuggingPriority(.defaultHigh, for: .vertical)
       tblClients.registerForDraggedTypes([.kUTTypeFileURL])
-      tblClients.dataSource = self
-      tblClients.action = #selector(onItemClicked(_:))
       tblClients.target = self
+      tblClients.doubleAction = #selector(tblClientsDoubleClicked(_:))
       if #available(macOS 11.0, *) { tblClients.style = .fullWidth }
-
-      tableColumn1.identifier = NSUserInterfaceItemIdentifier("colPCBEnabled")
-      tableColumn1.maxWidth = 20
-      tableColumn1.minWidth = 20
-      tableColumn1.resizingMask = [.autoresizingMask, .userResizingMask]
-      tableColumn1.width = 20
-      tableColumn1.dataCell = tableColumn1Cell
-
-      tableColumn1Cell.font = narrowSysFont
-      tableColumn1Cell.setButtonType(.switch)
-      tableColumn1Cell.bezelStyle = .rounded
-
-      tableColumn2.identifier = NSUserInterfaceItemIdentifier("colClient")
-      tableColumn2.maxWidth = 1_000
-      tableColumn2.minWidth = 40
-      tableColumn2.resizingMask = [.autoresizingMask, .userResizingMask]
-      tableColumn2.width = 546
-      tableColumn2.dataCell = tableColumn2Cell
-
-      tableColumn2Cell.backgroundColor = NSColor.controlBackgroundColor
-      tableColumn2Cell.font = narrowSysFont
-      tableColumn2Cell.isEditable = true
-      tableColumn2Cell.isSelectable = true
-      tableColumn2Cell.lineBreakMode = .byTruncatingTail
-      tableColumn2Cell.stringValue = "Text Cell"
-      tableColumn2Cell.textColor = NSColor.controlTextColor
-      tableColumn2Cell.isEditable = true
 
       return scrollContainer
     }
+
+    func configureColumn(
+      _ column: NSTableColumn, cell: NSTextFieldCell, id: String, width: CGFloat, font: NSFont
+    ) {
+      column.identifier = NSUserInterfaceItemIdentifier(id)
+      column.maxWidth = 1_000
+      column.minWidth = 60
+      column.resizingMask = [.autoresizingMask, .userResizingMask]
+      column.width = width
+      column.dataCell = cell
+      cell.backgroundColor = NSColor.controlBackgroundColor
+      cell.font = font
+      cell.isEditable = false
+      cell.isSelectable = true
+      cell.lineBreakMode = .byTruncatingTail
+      cell.stringValue = "Text Cell"
+      cell.textColor = NSColor.controlTextColor
+    }
+
+    func reloadList() {
+      rules = ClientManagerSupport.loadRules()
+      tblClients.reloadData()
+      updateButtonStates()
+    }
+
+    func persist(_ newRules: [ClientTraitRule]) {
+      ClientManagerSupport.saveRules(newRules)
+      reloadList()
+    }
+
+    func updateButtonStates() {
+      let selected = tblClients.selectedRow
+      let hasSelection = selected >= 0 && selected < rules.count
+      btnEditClient.isEnabled = hasSelection
+      btnRemoveClient.isEnabled = hasSelection
+    }
+
+    func showEditor(for draft: ClientTraitRule?, replacingIndex: Int?) {
+      guard clientEditorSheet == nil,
+            let window = view.window ?? CtlSettingsCocoa.shared?.window
+      else { return }
+      let sheet = ClientRuleEditorSheetCocoa(draft: draft) { [weak self] rule in
+        guard let self else { return }
+        let updated = ClientManagerSupport.upserting(
+          rule,
+          into: self.rules,
+          replacingIndex: replacingIndex
+        )
+        self.persist(updated)
+      }
+      clientEditorSheet = sheet
+      sheet.present(from: window) { [weak self] in
+        self?.clientEditorSheet = nil
+      }
+    }
+
+    func applyNewRuleForBundle(_ identifier: String, forcePCB: Bool) {
+      guard !identifier.isEmpty else { return }
+      let rule = ClientManagerSupport.defaultRule(for: identifier, forcePCB: forcePCB)
+      guard rule.isValid else { return }
+      var updated = rules
+      updated.append(rule)
+      persist(updated)
+    }
+
+    func editRule(at index: Int) {
+      guard rules.indices.contains(index) else { return }
+      showEditor(for: rules[index], replacingIndex: index)
+    }
+
+    func removeRule(at index: Int) {
+      guard rules.indices.contains(index) else { return }
+      var updated = rules
+      updated.remove(at: index)
+      persist(updated)
+    }
+
+    // MARK: Private
+
+    private var clientEditorSheet: ClientRuleEditorSheetCocoa?
+    private var builtInRulesSheet: ClientBuiltInRulesSheetCocoa?
+    private let clientsContextMenu = SettingsCocoaContextMenu()
+
+    private func configureContextMenu() {
+      tblClients.rowContextMenuProvider = { [weak self] row in
+        guard let self, let row, self.rules.indices.contains(row) else { return nil }
+        if self.tblClients.selectedRow != row {
+          self.tblClients.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+        }
+        self.clientsContextMenu.setItems([
+          SettingsCocoaContextMenu.Item(title: "i18n:Common.Edit".i18n) { [weak self] in
+            self?.editRule(at: row)
+          },
+          SettingsCocoaContextMenu.Item(title: "i18n:Common.Delete".i18n) { [weak self] in
+            self?.removeRule(at: row)
+          },
+        ])
+        return self.clientsContextMenu.nsMenu
+      }
+    }
+
+    /// 檢查傳入的 NSDraggingInfo 當中的 URL 對應的物件是否是 App Bundle。
+    private func validatePasteboardForAppBundles(
+      neta info: NSDraggingInfo, onError: @escaping () -> (), handler: (([URL]) -> ())? = nil
+    ) {
+      let board = info.draggingPasteboard
+      let type = NSPasteboard.PasteboardType.kUTTypeAppBundle
+      let options: [NSPasteboard.ReadingOptionKey: Any] = [
+        .urlReadingFileURLsOnly: true,
+        .urlReadingContentsConformToTypes: [type],
+      ]
+      guard let urls = board.readObjects(forClasses: [NSURL.self], options: options) as? [URL],
+            !urls.isEmpty
+      else {
+        onError()
+        return
+      }
+      handler?(urls)
+    }
   }
 }
 
-// MARK: - UserDefaults Handlers.
+// MARK: - IBActions
 
 extension SettingsPanesCocoa.Clients {
-  public static var clientsList: [String] {
-    PrefMgr.shared.clientsIMKTextInputIncapable.keys.sorted()
-  }
-
-  public static func removeClient(at index: Int) {
-    guard index < Self.clientsList.count else { return }
-    let key = Self.clientsList[index]
-    var dict = PrefMgr.shared.clientsIMKTextInputIncapable
-    dict[key] = nil
-    PrefMgr.shared.clientsIMKTextInputIncapable = dict
-  }
-}
-
-// MARK: - Common Operation Methods.
-
-extension SettingsPanesCocoa.Clients {
-  func applyNewValue(_ newValue: String, highMitigation mitigation: Bool = true) {
-    guard !newValue.isEmpty else { return }
-    var dict = PrefMgr.shared.clientsIMKTextInputIncapable
-    dict[newValue] = mitigation
-    PrefMgr.shared.clientsIMKTextInputIncapable = dict
-    tblClients.reloadData()
-    btnRemoveClient.isEnabled = (0 ..< Self.clientsList.count).contains(
-      tblClients.selectedRow
-    )
-  }
-
-  /// 檢查傳入的 NSDraggingInfo 當中的 URL 對應的物件是否是 App Bundle。
-  /// - Parameters:
-  ///   - info: 傳入的 NSDraggingInfo 物件。
-  ///   - onError: 當不滿足判定條件時，執行給定的 lambda expression。
-  ///   - handler: 當滿足判定條件時，讓傳入的 lambda expression 處理已經整理出來的 URL 陣列。
-  private func validatePasteboardForAppBundles(
-    neta info: NSDraggingInfo, onError: @escaping () -> ()?, handler: (([URL]) -> ())? = nil
-  ) {
-    let board = info.draggingPasteboard
-    let type = NSPasteboard.PasteboardType.kUTTypeAppBundle
-    let options: [NSPasteboard.ReadingOptionKey: Any] = [
-      .urlReadingFileURLsOnly: true,
-      .urlReadingContentsConformToTypes: [type],
-    ]
-    guard let urls = board.readObjects(forClasses: [NSURL.self], options: options) as? [URL],
-          !urls.isEmpty else {
-      onError()
+  @IBAction
+  func btnPickAppsClicked(_: Any!) {
+    guard #available(macOS 10.13, *) else {
+      SettingsPanesCocoa.warnAboutComDlg32Inavailability()
       return
     }
-    if let handler = handler {
-      handler(urls)
+    let panel = NSOpenPanel()
+    panel.title = "i18n:ClientManager.EnterBundleIdentifier".i18n
+    panel.showsResizeIndicator = true
+    panel.showsHiddenFiles = true
+    panel.canChooseFiles = true
+    panel.canChooseDirectories = false
+    panel.allowsMultipleSelection = true
+    if #available(macOS 11.0, *) {
+      panel.allowedContentTypes = [.applicationBundle]
+    } else {
+      panel.allowedFileTypes = ["app"]
+    }
+    panel.beginSheetModal(at: view.window ?? CtlSettingsCocoa.shared?.window) { [weak self] result in
+      guard result == NSApplication.ModalResponse.OK else { return }
+      let identifiers = panel.urls.compactMap { Bundle(url: $0)?.bundleIdentifier }
+      guard !identifiers.isEmpty else { return }
+      self?.promptForPickedApps(identifiers)
     }
   }
-}
 
-// MARK: - IBActions.
-
-extension SettingsPanesCocoa.Clients {
-  @IBAction
-  func onItemClicked(_: Any!) {
-    guard tblClients.clickedColumn == 0 else { return }
-    PrefMgr.shared.clientsIMKTextInputIncapable[Self.clientsList[tblClients.clickedRow]]?.toggle()
-    tblClients.reloadData()
-  }
-
-  @IBAction
-  func btnRemoveClientClicked(_: Any) {
-    guard let minIndexSelected = tblClients.selectedRowIndexes.min() else { return }
-    if minIndexSelected >= Self.clientsList.count { return }
-    if minIndexSelected < 0 { return }
-    var isLastRow = false
-    tblClients.selectedRowIndexes.sorted().reversed().forEach { index in
-      isLastRow = {
-        if Self.clientsList.count < 2 { return false }
-        return minIndexSelected == Self.clientsList.count - 1
-      }()
-      if index < Self.clientsList.count {
-        Self.removeClient(at: index)
-      }
-    }
-    if isLastRow {
-      tblClients.selectRowIndexes(
-        .init(arrayLiteral: minIndexSelected - 1),
-        byExtendingSelection: false
-      )
-    }
-    tblClients.reloadData()
-    btnRemoveClient.isEnabled = (0 ..< Self.clientsList.count).contains(minIndexSelected)
-  }
-
-  @IBAction
-  func btnAddClientClicked(_: Any) {
-    guard let window = CtlSettingsCocoa.shared?.window else { return }
+  func promptForPickedApps(_ identifiers: [String]) {
+    guard let window = view.window ?? CtlSettingsCocoa.shared?.window else { return }
     let alert = NSAlert()
-    alert.messageText = "i18n:ClientManager.EnterBundleIdentifier".i18n
-    alert.informativeText = "i18n:PhraseEditor.OneRecordPerLine".i18n
-    alert.addButton(withTitle: "i18n:Common.OK".i18n)
-    alert.addButton(withTitle: "i18n:Common.JustSelect".i18n + "\u{2026}")
-    alert.addButton(withTitle: "i18n:Common.Cancel".i18n)
-
-    let maxFloat = Double(Float.greatestFiniteMagnitude)
-    let scrollview = NSScrollView(frame: CGRect(x: 0, y: 0, width: 370, height: 200))
-    let contentSize = scrollview.contentSize
-    scrollview.borderType = .noBorder
-    scrollview.hasVerticalScroller = true
-    scrollview.hasHorizontalScroller = true
-    scrollview.horizontalScroller?.scrollerStyle = .legacy
-    scrollview.verticalScroller?.scrollerStyle = .legacy
-    scrollview.autoresizingMask = [.width, .height]
-    let theTextView = NSTextView(frame: CGRect(
-      x: 0,
-      y: 0,
-      width: contentSize.width,
-      height: contentSize.height
-    ))
-    scrollview.documentView = theTextView
-    theTextView.minSize = CGSize(width: 0.0, height: contentSize.height)
-    theTextView.maxSize = CGSize(width: maxFloat, height: maxFloat)
-    theTextView.isVerticallyResizable = true
-    theTextView.isHorizontallyResizable = false
-    theTextView.autoresizingMask = .width
-    theTextView.textContainer?.containerSize = CGSize(width: contentSize.width, height: maxFloat)
-    theTextView.textContainer?.widthTracksTextView = true
-    theTextView.enclosingScrollView?.hasHorizontalScroller = true
-    theTextView.isHorizontallyResizable = true
-    theTextView.autoresizingMask = [.width, .height]
-    theTextView.textContainer?.containerSize = CGSize(width: maxFloat, height: maxFloat)
-    theTextView.textContainer?.widthTracksTextView = false
-
-    // 預先填寫近期用過唯音輸入法的客體軟體，最多二十筆。
-    theTextView.textContainer?.textView?.string = {
-      let recentClients = SettingsUIHost.shared.recentClientBundleIdentifiers().keys.compactMap {
-        PrefMgr.shared.clientsIMKTextInputIncapable.keys.contains($0) ? nil : $0
+    alert.messageText = "i18n:ClientManager.EnablePopupCompositionBuffer".i18n
+    alert.informativeText = identifiers.joined(separator: "\n") + "\n\n"
+      + "i18n:ClientManager.CompatibilityNote".i18n
+    alert.addButton(withTitle: "i18n:Common.Yes".i18n)
+    alert.addButton(withTitle: "i18n:Common.No".i18n)
+    alert.beginSheetModal(at: window) { [weak self] response in
+      guard let self else { return }
+      let forcePCB = response == .alertFirstButtonReturn
+      var updated = self.rules
+      for identifier in identifiers {
+        let rule = ClientManagerSupport.defaultRule(for: identifier, forcePCB: forcePCB)
+        if rule.isValid { updated.append(rule) }
       }
-      return recentClients.sorted().joined(separator: "\n")
-    }()
-
-    alert.accessoryView = scrollview
-    alert.beginSheetModal(at: window) { [weak self] result in
-      resultCheck: switch result {
-      case .alertFirstButtonReturn, .alertSecondButtonReturn:
-        theTextView.textContainer?.textView?.string.components(separatedBy: "\n")
-          .filter { !$0.isEmpty }.forEach {
-            self?.applyNewValue($0, highMitigation: result == .alertFirstButtonReturn)
-          }
-        if result == .alertFirstButtonReturn { break }
-        if #unavailable(macOS 10.13) {
-          window
-            .callAlert(
-              title: "i18n:ClientManager.DragAppsInstruction".i18n
-            )
-          break resultCheck
-        }
-        let dlgOpenPath = NSOpenPanel()
-        dlgOpenPath.title = "i18n:Settings.ChooseTargetAppBundle".i18n
-        dlgOpenPath.showsResizeIndicator = true
-        dlgOpenPath.allowsMultipleSelection = true
-        if #available(macOS 11.0, *) {
-          dlgOpenPath.allowedContentTypes = [.applicationBundle]
-        } else {
-          dlgOpenPath.allowedFileTypes = ["app"]
-        }
-        dlgOpenPath.allowsOtherFileTypes = false
-        dlgOpenPath.showsHiddenFiles = true
-        dlgOpenPath.canChooseFiles = true
-        dlgOpenPath.canChooseDirectories = false
-        dlgOpenPath.beginSheetModal(at: window) { [weak self] result in
-          switch result {
-          case .OK:
-            for url in dlgOpenPath.urls {
-              let title =
-                "i18n:ErrorMessage.InvalidAppBundle".i18n
-              let text = url.path + "\n\n" + "i18n:Common.PleaseTryAgain".i18n
-              guard let bundle = Bundle(url: url) else {
-                CtlSettingsCocoa.shared?.window.callAlert(title: title, text: text)
-                return
-              }
-              guard let identifier = bundle.bundleIdentifier else {
-                CtlSettingsCocoa.shared?.window.callAlert(title: title, text: text)
-                return
-              }
-              let isIdentifierAlreadyRegistered = Self.clientsList.contains(identifier)
-              let alert2 = NSAlert()
-              alert2.messageText =
-                "i18n:ClientManager.EnablePopupCompositionBuffer".i18n
-              alert2.informativeText = "\(identifier)\n\n"
-                + "i18n:ClientManager.CompatibilityNote".i18n
-              alert2.addButton(withTitle: "i18n:Common.Yes".i18n)
-              alert2.addButton(withTitle: "i18n:Common.No".i18n)
-              alert2.beginSheetModal(for: window) { [weak self] result2 in
-                let oldValue = PrefMgr.shared.clientsIMKTextInputIncapable[identifier]
-                let newValue = result2 == .alertFirstButtonReturn
-                if !(isIdentifierAlreadyRegistered && oldValue == newValue), let this = self {
-                  this.applyNewValue(identifier, highMitigation: newValue)
-                }
-              }
-            }
-          default: return
-          }
-        }
-      default: return
-      }
+      self.persist(updated)
     }
+  }
+
+  @IBAction
+  func btnBuiltInRulesClicked(_: Any!) {
+    guard builtInRulesSheet == nil,
+          let window = view.window ?? CtlSettingsCocoa.shared?.window
+    else { return }
+    let sheet = ClientBuiltInRulesSheetCocoa()
+    builtInRulesSheet = sheet
+    sheet.present(from: window) { [weak self] in
+      self?.builtInRulesSheet = nil
+    }
+  }
+
+  @IBAction
+  func btnAddClientClicked(_: Any!) {
+    showEditor(for: nil, replacingIndex: nil)
+  }
+
+  @IBAction
+  func btnEditClientClicked(_: Any!) {
+    let row = tblClients.selectedRow
+    guard row >= 0, row < rules.count else { return }
+    editRule(at: row)
+  }
+
+  @objc
+  func tblClientsDoubleClicked(_: Any!) {
+    let clicked = tblClients.clickedRow
+    let row = clicked >= 0 ? clicked : tblClients.selectedRow
+    guard row >= 0, row < rules.count else { return }
+    tblClients.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+    editRule(at: row)
+  }
+
+  @IBAction
+  func btnCopyListClicked(_: Any!) {
+    ClientManagerSupport.copyRulesToClipboard(rules)
+  }
+
+  @IBAction
+  func btnImportListClicked(_: Any!) {
+    switch ClientManagerSupport.importRulesFromClipboard() {
+    case let .success(imported):
+      persist(imported)
+    case let .failure(error):
+      guard let window = view.window ?? CtlSettingsCocoa.shared?.window else { return }
+      let alert = NSAlert()
+      alert.messageText = "i18n:ClientManager.ImportError.Title".i18n
+      alert.informativeText = error.localizedMessage
+      alert.addButton(withTitle: "i18n:Common.OK".i18n)
+      alert.beginSheetModal(at: window)
+    }
+  }
+
+  @IBAction
+  func btnRemoveClientClicked(_: Any!) {
+    let indexes = tblClients.selectedRowIndexes.sorted().reversed()
+    guard !indexes.isEmpty else { return }
+    var updated = rules
+    for index in indexes where updated.indices.contains(index) {
+      updated.remove(at: index)
+    }
+    persist(updated)
   }
 }
 
@@ -354,7 +414,7 @@ extension SettingsPanesCocoa.Clients {
 
 extension SettingsPanesCocoa.Clients: NSTableViewDelegate, NSTableViewDataSource {
   public func numberOfRows(in _: NSTableView) -> Int {
-    Self.clientsList.count
+    rules.count
   }
 
   public func tableView(_: NSTableView, shouldEdit _: NSTableColumn?, row _: Int) -> Bool {
@@ -362,23 +422,19 @@ extension SettingsPanesCocoa.Clients: NSTableViewDelegate, NSTableViewDataSource
   }
 
   public func tableView(_: NSTableView, objectValueFor column: NSTableColumn?, row: Int) -> Any? {
-    defer {
-      self.btnRemoveClient.isEnabled = (0 ..< Self.clientsList.count).contains(
-        self.tblClients.selectedRow
-      )
+    guard row < rules.count else { return "" }
+    guard let column else { return rules[row].bundleIdentifier }
+    let rule = rules[row]
+    switch column.identifier.rawValue {
+    case "colBundle": return rule.bundleIdentifier
+    case "colRange": return ClientManagerSupport.versionRangeSummary(for: rule)
+    case "colTraits": return ClientManagerSupport.traitsSummary(for: rule.traits)
+    default: return ""
     }
-    guard row < Self.clientsList.count else { return "" }
-    if let column = column {
-      let colName = column.identifier.rawValue
-      switch colName {
-      case "colPCBEnabled":
-        let tick = PrefMgr.shared.clientsIMKTextInputIncapable[Self.clientsList[row]] ?? true
-        return tick
-      case "colClient": return Self.clientsList[row]
-      default: return ""
-      }
-    }
-    return Self.clientsList[row]
+  }
+
+  public func tableViewSelectionDidChange(_: Notification) {
+    updateButtonStates()
   }
 
   public func tableView(
@@ -402,15 +458,14 @@ extension SettingsPanesCocoa.Clients: NSTableViewDelegate, NSTableViewDataSource
     validatePasteboardForAppBundles(
       neta: info, onError: { result = false } // 對應 NSDragOperationNone。
     ) { theURLs in
-      var dealt = false
+      var updated = self.rules
       theURLs.forEach { url in
         guard let bundle = Bundle(url: url), let bundleID = bundle.bundleIdentifier else { return }
-        self.applyNewValue(bundleID, highMitigation: true)
-        dealt = true
+        let rule = ClientManagerSupport.defaultRule(for: bundleID, forcePCB: true)
+        if rule.isValid { updated.append(rule) }
       }
-      result = dealt
+      self.persist(updated)
     }
-    defer { if result { tblClients.reloadData() } }
     return result
   }
 }

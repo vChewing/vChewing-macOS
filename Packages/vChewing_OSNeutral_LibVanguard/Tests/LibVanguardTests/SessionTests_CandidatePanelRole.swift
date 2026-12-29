@@ -162,17 +162,19 @@ extension LibVanguardTestsRoot.InputHandlerTests.Session {
     #expect(!testSession.candidatePanelRole.showsReadingDisambiguation)
   }
 
-  @Test("SS-CandidatePanelRole-005 Context menu is two axes: role times client blacklist")
+  @Test("SS-CandidatePanelRole-005 Context menu is two axes: role times client trait")
   func test_SS_CandidatePanelRole_005_ContextMenuTwoAxes() throws {
     restoreOrdinaryCandidateWindowPrefs()
     let originalBundleID = testSession.clientBundleIdentifier
     defer { testSession.clientBundleIdentifier = originalBundleID }
 
-    // 軸一：角色允許（一般選字窗）× 客體在黑名單 ⇒ 禁。
+    // 軸一：角色允許（一般選字窗）× 客體 trait 禁用右鍵 ⇒ 禁。
     prepareBasicComposition(sequence: "dk ru4204el ")
     press(.dataArrowDown)
     #expect(testSession.candidatePanelRole.allowsContextMenu)
     testSession.clientBundleIdentifier = "com.apple.Spotlight"
+    #expect(!testSession.isCandidateContextMenuEnabled)
+    testSession.clientBundleIdentifier = "com.raycast.macos"
     #expect(!testSession.isCandidateContextMenuEnabled)
     testSession.clientBundleIdentifier = "org.atelierInmu.vChewing.MainAssembly.UnitTests"
     #expect(testSession.isCandidateContextMenuEnabled)

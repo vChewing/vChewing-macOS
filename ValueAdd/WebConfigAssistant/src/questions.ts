@@ -715,7 +715,6 @@ namespace VCA {
     ])));
     seeds.push(seedOf("advanced", "進", "manual/preferences.html", true, questionsForCase(table, [
       "kSecurityHardenedCompositionBuffer", "kAlwaysUsePCBWithElectronBasedClients",
-      "kDisableSegmentedThickUnderlineInMarkingModeForManagedClients",
       "kCheckAbusersOfSecureEventInputAPI", "kIsDebugModeEnabled",
       "kUsingHotKeySCPC", "kUsingHotKeyAssociates", "kUsingHotKeyCNS",
       "kUsingHotKeyKanjiConversionMode", "kUsingHotKeyPinyinZhuyinTypingSwitch",

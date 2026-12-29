@@ -19,6 +19,7 @@ final class MockClientProxy: NSObject, SessionClientProxy {
   /// 客體側被呼叫過的紀錄（依時序），用於斷言「組字區內容先於座標量測落地」之類的次序。
   enum Call: Equatable {
     case markedTextSetup(String)
+    case textInsertion(String, hasMarkedText: Bool)
     case lineHeightQuery(UInt)
   }
 
@@ -44,6 +45,8 @@ final class MockClientProxy: NSObject, SessionClientProxy {
   var markedRangeStorage = NSRange(location: NSNotFound, length: 0)
   /// 是否令 `clientMarkedTextSetup` 同步維護 `markedRangeStorage`，模擬正常回報的客體。
   var tracksMarkedRange = false
+  /// 是否在 `insertText` 收到文字時清掉 marked range，模擬 Rune 之 `CommitMarked` 行為。
+  var discardsMarkedRangeOnTextInsertion = false
   /// 客體 selected range；預設 NSNotFound 代表未知。
   var selectedRangeStorage = NSRange(location: NSNotFound, length: 0)
   /// 被查詢前文的次數，用來確認閘門關閉時不讀客體。
@@ -67,7 +70,13 @@ final class MockClientProxy: NSObject, SessionClientProxy {
   func hasClient() -> Bool { true }
 
   func clientTextInsertion(with text: String, replacementRange _: NSRange) {
+    let hasMarkedText =
+      markedRangeStorage.location != NSNotFound && markedRangeStorage.length > 0
     committedText += text
+    calls.append(.textInsertion(text, hasMarkedText: hasMarkedText))
+    if discardsMarkedRangeOnTextInsertion, hasMarkedText {
+      markedRangeStorage = NSRange(location: NSNotFound, length: 0)
+    }
   }
 
   func clientMarkedTextSetup(

@@ -521,6 +521,468 @@ extension LibVanguardTestsRoot.InputHandlerTests {
       #expect(testSession.rerankContext.isEmpty)
     }
 
+    @Test("OpenCode intermediate commit retains marked text for Rune commit handling")
+    func openCodeIntermediateCommitRetainsMarkedText() {
+      let originalHardened = testHandler.prefs.securityHardenedCompositionBuffer
+      let originalBundle = testSession.clientBundleIdentifier
+      let originalTracks = testClientProxy.tracksMarkedRange
+      let originalDiscard = testClientProxy.discardsMarkedRangeOnTextInsertion
+      let originalShortVersion = testSession.host.clientAppShortVersion
+      defer {
+        testHandler.prefs.securityHardenedCompositionBuffer = originalHardened
+        testSession.clientBundleIdentifier = originalBundle
+        testClientProxy.tracksMarkedRange = originalTracks
+        testClientProxy.discardsMarkedRangeOnTextInsertion = originalDiscard
+        testSession.host.clientAppShortVersion = originalShortVersion
+        testSession.resetInputHandler(forceComposerCleanup: true)
+        testSession.switchState(.ofAbortion())
+        testSession.clearRerankContext()
+        testClientProxy.clear()
+      }
+      testHandler.prefs.securityHardenedCompositionBuffer = true
+      testClientProxy.tracksMarkedRange = true
+      testClientProxy.discardsMarkedRangeOnTextInsertion = true
+      testSession.host.clientAppShortVersion = { _ in "2.6.7" }
+      testSession.clientBundleIdentifier = "ai.opencode.desktop"
+      InputSession.current = testSession
+      testSession.resetInputHandler(forceComposerCleanup: true)
+      testSession.performServerActivation()
+      resetToEmptyAndClear()
+
+      typeSentenceOrCandidates("s")
+      #expect(testSession.state.type == .ofInputting)
+      #expect(testClientProxy.markedRangeStorage.length > 0)
+      let markedCountBefore = testClientProxy.markedTexts.count
+
+      testSession.commitIntermediate(text: "前綴")
+      #expect(testClientProxy.toString() == "前綴")
+      #expect(
+        testClientProxy.calls.contains(.textInsertion("前綴", hasMarkedText: true)),
+        "OpenCode 中間遞交不得先清 marked text，須讓 Rune 走 CommitMarked。"
+      )
+      #expect(testClientProxy.markedTexts.count == markedCountBefore)
+
+      testSession.updateCompositionBufferDisplay()
+      #expect(
+        testClientProxy.markedTexts.count == markedCountBefore + 1,
+        "Rune 於 CommitMarked 清空 marked text 後，剩餘組字之標記文字須經探測補送。"
+      )
+      #expect(testClientProxy.markedRangeStorage.length > 0)
+    }
+
+    @Test("Non-OpenCode intermediate commit still clears inline display first")
+    func otherClientIntermediateCommitClearsInlineDisplay() {
+      let originalHardened = testHandler.prefs.securityHardenedCompositionBuffer
+      let originalBundle = testSession.clientBundleIdentifier
+      let originalTracks = testClientProxy.tracksMarkedRange
+      defer {
+        testHandler.prefs.securityHardenedCompositionBuffer = originalHardened
+        testSession.clientBundleIdentifier = originalBundle
+        testClientProxy.tracksMarkedRange = originalTracks
+        testSession.resetInputHandler(forceComposerCleanup: true)
+        testSession.switchState(.ofAbortion())
+        testSession.clearRerankContext()
+        testClientProxy.clear()
+      }
+      testHandler.prefs.securityHardenedCompositionBuffer = true
+      testClientProxy.tracksMarkedRange = true
+      testSession.clientBundleIdentifier = "com.example.OtherClient"
+      InputSession.current = testSession
+      testSession.resetInputHandler(forceComposerCleanup: true)
+      testSession.performServerActivation()
+      resetToEmptyAndClear()
+
+      typeSentenceOrCandidates("s")
+      #expect(testSession.state.type == .ofInputting)
+      let markedCountBefore = testClientProxy.markedTexts.count
+
+      testSession.commitIntermediate(text: "前綴")
+      #expect(testClientProxy.toString() == "前綴")
+      #expect(
+        testClientProxy.calls.contains(.textInsertion("前綴", hasMarkedText: false)),
+        "非 OpenCode 客體之中間遞交仍須先清 marked text（WeChat 相容路徑）。"
+      )
+      #expect(testClientProxy.markedTexts.count == markedCountBefore + 1)
+      #expect(testClientProxy.markedTexts.last == "")
+    }
+
+    @Test("OpenCode 2.6.7 applies retain-marked trait without forcing PCB")
+    func legacyOpenCodeRetainsMarkedTextOutsideClientManager() {
+      let originalHardened = testHandler.prefs.securityHardenedCompositionBuffer
+      let originalBundle = testSession.clientBundleIdentifier
+      let originalRulesJSON = testHandler.prefs.clientTraitRulesJSON
+      let originalShortVersion = testSession.host.clientAppShortVersion
+      defer {
+        testHandler.prefs.securityHardenedCompositionBuffer = originalHardened
+        testSession.clientBundleIdentifier = originalBundle
+        testHandler.prefs.clientTraitRulesJSON = originalRulesJSON
+        testSession.host.clientAppShortVersion = originalShortVersion
+        testSession.resetInputHandler(forceComposerCleanup: true)
+        testSession.switchState(.ofAbortion())
+        testClientProxy.clear()
+      }
+      testHandler.prefs.securityHardenedCompositionBuffer = false
+      let userRules = [
+        ClientTraitRule(
+          bundleIdentifier: "ai.opencode.desktop",
+          traits: ClientTraits(disableSegmentedThickUnderline: true)
+        ),
+      ]
+      testHandler.prefs.clientTraitRulesJSON = ClientRuleSet(rules: userRules).jsonString()
+      let rulesBefore = testHandler.prefs.clientTraitRulesJSON
+      testSession.host.clientAppShortVersion = { _ in "2.6.7" }
+      testSession.clientBundleIdentifier = "ai.opencode.desktop"
+      InputSession.current = testSession
+      testSession.resetInputHandler(forceComposerCleanup: true)
+      testSession.performServerActivation()
+      resetToEmptyAndClear()
+
+      #expect(testSession.clientMitigationLevel == 0)
+      #expect(!testSession.effectiveClientTraits.forcePopupCompositionBuffer)
+      #expect(testSession.effectiveClientTraits.retainMarkedTextOnIntermediateCommit)
+      #expect(testSession.effectiveClientTraits.disableSegmentedThickUnderline)
+      #expect(
+        testHandler.prefs.clientTraitRulesJSON == rulesBefore,
+        "內建相容目錄不得改寫使用者客體規則。"
+      )
+      typeSentenceOrCandidates("s")
+      #expect(!testSession.isPopupCompositionBufferDesired, "OpenCode 2.6.7 不強制走浮動組字窗。")
+    }
+
+    @Test("Built-in rule opt-out skips catalog traits without weakening security hardening")
+    func builtInRuleOptOutSkipsCatalogTraits() {
+      let originalHardened = testHandler.prefs.securityHardenedCompositionBuffer
+      let originalBundle = testSession.clientBundleIdentifier
+      let originalRulesJSON = testHandler.prefs.clientTraitRulesJSON
+      let originalDisabledIDs = testHandler.prefs.clientManagerDisabledBuiltInRuleIDs
+      let originalShortVersion = testSession.host.clientAppShortVersion
+      defer {
+        testHandler.prefs.securityHardenedCompositionBuffer = originalHardened
+        testSession.clientBundleIdentifier = originalBundle
+        testHandler.prefs.clientTraitRulesJSON = originalRulesJSON
+        testHandler.prefs.clientManagerDisabledBuiltInRuleIDs = originalDisabledIDs
+        testSession.host.clientAppShortVersion = originalShortVersion
+        testSession.resetInputHandler(forceComposerCleanup: true)
+        testSession.switchState(.ofAbortion())
+        testClientProxy.clear()
+      }
+      testHandler.prefs.securityHardenedCompositionBuffer = false
+      testHandler.prefs.clientTraitRulesJSON = ClientRuleSet(rules: []).jsonString()
+      testHandler.prefs.clientManagerDisabledBuiltInRuleIDs = [
+        "#BuiltinRule:ai.opencode.desktop",
+      ]
+      testSession.host.clientAppShortVersion = { _ in "2.6.7" }
+      testSession.clientBundleIdentifier = "ai.opencode.desktop"
+      InputSession.current = testSession
+      testSession.resetInputHandler(forceComposerCleanup: true)
+      testSession.performServerActivation()
+      resetToEmptyAndClear()
+
+      #expect(testSession.effectiveClientTraits.isEmpty)
+      #expect(testSession.clientMitigationLevel == 0)
+      typeSentenceOrCandidates("s")
+      #expect(!testSession.isPopupCompositionBufferDesired)
+
+      testHandler.prefs.securityHardenedCompositionBuffer = true
+      testSession.refreshClientTraits()
+      #expect(testSession.clientMitigationLevel >= 2)
+      testSession.resetInputHandler(forceComposerCleanup: true)
+      resetToEmptyAndClear()
+      typeSentenceOrCandidates("s")
+      #expect(testSession.isPopupCompositionBufferDesired)
+    }
+
+    @Test("OpenCode legacy workaround stops after 2.6.7")
+    func openCodeVersionGate() {
+      let originalHardened = testHandler.prefs.securityHardenedCompositionBuffer
+      let originalBundle = testSession.clientBundleIdentifier
+      let originalRulesJSON = testHandler.prefs.clientTraitRulesJSON
+      let originalShortVersion = testSession.host.clientAppShortVersion
+      defer {
+        testHandler.prefs.securityHardenedCompositionBuffer = originalHardened
+        testSession.clientBundleIdentifier = originalBundle
+        testHandler.prefs.clientTraitRulesJSON = originalRulesJSON
+        testSession.host.clientAppShortVersion = originalShortVersion
+      }
+      testHandler.prefs.securityHardenedCompositionBuffer = false
+      testHandler.prefs.clientTraitRulesJSON = ClientRuleSet(rules: []).jsonString()
+      testSession.host.clientAppShortVersion = { _ in nil }
+      testSession.clientBundleIdentifier = "ai.opencode.desktop"
+      let cases: [(version: String?, expectedRetainMarked: Bool)] = [
+        ("2.6.7", true),
+        ("2.6.7-beta.1", true),
+        ("2.6.8", false),
+        ("2.7.0", false),
+        ("3.0.0", false),
+        (nil, false),
+      ]
+      for testCase in cases {
+        testSession.host.clientAppShortVersion = { _ in testCase.version }
+        testSession.refreshClientTraits()
+        #expect(testSession.clientMitigationLevel == 0)
+        #expect(!testSession.effectiveClientTraits.forcePopupCompositionBuffer)
+        #expect(
+          (testSession.effectiveClientTraits.retainMarkedTextOnIntermediateCommit)
+            == testCase.expectedRetainMarked,
+          "version \(testCase.version ?? "nil") unexpected client trait result."
+        )
+      }
+    }
+
+    @Test("Built-in LINE rule forces PCB only below 26.7.0")
+    func builtInLineRuleVersionGate() {
+      let originalHardened = testHandler.prefs.securityHardenedCompositionBuffer
+      let originalBundle = testSession.clientBundleIdentifier
+      let originalRulesJSON = testHandler.prefs.clientTraitRulesJSON
+      let originalDisabledIDs = testHandler.prefs.clientManagerDisabledBuiltInRuleIDs
+      let originalShortVersion = testSession.host.clientAppShortVersion
+      defer {
+        testHandler.prefs.securityHardenedCompositionBuffer = originalHardened
+        testSession.clientBundleIdentifier = originalBundle
+        testHandler.prefs.clientTraitRulesJSON = originalRulesJSON
+        testHandler.prefs.clientManagerDisabledBuiltInRuleIDs = originalDisabledIDs
+        testSession.host.clientAppShortVersion = originalShortVersion
+      }
+      testHandler.prefs.securityHardenedCompositionBuffer = false
+      testHandler.prefs.clientTraitRulesJSON = ClientRuleSet(rules: []).jsonString()
+      testHandler.prefs.clientManagerDisabledBuiltInRuleIDs = []
+      testSession.clientBundleIdentifier = "jp.naver.line.mac"
+      let cases: [(version: String?, expectedPCB: Bool)] = [
+        ("26.6.9", true),
+        ("26.7.0", false),
+        ("26.7.1", false),
+        (nil, false),
+      ]
+      for testCase in cases {
+        testSession.host.clientAppShortVersion = { _ in testCase.version }
+        testSession.refreshClientTraits()
+        #expect(
+          (testSession.clientMitigationLevel >= 2) == testCase.expectedPCB,
+          "version \(testCase.version ?? "nil") unexpected LINE compatibility result."
+        )
+        #expect(
+          testSession.effectiveClientTraits.forcePopupCompositionBuffer == testCase.expectedPCB
+        )
+        #expect(!testSession.effectiveClientTraits.retainMarkedTextOnIntermediateCommit)
+      }
+    }
+
+    @Test("OpenCode newer than 2.6.7 keeps clear-before-intermediate behavior")
+    func newerOpenCodeDoesNotUseLegacyIntermediateWorkaround() {
+      let originalHardened = testHandler.prefs.securityHardenedCompositionBuffer
+      let originalBundle = testSession.clientBundleIdentifier
+      let originalTracks = testClientProxy.tracksMarkedRange
+      let originalShortVersion = testSession.host.clientAppShortVersion
+      defer {
+        testHandler.prefs.securityHardenedCompositionBuffer = originalHardened
+        testSession.clientBundleIdentifier = originalBundle
+        testClientProxy.tracksMarkedRange = originalTracks
+        testSession.host.clientAppShortVersion = originalShortVersion
+        testSession.resetInputHandler(forceComposerCleanup: true)
+        testSession.switchState(.ofAbortion())
+        testSession.clearRerankContext()
+        testClientProxy.clear()
+      }
+      testHandler.prefs.securityHardenedCompositionBuffer = true
+      testClientProxy.tracksMarkedRange = true
+      testSession.host.clientAppShortVersion = { _ in "2.6.8" }
+      testSession.clientBundleIdentifier = "ai.opencode.desktop"
+      InputSession.current = testSession
+      testSession.resetInputHandler(forceComposerCleanup: true)
+      testSession.performServerActivation()
+      resetToEmptyAndClear()
+
+      typeSentenceOrCandidates("s")
+      let markedCountBefore = testClientProxy.markedTexts.count
+      testSession.commitIntermediate(text: "前綴")
+      #expect(
+        testClientProxy.calls.contains(.textInsertion("前綴", hasMarkedText: false)),
+        "2.6.7 之後的版本不得套用舊版 OpenCode 中間遞交規避。"
+      )
+      #expect(testClientProxy.markedTexts.count == markedCountBefore + 1)
+    }
+
+    @Test("User rule with version range applies retain-marked trait to another Rune-like client")
+    func otherRuneClientUsesUserRuleVersionRange() {
+      let originalBundle = testSession.clientBundleIdentifier
+      let originalRulesJSON = testHandler.prefs.clientTraitRulesJSON
+      let originalShortVersion = testSession.host.clientAppShortVersion
+      let originalTracks = testClientProxy.tracksMarkedRange
+      let originalDiscard = testClientProxy.discardsMarkedRangeOnTextInsertion
+      defer {
+        testSession.clientBundleIdentifier = originalBundle
+        testHandler.prefs.clientTraitRulesJSON = originalRulesJSON
+        testSession.host.clientAppShortVersion = originalShortVersion
+        testClientProxy.tracksMarkedRange = originalTracks
+        testClientProxy.discardsMarkedRangeOnTextInsertion = originalDiscard
+        testSession.resetInputHandler(forceComposerCleanup: true)
+        testSession.switchState(.ofAbortion())
+        testSession.clearRerankContext()
+        testClientProxy.clear()
+      }
+      let rule = ClientTraitRule(
+        bundleIdentifier: "com.example.RuneClient",
+        minimumVersion: "1.0",
+        maximumVersion: "2.0",
+        traits: ClientTraits(retainMarkedTextOnIntermediateCommit: true)
+      )
+      testHandler.prefs.clientTraitRulesJSON = ClientRuleSet(rules: [rule]).jsonString()
+      testSession.host.clientAppShortVersion = { _ in "1.5" }
+      testClientProxy.tracksMarkedRange = true
+      testClientProxy.discardsMarkedRangeOnTextInsertion = true
+      testSession.clientBundleIdentifier = "com.example.RuneClient"
+      InputSession.current = testSession
+      testSession.resetInputHandler(forceComposerCleanup: true)
+      testSession.performServerActivation()
+      resetToEmptyAndClear()
+
+      #expect(testSession.effectiveClientTraits.retainMarkedTextOnIntermediateCommit)
+      typeSentenceOrCandidates("s")
+      testSession.commitIntermediate(text: "前綴")
+      #expect(
+        testClientProxy.calls.contains(.textInsertion("前綴", hasMarkedText: true)),
+        "使用者規則套用保留 marked text trait 時中間遞交亦須保留 marked text。"
+      )
+
+      testSession.host.clientAppShortVersion = { _ in "2.1" }
+      testSession.refreshClientTraits()
+      #expect(!testSession.effectiveClientTraits.retainMarkedTextOnIntermediateCommit)
+    }
+
+    @Test("Electron policy is resolved as a trait suite")
+    func electronTraitSuiteMatchesLegacyMitigation() {
+      let originalHardened = testHandler.prefs.securityHardenedCompositionBuffer
+      let originalAlwaysPCB = testHandler.prefs.alwaysUsePCBWithElectronBasedClients
+      let originalElectron = testSession.host.isElectronBasedApp
+      let originalBundle = testSession.clientBundleIdentifier
+      defer {
+        testHandler.prefs.securityHardenedCompositionBuffer = originalHardened
+        testHandler.prefs.alwaysUsePCBWithElectronBasedClients = originalAlwaysPCB
+        testSession.host.isElectronBasedApp = originalElectron
+        testSession.clientBundleIdentifier = originalBundle
+        testSession.resetInputHandler(forceComposerCleanup: true)
+        testSession.switchState(.ofAbortion())
+        testClientProxy.clear()
+      }
+      testHandler.prefs.securityHardenedCompositionBuffer = false
+      testHandler.prefs.alwaysUsePCBWithElectronBasedClients = true
+      testSession.host.isElectronBasedApp = { _ in true }
+      testSession.clientBundleIdentifier = "com.example.ElectronClient"
+      InputSession.current = testSession
+      testSession.isActivated = false
+      testSession.resetInputHandler(forceComposerCleanup: true)
+      testSession.performServerActivation()
+      resetToEmptyAndClear()
+
+      #expect(testSession.isClientElectronBased)
+      #expect(testSession.effectiveClientTraits.forcePopupCompositionBuffer)
+      #expect(testSession.clientMitigationLevel >= 2)
+
+      testHandler.prefs.alwaysUsePCBWithElectronBasedClients = false
+      #expect(testSession.effectiveClientTraits.isEmpty)
+      #expect(!testSession.effectiveClientTraits.forcePopupCompositionBuffer)
+      #expect(testSession.clientMitigationLevel == 0)
+    }
+
+    @Test("disableSegmentedThickUnderline trait controls inline marking style")
+    func disableSegmentedThickUnderlineTraitControlsInlineMarkingStyle() {
+      let originalBundle = testSession.clientBundleIdentifier
+      let originalRulesJSON = testHandler.prefs.clientTraitRulesJSON
+      let originalShortVersion = testSession.host.clientAppShortVersion
+      let originalHardened = testHandler.prefs.securityHardenedCompositionBuffer
+      defer {
+        testSession.clientBundleIdentifier = originalBundle
+        testHandler.prefs.clientTraitRulesJSON = originalRulesJSON
+        testSession.host.clientAppShortVersion = originalShortVersion
+        testHandler.prefs.securityHardenedCompositionBuffer = originalHardened
+      }
+      testHandler.prefs.securityHardenedCompositionBuffer = false
+      testSession.host.clientAppShortVersion = { _ in "1.0" }
+      testSession.clientBundleIdentifier = "com.example.Underline"
+
+      testHandler.prefs.clientTraitRulesJSON = ClientRuleSet(rules: []).jsonString()
+      testSession.refreshClientTraits()
+      #expect(!testSession.shouldDisableSegmentedThickUnderlineForInlineDisplay())
+
+      testHandler.prefs.clientTraitRulesJSON = ClientRuleSet(rules: [
+        ClientTraitRule(
+          bundleIdentifier: "com.example.Underline",
+          traits: ClientTraits(disableSegmentedThickUnderline: true)
+        ),
+      ]).jsonString()
+      testSession.refreshClientTraits()
+      #expect(testSession.shouldDisableSegmentedThickUnderlineForInlineDisplay())
+
+      testHandler.prefs.clientTraitRulesJSON = ClientRuleSet(rules: [
+        ClientTraitRule(
+          bundleIdentifier: "com.example.Underline",
+          traits: ClientTraits(disableSegmentedThickUnderline: false)
+        ),
+      ]).jsonString()
+      testSession.refreshClientTraits()
+      #expect(!testSession.shouldDisableSegmentedThickUnderlineForInlineDisplay())
+
+      testHandler.prefs.clientTraitRulesJSON = ClientRuleSet(rules: [
+        ClientTraitRule(
+          bundleIdentifier: "com.example.Underline",
+          traits: ClientTraits(disableSegmentedThickUnderline: true)
+        ),
+      ]).jsonString()
+      testSession.refreshClientTraits()
+      testHandler.prefs.securityHardenedCompositionBuffer = true
+      #expect(
+        !testSession.shouldDisableSegmentedThickUnderlineForInlineDisplay(),
+        "PCB 路徑內文僅佔位符，不進入底線替換。"
+      )
+    }
+
+    @Test("Security hardening cannot be lowered by traits or user rules")
+    func securityHardenedCompositionBufferIsInvariant() {
+      let originalHardened = testHandler.prefs.securityHardenedCompositionBuffer
+      let originalBundle = testSession.clientBundleIdentifier
+      let originalRulesJSON = testHandler.prefs.clientTraitRulesJSON
+      defer {
+        testHandler.prefs.securityHardenedCompositionBuffer = originalHardened
+        testSession.clientBundleIdentifier = originalBundle
+        testHandler.prefs.clientTraitRulesJSON = originalRulesJSON
+        testSession.resetInputHandler(forceComposerCleanup: true)
+        testSession.switchState(.ofAbortion())
+        testSession.clearRerankContext()
+        testClientProxy.clear()
+      }
+      testHandler.prefs.securityHardenedCompositionBuffer = true
+      let rule = ClientTraitRule(
+        bundleIdentifier: "com.example.PlainClient",
+        traits: ClientTraits(
+          forcePopupCompositionBuffer: false,
+          disableSegmentedThickUnderline: false
+        )
+      )
+      testHandler.prefs.clientTraitRulesJSON = ClientRuleSet(rules: [rule]).jsonString()
+      testSession.clientBundleIdentifier = "com.example.PlainClient"
+      InputSession.current = testSession
+      testSession.resetInputHandler(forceComposerCleanup: true)
+      testSession.performServerActivation()
+      resetToEmptyAndClear()
+
+      typeSentenceOrCandidates("s")
+      #expect(testSession.clientMitigationLevel == 2)
+      #expect(testSession.isPopupCompositionBufferDesired)
+      #expect(
+        testSession.attributedStringSecured.value.string
+          == IMEStateParsed(testSession.state).attributedStringPlaceholder.string,
+        "安全強化開啟時，內文組字區只能有佔位符，不得顯示實際 preedit。"
+      )
+
+      testSession.clientBundleIdentifier = "org.mozilla.firefox"
+      testSession.refreshClientTraits()
+      #expect(testSession.effectiveClientTraits.useASCIIUnderscorePlaceholder)
+      #expect(
+        testSession.attributedStringSecured.value.string == "_",
+        "內建 Mozilla 規則開啟時，PCB 佔位符應為 ASCII 下劃線。"
+      )
+    }
+
     @Test("P403 abort, deactivation and clear discard pending rerank context")
     func pendingRerankContextLifecycle() {
       testSession.clearRerankContext()

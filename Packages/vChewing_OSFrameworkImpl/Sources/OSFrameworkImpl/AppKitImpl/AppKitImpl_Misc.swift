@@ -80,6 +80,26 @@
     }
 
     private static let map4ElectronBasedApp: NSMutex<[URL: Bool]> = .init([:])
+
+    /// 取得執行中應用程式的短版本號（`CFBundleShortVersionString`）；查無時回傳 nil。
+    public static func shortVersionString(identifier: String) -> String? {
+      let apps = NSRunningApplication.runningApplications(withBundleIdentifier: identifier)
+      guard !apps.isEmpty else { return nil }
+      for app in apps {
+        guard let bURL = app.bundleURL else { continue }
+        let cacheKey = "\(app.processIdentifier)|\(bURL.path)"
+        if let cached = map4ShortVersionString.value[cacheKey] {
+          return cached.isEmpty ? nil : cached
+        }
+        guard let bundle = Bundle(url: bURL) else { continue }
+        let version = (bundle.infoDictionary?["CFBundleShortVersionString"] as? String) ?? ""
+        map4ShortVersionString.value[cacheKey] = version
+        if !version.isEmpty { return version }
+      }
+      return nil
+    }
+
+    private static let map4ShortVersionString: NSMutex<[String: String]> = .init([:])
   }
 
   // MARK: - Detect whether a bundle is Electron-based.

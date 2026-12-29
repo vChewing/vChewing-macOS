@@ -49,6 +49,10 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
   /// 由 `MainSputnik4IME.runNSApp(isLegacyDistro:)` 明示填入；此處僅為合法初值。
   public var isLegacyDistro = false
 
+  /// 由 `MainSputnik4IME` 解析 `--show-settings [分頁]` 時登錄；於 `applicationDidFinishLaunching`
+  /// 開啟設定窗並切至該分頁。非命令列路徑為 `nil`。
+  public var pendingSettingsTab: PrefUITabs?
+
   public func checkUpdate(forced: Bool, shouldBypass: @escaping () -> Bool) {
     guard let url = Self.updateInfoSourceURL else { return }
     UpdateSputnik.shared.checkForUpdate(forced: forced, url: url) { shouldBypass() }
@@ -183,6 +187,13 @@ extension AppDelegate {
     }
     // 此處原有第二次 `fixOddPreferences()`；兩次呼叫之間只有「排入 async 區塊」與
     // 清除 POM 崩潰旗標，皆不改變需糾偏之偏好 ⇒ 第二次為冗餘，已撤（P379）。
+  }
+
+  public func applicationDidFinishLaunching(_: Notification) {
+    guard let tab = pendingSettingsTab else { return }
+    pendingSettingsTab = nil
+    CtlSettingsCocoa.show()
+    CtlSettingsCocoa.shared?.selectTab(tab)
   }
 
   public func applicationWillTerminate(_: Notification) {

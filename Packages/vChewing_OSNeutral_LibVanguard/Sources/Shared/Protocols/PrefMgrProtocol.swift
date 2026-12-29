@@ -86,10 +86,10 @@ public protocol PrefMgrProtocol {
   var hardenVerticalPunctuations: Bool { get set }
   var trimUnfinishedReadingsOnCommit: Bool { get set }
   var alwaysShowTooltipTextsHorizontally: Bool { get set }
-  var clientsIMKTextInputIncapable: [String: Bool] { get set }
+  var clientTraitRulesJSON: String { get set }
+  var clientManagerDisabledBuiltInRuleIDs: [String] { get set }
   var useSpaceToCommitHighlightedCandidate4SCPC: Bool { get set }
   var enableCandidateWindowAnimation: Bool { get set }
-  var disableSegmentedThickUnderlineInMarkingModeForManagedClients: Bool { get set }
   var maxCandidateLength: Int { get set }
   var beepSoundPreference: Int { get set }
   var shouldNotFartInLieuOfBeep: Bool { get set }

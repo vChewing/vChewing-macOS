@@ -78,6 +78,8 @@ public final class SettingsUIHost {
   /// 由宿主注入：開啟 DOTF 診斷 palette window；預設關閉、未注入時不動作。
   public var showDOTFDiagnosticsPalette: () -> () = {}
   public var recentClientBundleIdentifiers: () -> [String: Int] = { [:] }
+  /// 客體規則偏好變更後，通知現行 Session 重新解析 traits 快照。
+  public var refreshClientTraits: () -> () = {}
 
   // MARK: - Notifier 動作依賴
 

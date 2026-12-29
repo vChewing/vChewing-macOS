@@ -50,6 +50,7 @@ extension SettingsUIHost {
     host.openAppSupportFolder = { FileOpenMethod.finder.open(url: LXMgr.appSupportURL) }
     host.showDOTFDiagnosticsPalette = { CtlDOTFDiagnosticsWindow.show() }
     host.recentClientBundleIdentifiers = { InputSession.recentClientBundleIdentifiers }
+    host.refreshClientTraits = { InputSession.current?.refreshClientTraits() }
     // Notifier 動作依賴。
     host.notify = { Notifier.notify(message: $0) }
     // PrefMgr 單例剩餘的 didSet 回呼（涉及 LXMgr 與 SessionUI 者）。

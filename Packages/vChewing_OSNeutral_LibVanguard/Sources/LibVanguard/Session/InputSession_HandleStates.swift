@@ -79,6 +79,12 @@ extension SessionProtocol {
   }
 
   /// 如果當前狀態含有「組字結果內容」、或者有選字窗內容、或者存在正在輸入的字根/讀音，則在組字區內顯示游標。
+  /// 非 PCB 內文組字區是否禁用分段式粗型下劃線。
+  public func shouldDisableSegmentedThickUnderlineForInlineDisplay() -> Bool {
+    guard clientMitigationLevel < 2 else { return false }
+    return effectiveClientTraits.disableSegmentedThickUnderline
+  }
+
   public func setInlineDisplayWithCursor() {
     var attrStr: NSAttributedString = attributedStringSecured.value
     // 防禦：當狀態處於組字中（hasComposition）但內文組字區內容為空時，
@@ -89,10 +95,9 @@ extension SessionProtocol {
       attrStr = IMEStateParsed(state).attributedStringPlaceholder
     }
     // 包括早期版本的騰訊 QQNT 在內，有些客體的 client.setMarkedText() 無法正常處理 .thick 下劃線。
-    mitigation: if clientMitigationLevel == 1 {
+    mitigation: if clientMitigationLevel < 2 {
       guard state.type == .ofMarking || state.isCandidateContainer else { break mitigation }
-      if !prefs
-        .disableSegmentedThickUnderlineInMarkingModeForManagedClients { break mitigation }
+      guard shouldDisableSegmentedThickUnderlineForInlineDisplay() else { break mitigation }
       let neo = NSMutableAttributedString(attributedString: attributedStringSecured.value)
       let rangeNeo = NSRange(location: 0, length: neo.string.utf16.count)
       // 不能用 .thick，否則會看不到游標；setAttributes 會替換掉既有的 attributes。
@@ -118,7 +123,11 @@ extension SessionProtocol {
   }
 
   public func commitIntermediate(text: String) {
-    performCommit(text: text, clearDisplayBeforeCommit: true, isIntermediate: true)
+    performCommit(
+      text: text,
+      clearDisplayBeforeCommit: !effectiveClientTraits.retainMarkedTextOnIntermediateCommit,
+      isIntermediate: true
+    )
   }
 
   private func performCommit(

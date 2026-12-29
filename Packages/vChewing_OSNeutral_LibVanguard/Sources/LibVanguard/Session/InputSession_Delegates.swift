@@ -9,17 +9,41 @@ import SwiftExtension
 
 extension SessionProtocol {
   public var clientMitigationLevel: Int {
-    var result = prefs.securityHardenedCompositionBuffer ? 2 : 0
-    if isClientElectronBased {
-      let newVal = prefs.alwaysUsePCBWithElectronBasedClients ? 2 : 1
-      result = Swift.max(newVal, result)
+    if prefs.securityHardenedCompositionBuffer || effectiveClientTraits.forcePopupCompositionBuffer {
+      return 2
     }
-    let toMitigate = prefs.clientsIMKTextInputIncapable[clientBundleIdentifier]
-    if let toMitigate = toMitigate {
-      let mitigationValue = toMitigate ? 2 : 1
-      result = Swift.max(mitigationValue, result)
-    }
-    return result
+    return 0
+  }
+
+  /// 已解析快照併入 Electron 動態 suite（依當前偏好即時求值，避免偏好切換後快照過時）。
+  public var effectiveClientTraits: ClientTraits {
+    var traits = resolvedClientTraits
+    traits.merge(
+      ClientTraitResolver.electronSuiteTraits(
+        isElectronBasedApp: isClientElectronBased,
+        alwaysUsePCBWithElectronBasedClients: prefs.alwaysUsePCBWithElectronBasedClients
+      )
+    )
+    return traits
+  }
+
+  /// 依當前客體與偏好重新解析並快照 traits。
+  ///
+  /// 快照僅含內建目錄與使用者規則；Electron 動態 suite 於 `effectiveClientTraits` 併入，
+  /// 故切換 Electron 偏好可立即生效。Client Manager 寫入新規則後呼叫此方法可即時更新。
+  public func refreshClientTraits() {
+    let bundleID = clientBundleIdentifier
+    let version = bundleID.isEmpty ? nil : host.clientAppShortVersion(bundleID)
+    let rules = ClientRuleSet.rules(fromJSONString: prefs.clientTraitRulesJSON)
+    resolvedClientTraits = ClientTraitResolver.resolve(
+      bundleIdentifier: bundleID,
+      shortVersion: version,
+      userRules: rules,
+      catalogEntries: nil,
+      isElectronBasedApp: false,
+      alwaysUsePCBWithElectronBasedClients: false,
+      disabledBuiltInRuleIDs: prefs.clientManagerDisabledBuiltInRuleIDs
+    )
   }
 
   public func candidateController() -> CtlCandidateProtocol? { ui?.candidateUI }
@@ -148,14 +172,10 @@ extension SessionProtocol {
   }
 
   public var isCandidateContextMenuEnabled: Bool {
-    // 兩軸各驗：角色是否允許右鍵（窗之頁面契約） × 客體是否不在黑名單（客體政策）。
-    // 黑名單不屬角色——它與「這扇窗為什麼存在」無關。
+    // 兩軸各驗：角色是否允許右鍵（窗之頁面契約） × 客體是否禁用右鍵（客體 trait）。
+    // 客體禁用不屬角色——它與「這扇窗為什麼存在」無關。
     guard candidatePanelRole.allowsContextMenu else { return false }
-    let blacklistedClients: Set<String> = [
-      "com.apple.Spotlight",
-      "com.raycast.macos",
-    ]
-    return blacklistedClients.allSatisfy { !clientBundleIdentifier.contains($0) }
+    return !effectiveClientTraits.disableCandidateContextMenu
   }
 
   public func getCandidate(at index: Int) -> CandidateInState? {

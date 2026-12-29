@@ -137,6 +137,10 @@ public enum UserDef: String, CaseIterable, Identifiable, Sendable {
   case kTrimUnfinishedReadingsOnCommit = "TrimUnfinishedReadingsOnCommit"
   case kAlwaysShowTooltipTextsHorizontally = "AlwaysShowTooltipTextsHorizontally"
   case kClientsIMKTextInputIncapable = "ClientsIMKTextInputIncapable"
+  /// 客體性狀規則之 JSON 原文。舊 `ClientsIMKTextInputIncapable` 於 `migrateDeprecatedSettings()` 冪等遷移至此。
+  case kClientTraitRulesJSON = "ClientTraitRulesJSON"
+  /// 已停用之內建客體相容規則 ID 清單。獨立於使用者規則 JSON 之外，供 opt-out 之用。
+  case kClientManagerDisabledBuiltInRuleIDs = "ClientManagerDisabledBuiltInRuleIDs"
   case kShowTranslatedStrokesInCompositionBuffer = "ShowTranslatedStrokesInCompositionBuffer"
   case kForceCassetteChineseConversion = "ForceCassetteChineseConversion"
   case kShowReverseLookupInCandidateUI = "ShowReverseLookupInCandidateUI"
@@ -153,8 +157,6 @@ public enum UserDef: String, CaseIterable, Identifiable, Sendable {
 
   case kUseSpaceToCommitHighlightedCandidate4SCPC = "UseSpaceToCommitHighlightedCandidate4SCPC"
   case kEnableCandidateWindowAnimation = "EnableCandidateWindowAnimation"
-  case kDisableSegmentedThickUnderlineInMarkingModeForManagedClients
-    = "DisableSegmentedThickUnderlineInMarkingModeForManagedClients"
 
   case kCandidateTextFontName = "CandidateTextFontName"
   case kCandidateKeys = "CandidateKeys"
@@ -921,6 +923,8 @@ extension UserDef {
     case .kTrimUnfinishedReadingsOnCommit: return .bool(true)
     case .kAlwaysShowTooltipTextsHorizontally: return .bool(false)
     case .kClientsIMKTextInputIncapable: return .dictionary(Self.defaultValue4ClientsIMKTextInputIncapable)
+    case .kClientTraitRulesJSON: return .string("")
+    case .kClientManagerDisabledBuiltInRuleIDs: return .arrayOfStrings([])
     case .kShowTranslatedStrokesInCompositionBuffer: return .bool(true)
     case .kForceCassetteChineseConversion: return .integer(0)
     case .kShowReverseLookupInCandidateUI: return .bool(true)
@@ -935,7 +939,6 @@ extension UserDef {
     case .kReducePOMLifetimeToNoMoreThan12Hours: return .bool(false)
     case .kUseSpaceToCommitHighlightedCandidate4SCPC: return .bool(false)
     case .kEnableCandidateWindowAnimation: return .bool(true)
-    case .kDisableSegmentedThickUnderlineInMarkingModeForManagedClients: return .bool(false)
     case .kCandidateTextFontName: return .string("")
     case .kCandidateKeys: return .string(Self.kDefaultCandidateKeys)
     case .kCandidateNarrationToggleType: return .integer(0)
@@ -1504,6 +1507,8 @@ extension UserDef {
         description: "i18n:UserDef.kAlwaysShowTooltipTextsHorizontally.description"
       )
     case .kClientsIMKTextInputIncapable: return .init(userDef: self)
+    case .kClientTraitRulesJSON: return .init(userDef: self)
+    case .kClientManagerDisabledBuiltInRuleIDs: return .init(userDef: self)
     case .kShowTranslatedStrokesInCompositionBuffer: return .init(
         userDef: self,
         shortTitle: "i18n:UserDef.kShowTranslatedStrokesInCompositionBuffer.shortTitle",
@@ -1565,11 +1570,6 @@ extension UserDef {
         userDef: self,
         shortTitle: "i18n:UserDef.kUseSpaceToCommitHighlightedCandidate4SCPC.shortTitle",
         description: "i18n:UserDef.kUseSpaceToCommitHighlightedCandidate4SCPC.description"
-      )
-    case .kDisableSegmentedThickUnderlineInMarkingModeForManagedClients: return .init(
-        userDef: self,
-        shortTitle: "i18n:UserDef.kDisableSegmentedThickUnderlineInMarkingModeForManagedClients.shortTitle",
-        description: "i18n:UserDef.kDisableSegmentedThickUnderlineInMarkingModeForManagedClients.description"
       )
     case .kCandidateTextFontName: return nil
     case .kCandidateKeys: return .init(
@@ -1686,12 +1686,8 @@ extension UserDef {
     #"HSR BiliWiki: %s"# + "\t" + #"@WEB:https://wiki.biligame.com/sr/%s"#,
   ]
 
-  /// IMK 文字輸入不相容的客體清單預設值。
-  public static let defaultValue4ClientsIMKTextInputIncapable: [String: Bool] = [
-    "com.valvesoftware.steam": true,
-    "jp.naver.line.mac": true,
-    "com.openai.chat": true,
-  ]
+  /// IMK 文字輸入不相容的客體清單舊預設值（LINE／Steam／ChatGPT 皆已移往內建目錄規則）。
+  public static let defaultValue4ClientsIMKTextInputIncapable: [String: Bool] = [:]
 
   private static let kDefaultCandidateKeys = "123456"
   private static let kDefaultBasicKeyboardLayout = "com.apple.keylayout.ZhuyinBopomofo"

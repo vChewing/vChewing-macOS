@@ -51,6 +51,7 @@ extension SessionHost {
     host.checkMemoryUsage = { AppDelegate.shared.checkMemoryUsage() }
     // NSRunningApplication / NSApp / NSWorkspace / NSSound / NSPasteboard 動作依賴。
     host.isElectronBasedApp = { NSRunningApplication.isElectronBasedApp(identifier: $0) }
+    host.clientAppShortVersion = { NSRunningApplication.shortVersionString(identifier: $0) }
     host.findAccentColor = { NSRunningApplication.findAccentColor(with: $0) }
     host.isAccentColorCustomized = { NSApp.isAccentColorCustomized }
     host.openURL = { NSWorkspace.shared.open($0) }

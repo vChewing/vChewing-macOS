@@ -84,6 +84,8 @@ public final class SessionHost {
 
   /// 判斷客體應用是否採用 Web 技術構築。
   public var isElectronBasedApp: (_ identifier: String) -> Bool = { _ in false }
+  /// 取得執行中客體應用的短版本號（`CFBundleShortVersionString`）；查無時回 nil。
+  public var clientAppShortVersion: (_ identifier: String) -> String? = { _ in nil }
   /// 取得客體應用的強調色。
   public var findAccentColor: (_ identifier: String) -> HSBA? = { _ in nil }
   /// 判斷系統是否已自訂強調色。

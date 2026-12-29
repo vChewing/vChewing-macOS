@@ -4,8 +4,8 @@
     "../../Packages/vChewing_SettingsUI/Sources/SettingsUI/SettingsUI",
     "../../Packages/vChewing_SettingsUI/Sources/SettingsUI/SettingsCocoa"
   ],
-  "scannedFileCount": 40,
-  "count": 116,
+  "scannedFileCount": 43,
+  "count": 115,
   "keys": [
     "kAcceptLeadingIntonations",
     "kAllowRescoringSingleKanjiCandidates",
@@ -38,7 +38,6 @@
     "kDisableIMKSwiftControllerDelayedDeallocation",
     "kDisableIMKSwiftEvictedClientInvalidation",
     "kDisableIMKSwiftServerControllerPruning",
-    "kDisableSegmentedThickUnderlineInMarkingModeForManagedClients",
     "kDodgeInvalidEdgeCandidateCursorPosition",
     "kDualpinEnabledForPinyinTyping",
     "kDualpinSchemaJSON",

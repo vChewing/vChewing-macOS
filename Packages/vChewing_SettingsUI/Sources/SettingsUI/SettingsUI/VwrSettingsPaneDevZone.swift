@@ -22,7 +22,6 @@
         Section {
           UserDef.kSecurityHardenedCompositionBuffer.renderUI()
           UserDef.kAlwaysUsePCBWithElectronBasedClients.renderUI()
-          UserDef.kDisableSegmentedThickUnderlineInMarkingModeForManagedClients.renderUI()
         } header: {
           Text(
             "i18n:Settings.DevZoneWarning"

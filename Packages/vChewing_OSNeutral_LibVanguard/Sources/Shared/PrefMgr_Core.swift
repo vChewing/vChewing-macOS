@@ -99,7 +99,8 @@ public final class PrefMgr: PrefMgrProtocol, Sendable {
     _hardenVerticalPunctuations.store = store
     _trimUnfinishedReadingsOnCommit.store = store
     _alwaysShowTooltipTextsHorizontally.store = store
-    _clientsIMKTextInputIncapable.store = store
+    _clientTraitRulesJSON.store = store
+    _clientManagerDisabledBuiltInRuleIDs.store = store
     _showTranslatedStrokesInCompositionBuffer.store = store
     _forceCassetteChineseConversion.store = store
     _showReverseLookupInCandidateUI.store = store
@@ -110,7 +111,6 @@ public final class PrefMgr: PrefMgrProtocol, Sendable {
     _classicHaninKeyboardSymbolModeShortcutEnabled.store = store
     _useSpaceToCommitHighlightedCandidate4SCPC.store = store
     _enableCandidateWindowAnimation.store = store
-    _disableSegmentedThickUnderlineInMarkingModeForManagedClients.store = store
     _maxCandidateLength.store = store
     _beepSoundPreference.store = store
     _shouldNotFartInLieuOfBeep.store = store
@@ -409,8 +409,11 @@ public final class PrefMgr: PrefMgrProtocol, Sendable {
   @AppProperty(userDef: .kAlwaysShowTooltipTextsHorizontally)
   public var alwaysShowTooltipTextsHorizontally: Bool
 
-  @AppProperty(userDef: .kClientsIMKTextInputIncapable)
-  public var clientsIMKTextInputIncapable: [String: Bool]
+  @AppProperty(userDef: .kClientTraitRulesJSON)
+  public var clientTraitRulesJSON: String
+
+  @AppProperty(userDef: .kClientManagerDisabledBuiltInRuleIDs)
+  public var clientManagerDisabledBuiltInRuleIDs: [String]
 
   @AppProperty(userDef: .kShowTranslatedStrokesInCompositionBuffer)
   public var showTranslatedStrokesInCompositionBuffer: Bool
@@ -443,9 +446,6 @@ public final class PrefMgr: PrefMgrProtocol, Sendable {
 
   @AppProperty(userDef: .kEnableCandidateWindowAnimation)
   public var enableCandidateWindowAnimation: Bool
-
-  @AppProperty(userDef: .kDisableSegmentedThickUnderlineInMarkingModeForManagedClients)
-  public var disableSegmentedThickUnderlineInMarkingModeForManagedClients: Bool
 
   // MARK: - Settings (Tier 3)
 
@@ -768,6 +768,51 @@ extension PrefMgr {
     let defaults: any DefaultsStore = store
     // 移除被刻意作廢的設定。
     defaults.removeObject(forKey: "AllowBoostingSingleKanjiAsUserPhrase")
+    // 遷移舊設定：客體管理名單 `[String: Bool]`／早期 `[String]` → 客體性狀規則 JSON。
+    // `kClientsIMKTextInputIncapable` 已自 `PrefMgr` 之 `@AppProperty` 移除，避免每次啟動
+    // 重新註冊預設值後被誤認為新舊並存、覆寫使用者規則；只有真正殘留之舊鍵才搬值並移除。
+    // 舊鍵不存在且新鍵仍為空字串（新安裝或初始值）時，寫入出廠預設規則（現為空集，
+    // 舊預設皆已移入內建目錄）；使用者顯式清空的 `{"version":1,"rules":[]}` 非空，故不會被重新補回。
+    let legacyClientManagerKey = UserDef.kClientsIMKTextInputIncapable.rawValue
+    let legacySegmentedPrefKey = "DisableSegmentedThickUnderlineInMarkingModeForManagedClients"
+    let legacyDisableSegmentedForUnchecked = defaults.bool(forKey: legacySegmentedPrefKey)
+    defaults.removeObject(forKey: legacySegmentedPrefKey)
+    if let legacyRaw = defaults.object(forKey: legacyClientManagerKey) {
+      var legacyRules: [ClientTraitRule] = []
+      if let legacyDict = legacyRaw as? [String: Bool] {
+        legacyRules = ClientRuleSet.rules(
+          fromLegacyDictionary: legacyDict,
+          legacyDisableSegmentedThickUnderlineForUnchecked: legacyDisableSegmentedForUnchecked
+        )
+      } else if let legacyIDs = legacyRaw as? [String] {
+        legacyRules = ClientRuleSet.rules(fromLegacyIdentifiers: legacyIDs)
+      } else if let legacyAnyDict = legacyRaw as? [String: Any] {
+        var converted = [String: Bool]()
+        for (key, value) in legacyAnyDict {
+          if let boolValue = value as? Bool {
+            converted[key] = boolValue
+          } else if let intValue = value as? Int {
+            converted[key] = intValue != 0
+          }
+        }
+        legacyRules = ClientRuleSet.rules(
+          fromLegacyDictionary: converted,
+          legacyDisableSegmentedThickUnderlineForUnchecked: legacyDisableSegmentedForUnchecked
+        )
+      }
+      clientTraitRulesJSON = ClientRuleSet(rules: legacyRules).jsonString()
+      defaults.removeObject(forKey: legacyClientManagerKey)
+    } else if clientTraitRulesJSON.isEmpty {
+      clientTraitRulesJSON = ClientRuleSet(rules: ClientRuleSet.defaultRules).jsonString()
+    }
+    // 舊版預設強制 PCB 規則（LINE／Steam／ChatGPT）皆已納入內建目錄；遷移時移除等價之
+    // 使用者預設規則，其餘自訂規則（含版本界或不同 traits）不動。損壞 JSON 不解碼、不覆寫。
+    if let decoded = ClientRuleSet.decode(jsonString: clientTraitRulesJSON) {
+      let stripped = ClientRuleSet.strippingLegacyDefaultRules(from: decoded.rules)
+      if stripped != decoded.rules {
+        clientTraitRulesJSON = ClientRuleSet(version: decoded.version, rules: stripped).jsonString()
+      }
+    }
     // 遷移舊設定：JK/HL 選字窗行為。
     if candidateStateJKHLBehavior == 0 {
       let legacyJK = defaults.bool(forKey: "UseJKtoMoveCompositorCursorInCandidateState")

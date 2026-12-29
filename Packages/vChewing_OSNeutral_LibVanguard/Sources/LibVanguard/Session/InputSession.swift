@@ -112,6 +112,8 @@ public final class InputSession: SessionProtocol, Sendable {
 
   /// 當前客體應用是否採用 Web 技術構築（例：Electron）。
   public var isClientElectronBased = false
+  /// 當前客體之已解析 traits 快照（內建目錄＋使用者規則；Electron suite 於讀取時併入）。
+  public var resolvedClientTraits = ClientTraits()
 
   public var isVerticalTyping: Bool = false
 
@@ -159,6 +161,12 @@ public final class InputSession: SessionProtocol, Sendable {
     willSet {
       if newValue.isEmpty { return }
       Self.recentClientBundleIdentifiers[newValue] = Int(Date().timeIntervalSince1970)
+    }
+    didSet {
+      if oldValue != clientBundleIdentifier {
+        isClientElectronBased = false
+      }
+      refreshClientTraits()
     }
   }
 

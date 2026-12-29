@@ -152,6 +152,28 @@ struct PrefMgrInstanceStoreTests {
     #expect(fired == 1)
   }
 
+  @Test("重啟不重播 legacy 客體鍵：自訂客體規則不因新建 PrefMgr 被覆寫")
+  func clientRulesSurvivePrefMgrRecreationWithProcessWideStore() throws {
+    let saved = OSUtils.defaultsStore
+    defer { OSUtils.defaultsStore = saved }
+    let store = InMemoryDefaultsStore()
+    OSUtils.defaultsStore = store
+    let first = PrefMgr(store: store)
+    first.fixOddPreferencesCore()
+    let customRule = ClientTraitRule(
+      bundleIdentifier: "com.example.Custom",
+      traits: ClientTraits(forcePopupCompositionBuffer: true)
+    )
+    first.clientTraitRulesJSON = ClientRuleSet(rules: [customRule]).jsonString()
+    #expect(store.object(forKey: UserDef.kClientsIMKTextInputIncapable.rawValue) == nil)
+
+    let second = PrefMgr(store: store)
+    second.fixOddPreferencesCore()
+    #expect(store.object(forKey: UserDef.kClientsIMKTextInputIncapable.rawValue) == nil)
+    let decoded = try #require(ClientRuleSet.decode(jsonString: second.clientTraitRulesJSON))
+    #expect(decoded.rules == [customRule])
+  }
+
   @Test("sharedSansDidSetOps 依當前全域容器解析：換容器即換實例")
   func sharedTracksProcessWideStore() {
     let saved = OSUtils.defaultsStore

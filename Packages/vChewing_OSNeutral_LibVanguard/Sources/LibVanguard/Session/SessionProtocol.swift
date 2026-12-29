@@ -63,6 +63,8 @@ public protocol SessionProtocol: AnyObject, CtlCandidateDelegate,
   var clientProxyObjectIdentifier: ObjectIdentifier? { get set }
   /// 當前客體應用是否採用 Web 技術構築（例：Electron）。
   var isClientElectronBased: Bool { get set }
+  /// 當前客體之已解析 traits 快照（內建目錄＋使用者規則；Electron suite 於讀取時併入）。
+  var resolvedClientTraits: ClientTraits { get set }
   /// 標記狀態來聲明目前新增的詞彙是否需要賦以非常低的權重。
   static var areWeNerfing: Bool { get set }
   /// 用以記錄最近存取過的十個客體（亂序），相關內容會在客體管理器當中用得到。
@@ -279,6 +281,7 @@ extension SessionProtocol {
   }
 
   public func performServerActivation() {
+    refreshClientTraits()
     resetRerankScheduling()
     clearRerankContext()
     if recentMarkedText.clientReportsMarkedRange == false {
@@ -356,9 +359,11 @@ extension SessionProtocol {
       // isElectronBasedApp 涉及 NSRunningApplication 列舉、Bundle plist 讀取、
       // FileManager 目錄掃描等 I/O 操作，延遲至下一個 RunLoop 迭代以避免阻塞啟用流程。
       this.isClientElectronBased = false
+      this.refreshClientTraits()
       asyncOnMain(bypassAsync: OSUtils.isRunningUnitTests) { [weak self] in
-        self?.isClientElectronBased =
-          self?.host.isElectronBasedApp(senderBundleID) ?? false
+        guard let self, self.clientBundleIdentifier == senderBundleID else { return }
+        self.isClientElectronBased = self.host.isElectronBasedApp(senderBundleID)
+        self.refreshClientTraits()
       }
     }
     this.updateClientProxyObjectIdentifier(clientProxy)
