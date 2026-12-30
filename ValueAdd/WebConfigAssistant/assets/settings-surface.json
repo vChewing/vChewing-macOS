@@ -5,7 +5,7 @@
     "../../Packages/vChewing_SettingsUI/Sources/SettingsUI/SettingsCocoa"
   ],
   "scannedFileCount": 43,
-  "count": 115,
+  "count": 116,
   "keys": [
     "kAcceptLeadingIntonations",
     "kAllowRescoringSingleKanjiCandidates",
@@ -67,6 +67,7 @@
     "kPhraseEditorAutoReloadExternalModifications",
     "kPhraseReplacementEnabled",
     "kPopupCompositionBufferTextSize",
+    "kPreferredLetterCaseWhenCpLkIsOn",
     "kPreferredRevolverForceLevel",
     "kReadingNarrationCoverage",
     "kReducePOMLifetimeToNoMoreThan12Hours",

@@ -126,6 +126,8 @@ public enum UserDef: String, CaseIterable, Identifiable, Sendable {
   case kAlsoConfirmAssociatedCandidatesByEnter = "AlsoConfirmAssociatedCandidatesByEnter"
   case kKeepReadingUponCompositionError = "KeepReadingUponCompositionError"
   case kBypassNonAppleCapsLockHandling = "BypassNonAppleCapsLockHandling"
+  /// Caps Lock 亮燈時的字母大小寫：0 僅按住 Shift 時大寫、1 僅未按 Shift 時大寫、2 一律大寫。預設 `0`。
+  case kPreferredLetterCaseWhenCpLkIsOn = "PreferredLetterCaseWhenCpLkIsOn"
   case kShiftEisuToggleOffTogetherWithCapsLock = "ShiftEisuToggleOffTogetherWithCapsLock"
   case kTogglingAlphanumericalModeWithLShift = "TogglingAlphanumericalModeWithLShift"
   case kTogglingAlphanumericalModeWithRShift = "TogglingAlphanumericalModeWithRShift"
@@ -741,6 +743,8 @@ extension UserDef {
       0 ... 2
     case .kSpecifyIntonationKeyBehavior: 0 ... 2
     case .kSpecifyShiftBackSpaceKeyBehavior: 0 ... 2
+    // Caps Lock 亮燈時之字母大小寫：0 僅按住 Shift 時大寫、1 僅未按 Shift 時大寫、2 一律大寫。
+    case .kPreferredLetterCaseWhenCpLkIsOn: 0 ... 2
     case .kUpperCaseLetterKeyBehavior: 0 ... 4
     case .kReadingNarrationCoverage: 0 ... 2
     case .kRomanNumeralOutputFormat: 0 ... 3
@@ -912,6 +916,7 @@ extension UserDef {
     case .kAlsoConfirmAssociatedCandidatesByEnter: return .bool(false)
     case .kKeepReadingUponCompositionError: return .bool(false)
     case .kBypassNonAppleCapsLockHandling: return .bool(false)
+    case .kPreferredLetterCaseWhenCpLkIsOn: return .integer(0)
     case .kShiftEisuToggleOffTogetherWithCapsLock: return .bool(true)
     case .kTogglingAlphanumericalModeWithLShift: return .bool(true)
     case .kTogglingAlphanumericalModeWithRShift: return .bool(true)
@@ -1443,6 +1448,16 @@ extension UserDef {
         userDef: self, shortTitle: "i18n:UserDef.kBypassNonAppleCapsLockHandling.shortTitle",
         description: "i18n:UserDef.kBypassNonAppleCapsLockHandling.description",
         minimumOS: 10.15
+      )
+    case .kPreferredLetterCaseWhenCpLkIsOn: return .init(
+        userDef: self,
+        shortTitle: "i18n:UserDef.kPreferredLetterCaseWhenCpLkIsOn.shortTitle",
+        description: "i18n:UserDef.kPreferredLetterCaseWhenCpLkIsOn.description",
+        options: [
+          0: "i18n:UserDef.kPreferredLetterCaseWhenCpLkIsOn.option.0",
+          1: "i18n:UserDef.kPreferredLetterCaseWhenCpLkIsOn.option.1",
+          2: "i18n:UserDef.kPreferredLetterCaseWhenCpLkIsOn.option.2",
+        ]
       )
     case .kShiftEisuToggleOffTogetherWithCapsLock: return .init(
         userDef: self,

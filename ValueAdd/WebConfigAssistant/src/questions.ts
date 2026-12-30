@@ -477,6 +477,11 @@ namespace VCA {
       // `effectiveSpaceKeyBehaviorAgainstICB` 之說明，及 Phase 294 記錄）——該處置為事主
       // 於 P294 驗收時所明示，助手不為此另做處置（推薦值仍為 `-1`，由執行期自行降級）。
       return { value: null, typing: null, origin: { msnewphonetic: -1, goingime: 2 } };
+    case "kPreferredLetterCaseWhenCpLkIsOn":
+      // **事主 2026-12-31 裁定（Win11 內建微軟新注音實測）**：微軟新注音於 Caps Lock 亮燈時
+      // 採「未按 Shift 輸入大寫、按住 Shift 輸入小寫」，即值 `1`；其餘來源不表態，
+      // 於起始配置回歸唯音出廠預設 `0`（僅按住 Shift 時大寫）。
+      return { value: null, typing: null, origin: { msnewphonetic: 1 } };
     case "kSpecifyShiftSpaceKeyBehavior4CandidateWindow":
       // **本鍵之逐來源規範（事主 2026-10-10 裁定；助手不自作增刪）**：除「全新使用者」外，
       // 各方案一律指名 `true`（＝選項 1「空白鍵 換下一頁，Shift+空白鍵 換選下一個候選字」）。
@@ -711,7 +716,8 @@ namespace VCA {
       "kBeepSoundPreference", "kShouldNotFartInLieuOfBeep",
       "kPhraseEditorAutoReloadExternalModifications", "kShowModeDescriptionOnActivatingServer",
       "kAlwaysShowTooltipTextsHorizontally", "kBypassNonAppleCapsLockHandling",
-      "kShiftEisuToggleOffTogetherWithCapsLock", "kRespectClientAccentColor",
+      "kShiftEisuToggleOffTogetherWithCapsLock",
+      "kPreferredLetterCaseWhenCpLkIsOn", "kRespectClientAccentColor",
     ])));
     seeds.push(seedOf("advanced", "進", "manual/preferences.html", true, questionsForCase(table, [
       "kSecurityHardenedCompositionBuffer", "kAlwaysUsePCBWithElectronBasedClients",

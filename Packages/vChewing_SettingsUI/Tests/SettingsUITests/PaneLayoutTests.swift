@@ -38,6 +38,20 @@ struct PaneLayoutTests {
   }
 
   @Test
+  func testCapsLockLetterCasePreferenceIsInTheBottomBehaviorSection() throws {
+    let key = "kPreferredLetterCaseWhenCpLkIsOn"
+    for pane in [Pane.behaviorUI, .behaviorCocoa] {
+      let text = try String(contentsOf: pane.url, encoding: .utf8)
+      #expect(try occurrences(of: key, in: pane) == 1, "\(key) 於 \(pane) 內之次數不為 1")
+      let keyRange = try #require(text.range(of: "UserDef.\(key)"))
+      let lastExistingRange = try #require(
+        text.range(of: "UserDef.kClassicHaninKeyboardSymbolModeShortcutEnabled")
+      )
+      #expect(keyRange.lowerBound > lastExistingRange.lowerBound, "\(key) 須位於行為設定之最底端")
+    }
+  }
+
+  @Test
   func testInterfaceLanguageStaysInTheGeneralPanes() throws {
     let key = "kAppleLanguages"
     #expect(try occurrences(of: key, in: .generalUI) > 0, "「介面語言」不在「一般設定」（SwiftUI）內")

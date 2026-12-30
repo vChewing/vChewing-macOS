@@ -63,6 +63,7 @@
   "AlsoConfirmAssociatedCandidatesByEnter": true,
   "KeepReadingUponCompositionError": false,
   "BypassNonAppleCapsLockHandling": false,
+  "PreferredLetterCaseWhenCpLkIsOn": 1,
   "ShiftEisuToggleOffTogetherWithCapsLock": true,
   "TogglingAlphanumericalModeWithLShift": true,
   "TogglingAlphanumericalModeWithRShift": true,

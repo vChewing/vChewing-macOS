@@ -20,6 +20,7 @@
   "SpecifyShiftSpaceKeyBehavior4CandidateWindow": true,
   "UseSCPCTypingMode": false,
   "AlsoConfirmAssociatedCandidatesByEnter": false,
+  "PreferredLetterCaseWhenCpLkIsOn": 0,
   "TogglingAlphanumericalModeWithLShift": true,
   "TogglingAlphanumericalModeWithRShift": true,
   "ClassicHaninKeyboardSymbolModeShortcutEnabled": false,

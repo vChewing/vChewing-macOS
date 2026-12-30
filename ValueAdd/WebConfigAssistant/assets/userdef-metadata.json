@@ -1,5 +1,5 @@
 {
-  "count" : 132,
+  "count" : 133,
   "entries" : [
     {
       "default" : false,
@@ -3170,6 +3170,72 @@
       "range" : null,
       "rawValue" : "BypassNonAppleCapsLockHandling",
       "type" : "bool"
+    },
+    {
+      "default" : 0,
+      "defaultsType" : "integer",
+      "exchangeBlacklisted" : false,
+      "key" : "kPreferredLetterCaseWhenCpLkIsOn",
+      "labels" : {
+        "en" : {
+          "description" : "Choose the letter case while Caps Lock is on. The default matches vChewing's long-standing behavior (lowercase without Shift, uppercase with Shift). The Microsoft New Phonetic convention is uppercase without Shift and lowercase with Shift; the always-uppercase choice ignores Shift.\nNote: On macOS 10.12 and later, this only takes effect if you turn off “Use the Caps Lock key to switch to and from ABC” in System Settings, or hold the Caps Lock key for 1.5 seconds before releasing it; on macOS 10.9–10.11 it always takes effect.",
+          "shortTitle" : "Letter case while Caps Lock is on"
+        },
+        "ja" : {
+          "description" : "Caps Lock 点灯中に英字キーを押した時の大小文字を指定します。既定値は唯音入力アプリの従来からの動作（Shift キーなしで小文字、Shift キーを押しながらで大文字）です。Microsoft New Phonetic の習慣は Shift キーなしで大文字、Shift キーを押しながらで小文字です。常に大文字を選ぶと Shift キーの状態を問いません。\n注：macOS 10.12 以降では、システム設定で「Caps LockキーでABC入力ソースと切り替える」をオフにするか、Caps Lock キーを 1.5 秒間押し続けてから離さない限り、本項目は有効になりません。macOS 10.9〜10.11 では常に有効です。",
+          "shortTitle" : "Caps Lock 点灯中の英字の大小文字"
+        },
+        "zh-Hans" : {
+          "description" : "决定 Caps Lock 灯亮时，字母键在按键修饰状态下的大小写。预设值为唯音长年的行为（未按 Shift 键输入小写、按住 Shift 键输入大写）；「仅在未按 Shift 键时输入大写」比照微软新注音的习惯；「一律输入大写」则不计 Shift 状态。\n注：macOS 10.12 起，需先于系统设定停用「使用大写锁定键或中英键来切换『ABC』及目前的输入方式」，或按住 Caps Lock 键 1.5 秒再松开，本项才会生效；macOS 10.9 至 10.11 则始终生效。",
+          "shortTitle" : "Caps Lock 灯亮时的字母大小写"
+        },
+        "zh-Hant" : {
+          "description" : "決定 Caps Lock 亮燈時，字母鍵在按鍵修飾狀態下的大小寫。預設值為唯音長年的行為（未按 Shift 鍵輸入小寫、按住 Shift 鍵輸入大寫）；「僅在未按 Shift 鍵時輸入大寫」比照微軟新注音的習慣；「一律輸入大寫」則不計 Shift 狀態。\n註：macOS 10.12 起，需先於系統設定停用「使用大寫鎖定鍵或中英鍵來切換『ABC』及目前的輸入方式」，或按住 Caps Lock 鍵 1.5 秒再鬆開，本項才會生效；macOS 10.9 至 10.11 則始終生效。",
+          "shortTitle" : "Caps Lock 亮燈時的字母大小寫"
+        }
+      },
+      "metadataPending" : false,
+      "metadataPendingReason" : "none",
+      "minimumOS" : 10.9,
+      "options" : [
+        {
+          "i18nKey" : "i18n:UserDef.kPreferredLetterCaseWhenCpLkIsOn.option.0",
+          "labels" : {
+            "en" : "Only uppercase when Shift key is being held",
+            "ja" : "Shift キーを押している時だけ大文字",
+            "zh-Hans" : "仅在按住 Shift 键时输入大写",
+            "zh-Hant" : "僅在按住 Shift 鍵時輸入大寫"
+          },
+          "value" : 0
+        },
+        {
+          "i18nKey" : "i18n:UserDef.kPreferredLetterCaseWhenCpLkIsOn.option.1",
+          "labels" : {
+            "en" : "Only uppercase when Shift key is not being held",
+            "ja" : "Shift キーを押していない時だけ大文字",
+            "zh-Hans" : "仅在未按 Shift 键时输入大写",
+            "zh-Hant" : "僅在未按 Shift 鍵時輸入大寫"
+          },
+          "value" : 1
+        },
+        {
+          "i18nKey" : "i18n:UserDef.kPreferredLetterCaseWhenCpLkIsOn.option.2",
+          "labels" : {
+            "en" : "Always uppercase",
+            "ja" : "常に大文字",
+            "zh-Hans" : "一律输入大写",
+            "zh-Hant" : "一律輸入大寫"
+          },
+          "value" : 2
+        }
+      ],
+      "optionsKind" : "labels",
+      "range" : [
+        0,
+        2
+      ],
+      "rawValue" : "PreferredLetterCaseWhenCpLkIsOn",
+      "type" : "integer"
     },
     {
       "default" : true,

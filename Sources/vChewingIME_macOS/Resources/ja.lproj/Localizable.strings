@@ -677,6 +677,11 @@
 "i18n:UserDef.kPinyinTypingEnabled.shortTitle" = "弁音/注音タイピングモード";
 "i18n:UserDef.kPopupCompositionBufferTextSize.description" = "吹き出し入力緩衝列のフォントサイズを指定します。";
 "i18n:UserDef.kPopupCompositionBufferTextSize.shortTitle" = "吹き出し入力緩衝列の字号:";
+"i18n:UserDef.kPreferredLetterCaseWhenCpLkIsOn.description" = "Caps Lock 点灯中に英字キーを押した時の大小文字を指定します。既定値は唯音入力アプリの従来からの動作（Shift キーなしで小文字、Shift キーを押しながらで大文字）です。Microsoft New Phonetic の習慣は Shift キーなしで大文字、Shift キーを押しながらで小文字です。常に大文字を選ぶと Shift キーの状態を問いません。\n注：macOS 10.12 以降では、システム設定で「Caps LockキーでABC入力ソースと切り替える」をオフにするか、Caps Lock キーを 1.5 秒間押し続けてから離さない限り、本項目は有効になりません。macOS 10.9〜10.11 では常に有効です。";
+"i18n:UserDef.kPreferredLetterCaseWhenCpLkIsOn.option.0" = "Shift キーを押している時だけ大文字";
+"i18n:UserDef.kPreferredLetterCaseWhenCpLkIsOn.option.1" = "Shift キーを押していない時だけ大文字";
+"i18n:UserDef.kPreferredLetterCaseWhenCpLkIsOn.option.2" = "常に大文字";
+"i18n:UserDef.kPreferredLetterCaseWhenCpLkIsOn.shortTitle" = "Caps Lock 点灯中の英字の大小文字";
 "i18n:UserDef.kPreferredRevolverForceLevel.description" = "v4.5.4より「軽きお回し」保護機能を導入しました。キーボードショートカット（Space/Tab等）でその場での候補切り替え（お回し）を行う際、複数音節の候補が現在のカーソル位置以外で「既に手動選択された文字」を上書きしてしまう場合は、その候補をスキップし、選択内容が不意に書き換えられたり影響を受けたりするのを防ぎます。これにより、一文字ずつ丁寧に選字する方が、後方の文字を切り替えても前方の選択内容が維持されます。この機能は候補窓による選択には影響しません。";
 "i18n:UserDef.kPreferredRevolverForceLevel.option.0" = "常に強きお回しを使用 (候補優先)";
 "i18n:UserDef.kPreferredRevolverForceLevel.option.1" = "(Shift+)Space時のみ軽きお回しを使用";

@@ -240,6 +240,12 @@ extension SettingsPanesCocoa {
             prefUITab: .tabBehavior
           )
         }?.boxed()
+        NSStackView.buildSection(width: contentWidth) {
+          UserDef.kPreferredLetterCaseWhenCpLkIsOn.renderCocoa(
+            fixWidth: contentWidth,
+            prefUITab: .tabBehavior
+          )
+        }?.boxed()
         NSView().makeSimpleConstraint(.height, relation: .equal, value: NSFont.systemFontSize)
       }
     }

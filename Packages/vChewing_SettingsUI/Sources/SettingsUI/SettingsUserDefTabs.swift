@@ -71,6 +71,7 @@ public enum SettingsUserDefTabs {
     .kNumPadCharInputBehavior: [.tabBehavior],
     .kPhraseReplacementEnabled: [.tabDictionary],
     .kPopupCompositionBufferTextSize: [.tabCandidates],
+    .kPreferredLetterCaseWhenCpLkIsOn: [.tabBehavior],
     .kPreferredRevolverForceLevel: [.tabBehavior],
     .kReadingNarrationCoverage: [.tabGeneral],
     .kReducePOMLifetimeToNoMoreThan12Hours: [.tabDictionary],

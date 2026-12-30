@@ -217,7 +217,7 @@ extension LibVanguardTestsRoot.InputHandlerTests.Session {
     #expect(hintUI.status.shownDuration == 0.7)
   }
 
-  /// 啟用、非英數、Caps Lock 亮燈時提示須用 asciiCpLk 專屬 key（此際字母鍵可直接敲小寫英數）。
+  /// 啟用、非英數、Caps Lock 亮燈時提示須用 asciiCpLk 專屬 key（此際字母鍵可直接敲英數）。
   @Test("SS-Lifecycle-008 Mode description hint shown upon activation with Caps Lock lit")
   func test_SS_Lifecycle_008_ModeDescriptionHintShownUponActivationWithCapsLockLit() throws {
     let originalPref = testHandler.prefs.showModeDescriptionOnActivatingServer
@@ -531,6 +531,58 @@ extension LibVanguardTestsRoot.InputHandlerTests.Session {
     #expect(!testSession.adoptClientAddr(addrB))
 
     testSession.inputControllerAssignedAddr = nil
+  }
+
+  /// 回歸：三態大小寫偏好於動態鍵盤佈局下（自帶 Ukelele 佈局將 Caps Lock 單獨亮燈映為小寫）
+  /// 皆由唯音直接遞交，不得因放行而遞交佈局的小寫。
+  @Test("SS-Lifecycle-017 Caps Lock letter case preference under dynamic keyboard layout")
+  func test_SS_Lifecycle_017_CapsLockLetterCasePreferenceUnderDynamicKeyboardLayout() throws {
+    let env = try #require(testEnv)
+    let originalPref = testHandler.prefs.preferredLetterCaseWhenCpLkIsOn
+    let originalDynamic = env.host.isDynamicBasicKeyboardLayoutEnabled
+    defer {
+      testHandler.prefs.preferredLetterCaseWhenCpLkIsOn = originalPref
+      env.host.isDynamicBasicKeyboardLayoutEnabled = originalDynamic
+      testSession.resetInputHandler(forceComposerCleanup: true)
+      testClientProxy.clear()
+    }
+    env.host.isDynamicBasicKeyboardLayoutEnabled = { true }
+    testSession.resetInputHandler(forceComposerCleanup: true)
+
+    // 模擬自帶 Ukelele 佈局：Caps Lock 亮燈單獨輸出小寫；Caps Lock＋Shift 輸出大寫。
+    let capsLockLetter = KBEvent.KeyEventData(
+      flags: .capsLock,
+      chars: "a",
+      charsSansModifiers: "a",
+      keyCode: mapKeyCodesANSIForTests["a"] ?? 0
+    )
+    let capsLockShiftLetter = KBEvent.KeyEventData(
+      flags: [.capsLock, .shift],
+      chars: "A",
+      charsSansModifiers: "a",
+      keyCode: mapKeyCodesANSIForTests["a"] ?? 0
+    )
+
+    let expectations: [(value: Int, withoutShift: String, withShift: String)] = [
+      (0, "a", "A"),
+      (1, "A", "a"),
+      (2, "A", "A"),
+    ]
+    for expected in expectations {
+      testHandler.prefs.preferredLetterCaseWhenCpLkIsOn = expected.value
+      testClientProxy.clear()
+      press(capsLockLetter)
+      #expect(
+        testClientProxy.toString() == expected.withoutShift,
+        "value \(expected.value) without Shift"
+      )
+      testClientProxy.clear()
+      press(capsLockShiftLetter)
+      #expect(
+        testClientProxy.toString() == expected.withShift,
+        "value \(expected.value) with Shift"
+      )
+    }
   }
 
   // MARK: - Test harness

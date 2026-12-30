@@ -488,4 +488,54 @@ extension LibVanguardTestsRoot.InputHandlerTests {
     )
     #expect(!testSession.state.markedRange.isEmpty)
   }
+
+  /// Caps Lock 亮燈時之字母大小寫三態（0 僅按 Shift 時大寫、1 僅未按 Shift 時大寫、2 一律大寫）
+  /// 皆由唯音直接遞交。
+  @Test("IH-InputMode-010 Caps Lock letter case preference")
+  func test_IH_InputMode_010_CapsLockLetterCasePreference() throws {
+    guard let testHandler, let testSession else {
+      Issue.record("testHandler and testSession at least one of them is nil.")
+      return
+    }
+    let saved = testHandler.prefs.preferredLetterCaseWhenCpLkIsOn
+    defer {
+      testHandler.prefs.preferredLetterCaseWhenCpLkIsOn = saved
+      testSession.resetInputHandler(forceComposerCleanup: true)
+    }
+
+    #expect(testHandler.prefs.preferredLetterCaseWhenCpLkIsOn == 0)
+    let capsLockLetter = KBEvent.KeyEventData(
+      flags: .capsLock,
+      chars: "A",
+      charsSansModifiers: "a",
+      keyCode: mapKeyCodesANSIForTests["a"] ?? 0
+    )
+    let capsLockShiftLetter = KBEvent.KeyEventData(
+      flags: [.capsLock, .shift],
+      chars: "a",
+      charsSansModifiers: "a",
+      keyCode: mapKeyCodesANSIForTests["a"] ?? 0
+    )
+
+    let expectations: [(value: Int, withoutShift: String, withShift: String)] = [
+      (0, "a", "A"),
+      (1, "A", "a"),
+      (2, "A", "A"),
+    ]
+    for expected in expectations {
+      testHandler.prefs.preferredLetterCaseWhenCpLkIsOn = expected.value
+      testSession.recentCommissions.removeAll()
+      #expect(testHandler.triageInput(event: capsLockLetter.asEvent))
+      #expect(
+        testSession.recentCommissions.last == expected.withoutShift,
+        "value \(expected.value) without Shift"
+      )
+      testSession.recentCommissions.removeAll()
+      #expect(testHandler.triageInput(event: capsLockShiftLetter.asEvent))
+      #expect(
+        testSession.recentCommissions.last == expected.withShift,
+        "value \(expected.value) with Shift"
+      )
+    }
+  }
 }

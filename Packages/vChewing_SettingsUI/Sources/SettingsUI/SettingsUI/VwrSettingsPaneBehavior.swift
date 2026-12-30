@@ -122,6 +122,10 @@
         Section {
           UserDef.kClassicHaninKeyboardSymbolModeShortcutEnabled.renderUI()
         }
+
+        Section {
+          UserDef.kPreferredLetterCaseWhenCpLkIsOn.renderUI()
+        }
       }.formStyled()
         .frame(
           minWidth: CtlSettingsUI.formWidth,

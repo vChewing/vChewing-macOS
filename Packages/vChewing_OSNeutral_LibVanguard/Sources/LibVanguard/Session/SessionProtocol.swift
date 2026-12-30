@@ -430,7 +430,8 @@ extension SessionProtocol {
   /// 供 `InputSession.setValue(_:forTag:)` 在 hidePalettes 之後偵測並重發）；② 以
   /// `ui?.statusUI` 顯示（實際 show 延後至主執行緒下一拍，排在 activation 序列中可能
   /// 已入隊的 close-all 之後）。分支：英數模式→`…ascii`；Caps Lock 亮燈且未關閉唯音
-  /// 內建 Caps Lock 處理→`…asciiCpLk`（此際字母鍵可直接敲出英數小寫）；其餘→
+  /// 內建 Caps Lock 處理→`…asciiCpLk`（此際字母鍵可直接敲出英數，大小寫依
+  /// `preferredLetterCaseWhenCpLkIsOn` 與 Shift 狀態而定）；其餘→
   /// `typingMode` key。訊息滯留 0.7 秒。
   ///
   /// 一過性輸入方法（內碼／漢音鍵盤符號／羅馬數字等）僅存活於單次按鍵事件處理，每次

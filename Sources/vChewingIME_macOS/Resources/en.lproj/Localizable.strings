@@ -677,6 +677,11 @@
 "i18n:UserDef.kPinyinTypingEnabled.shortTitle" = "Pinyin/Zhuyin Typing Mode";
 "i18n:UserDef.kPopupCompositionBufferTextSize.description" = "Adjust the font size of the popup composition buffer.";
 "i18n:UserDef.kPopupCompositionBufferTextSize.shortTitle" = "Popup Composition Buffer Font Size:";
+"i18n:UserDef.kPreferredLetterCaseWhenCpLkIsOn.description" = "Choose the letter case while Caps Lock is on. The default matches vChewing's long-standing behavior (lowercase without Shift, uppercase with Shift). The Microsoft New Phonetic convention is uppercase without Shift and lowercase with Shift; the always-uppercase choice ignores Shift.\nNote: On macOS 10.12 and later, this only takes effect if you turn off “Use the Caps Lock key to switch to and from ABC” in System Settings, or hold the Caps Lock key for 1.5 seconds before releasing it; on macOS 10.9–10.11 it always takes effect.";
+"i18n:UserDef.kPreferredLetterCaseWhenCpLkIsOn.option.0" = "Only uppercase when Shift key is being held";
+"i18n:UserDef.kPreferredLetterCaseWhenCpLkIsOn.option.1" = "Only uppercase when Shift key is not being held";
+"i18n:UserDef.kPreferredLetterCaseWhenCpLkIsOn.option.2" = "Always uppercase";
+"i18n:UserDef.kPreferredLetterCaseWhenCpLkIsOn.shortTitle" = "Letter case while Caps Lock is on";
 "i18n:UserDef.kPreferredRevolverForceLevel.description" = "Introduced in v4.5.4, \"Weak-Revolve\" is a protection mechanism for in-place revolving via keyboard shortcuts (e.g., Space/Tab). If a multi-syllable candidate would overwrite manually selected characters outside the current cursor position, it is skipped to prevent previous selections from being unexpectedly affected. This is especially useful for users who prefer \"character-by-character\" selection, ensuring that prior overrides remain intact while revolving subsequent text. This does not affect selections made via the candidate window.";
 "i18n:UserDef.kPreferredRevolverForceLevel.option.0" = "Always use Strong Revolve (Prioritize Result)";
 "i18n:UserDef.kPreferredRevolverForceLevel.option.1" = "Use Weak-Revolve only for (Shift+)Space";

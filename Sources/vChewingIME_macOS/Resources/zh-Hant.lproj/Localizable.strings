@@ -677,6 +677,11 @@
 "i18n:UserDef.kPinyinTypingEnabled.shortTitle" = "拼音/注音打字模式";
 "i18n:UserDef.kPopupCompositionBufferTextSize.description" = "調整浮動組字窗的字型大小。";
 "i18n:UserDef.kPopupCompositionBufferTextSize.shortTitle" = "浮動組字窗字號:";
+"i18n:UserDef.kPreferredLetterCaseWhenCpLkIsOn.description" = "決定 Caps Lock 亮燈時，字母鍵在按鍵修飾狀態下的大小寫。預設值為唯音長年的行為（未按 Shift 鍵輸入小寫、按住 Shift 鍵輸入大寫）；「僅在未按 Shift 鍵時輸入大寫」比照微軟新注音的習慣；「一律輸入大寫」則不計 Shift 狀態。\n註：macOS 10.12 起，需先於系統設定停用「使用大寫鎖定鍵或中英鍵來切換『ABC』及目前的輸入方式」，或按住 Caps Lock 鍵 1.5 秒再鬆開，本項才會生效；macOS 10.9 至 10.11 則始終生效。";
+"i18n:UserDef.kPreferredLetterCaseWhenCpLkIsOn.option.0" = "僅在按住 Shift 鍵時輸入大寫";
+"i18n:UserDef.kPreferredLetterCaseWhenCpLkIsOn.option.1" = "僅在未按 Shift 鍵時輸入大寫";
+"i18n:UserDef.kPreferredLetterCaseWhenCpLkIsOn.option.2" = "一律輸入大寫";
+"i18n:UserDef.kPreferredLetterCaseWhenCpLkIsOn.shortTitle" = "Caps Lock 亮燈時的字母大小寫";
 "i18n:UserDef.kPreferredRevolverForceLevel.description" = "自 v4.5.4 版起引入「弱輪替」保護機制：當您使用鍵盤熱鍵（如 Space/Tab）進行就地輪替時，若目標為多音節候選、且其範圍會覆蓋到「非當前游標位置」且「已被您手動選定」的字詞時，系統將跳過該候選，以防止已選定的內容受到意外影響。此功能特別適合習慣「一個字一個字地選字」的使用者，能確保您在修正後方字詞時，前方已選定的內容依然穩固。此設定不影響選字窗的選字行為。";
 "i18n:UserDef.kPreferredRevolverForceLevel.option.0" = "一律使用強輪替 (優先候選結果)";
 "i18n:UserDef.kPreferredRevolverForceLevel.option.1" = "僅在 (Shift+)Space 輪替時啟用弱輪替";

@@ -79,6 +79,7 @@ public protocol PrefMgrProtocol {
   var numPadCharInputBehavior: Int { get set }
   var shiftEisuToggleOffTogetherWithCapsLock: Bool { get set }
   var bypassNonAppleCapsLockHandling: Bool { get set }
+  var preferredLetterCaseWhenCpLkIsOn: Int { get set }
   var togglingAlphanumericalModeWithLShift: Bool { get set }
   var togglingAlphanumericalModeWithRShift: Bool { get set }
   var consolidateContextOnCandidateSelection: Bool { get set }

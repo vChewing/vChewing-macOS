@@ -649,6 +649,39 @@ test('起始配置：選字窗內之空白鍵除「全新使用者」外皆屬�
   }
 });
 
+test('題庫：Caps Lock 亮燈時之大小寫三態——僅微軟新注音指名 1（事主 2026-12-31 裁定）', function () {
+  const { VCA } = loadCore();
+  const key = 'kPreferredLetterCaseWhenCpLkIsOn';
+  const question = VCA.allQuestionsFor({ origin: 'newbie', typing: 'unsure' }, null)
+    .filter(function (q) { return q.id === key; })[0];
+  assert.ok(question, '題庫應有 ' + key + ' 一題');
+  assert.strictEqual(question.entry.type, 'integer');
+  assert.strictEqual(question.entry['default'], 0, '該鍵之出廠預設值應為 0');
+  assert.deepStrictEqual(question.entry.range, [0, 2]);
+  assert.deepStrictEqual(question.choices.map(function (c) { return c.value; }), [0, 1, 2]);
+  for (const origin of ALL_ORIGIN) {
+    for (const typing of ALL_TYPING) {
+      const expected = origin === 'msnewphonetic' ? 1 : null;
+      assert.strictEqual(
+        VCA.effectiveRecommended(question, { origin: origin, typing: typing }), expected,
+        origin + '/' + typing + ' 之 Caps Lock 大小寫推薦值不符裁定');
+    }
+  }
+  for (const origin of ALL_ORIGIN) {
+    const starter = VCA.starterFor({ origin: origin, typing: 'unsure' }, 2700);
+    assert.ok(starter.keys.indexOf(key.slice(1)) >= 0, origin + ' 之起始配置應含該鍵（封閉性）');
+    if (origin === 'msnewphonetic') {
+      assert.strictEqual(starter.values[key.slice(1)], 1, '微軟新注音應指名 1');
+      assert.ok(starter.namedKeys.indexOf(key.slice(1)) >= 0, '微軟新注音應指名該鍵');
+      assert.strictEqual(starter.resetKeys.indexOf(key.slice(1)), -1, '微軟新注音不應將該鍵列入回歸段');
+    } else {
+      assert.strictEqual(starter.values[key.slice(1)], 0, origin + ' 應回歸出廠預設 0');
+      assert.strictEqual(starter.namedKeys.indexOf(key.slice(1)), -1, origin + ' 不應指名該鍵');
+      assert.ok(starter.resetKeys.indexOf(key.slice(1)) >= 0, origin + ' 之該鍵應列於回歸段');
+    }
+  }
+});
+
 test('題庫：選字鍵之逐來源預設值（事主 2026-09-25 裁定）', function () {
   const { VCA } = loadCore();
   // 事主之清單：微軟新注音／ㄅ半／小麥注音／奇摩／OpenVanilla／自然／華碩 ⇒ 123456789；

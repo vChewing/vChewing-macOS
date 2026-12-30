@@ -1981,7 +1981,9 @@ extension InputHandlerProtocol {
   // MARK: - 處理 Caps Lock 與英數輸入模式（Caps Lock and Alphanumerical mode）
 
   /// 處理 Caps Lock 與英數模式：Caps Lock 亮燈時，字母鍵改以 ASCII 遞交。
-  /// 這裡的處理仍舊有用，不然 Caps Lock 英文模式無法直接鍵入小寫字母。
+  /// 這裡的處理仍舊有用，不然 Caps Lock 英文模式無法直接鍵入字母。
+  /// Caps Lock 亮燈時的大小寫由 `preferredLetterCaseWhenCpLkIsOn` 決定：
+  /// 0 僅按住 Shift 時大寫、1 僅未按 Shift 時大寫、2 一律大寫。
   /// - Parameter input: 輸入訊號。
   /// - Returns: 已攔截者回 `true`／`false`；`nil` 表示本函式不處理、交回呼叫端分診。
   func handleCapsLockAndAlphanumericalMode(input: InputSignalProtocol) -> Bool? {
@@ -1993,22 +1995,21 @@ extension InputHandlerProtocol {
     // 以免沿用上一個客體留下的殘留狀態。
     session.switchState(State.ofEmpty())
 
-    // Shift 已由系統處理大寫；此處不再攔截，讓按鍵直接落到客體。
-    var shiftCapsLockHandling = input.isUpperCaseASCIILetterKey && session.isASCIIMode
-    shiftCapsLockHandling = shiftCapsLockHandling || handleCapsLock && input.isShiftHeld
-    guard !shiftCapsLockHandling else { return false }
-
-    // 由 Shift 切換而來的英數模式，其按鍵不再由本函式接手。
-    if session.isASCIIMode, !handleCapsLock { return false }
+    guard handleCapsLock else { return false }
 
     // ASCII 控制字元不經 insertText:replacementRange: 遞交：
     // 部分客體會拒絕非列印字元，故直接放行。
     if input.isASCII, !input.charCode.isPrintableASCII { return false }
 
-    // 其餘內容一律以小寫遞交：Caps Lock 亮燈但未按 Shift 時，
-    // 使用者期待的是小寫英數，而非系統預設的大寫。
-    session.switchState(State.ofCommitting(textToCommit: input.text.lowercased()))
-
+    // 依偏好直接遞交大小寫；不得放行給客體：
+    // 自帶之 Ukelele 佈局將 Caps Lock 單獨亮燈映為小寫，放行只會遞交小寫。
+    let prefersUppercase: Bool = switch prefs.preferredLetterCaseWhenCpLkIsOn {
+    case 1: !input.isShiftHeld
+    case 2: true
+    default: input.isShiftHeld
+    }
+    let textToCommit = prefersUppercase ? input.text.uppercased() : input.text.lowercased()
+    session.switchState(State.ofCommitting(textToCommit: textToCommit))
     return true
   }
 

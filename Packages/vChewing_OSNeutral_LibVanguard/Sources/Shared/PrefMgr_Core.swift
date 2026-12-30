@@ -94,6 +94,7 @@ public final class PrefMgr: PrefMgrProtocol, Sendable {
     _numPadCharInputBehavior.store = store
     _shiftEisuToggleOffTogetherWithCapsLock.store = store
     _bypassNonAppleCapsLockHandling.store = store
+    _preferredLetterCaseWhenCpLkIsOn.store = store
     _consolidateContextOnCandidateSelection.store = store
     _preferredRevolverForceLevel.store = store
     _hardenVerticalPunctuations.store = store
@@ -393,6 +394,9 @@ public final class PrefMgr: PrefMgrProtocol, Sendable {
 
   @AppProperty(userDef: .kBypassNonAppleCapsLockHandling)
   public var bypassNonAppleCapsLockHandling: Bool
+
+  @AppProperty(userDef: .kPreferredLetterCaseWhenCpLkIsOn)
+  public var preferredLetterCaseWhenCpLkIsOn: Int
 
   @AppProperty(userDef: .kConsolidateContextOnCandidateSelection)
   public var consolidateContextOnCandidateSelection: Bool
@@ -715,6 +719,9 @@ extension PrefMgr {
     }
     if ![0, 1, 2, 3, 4].contains(upperCaseLetterKeyBehavior) {
       upperCaseLetterKeyBehavior = 0
+    }
+    if !(0 ... 2).contains(preferredLetterCaseWhenCpLkIsOn) {
+      preferredLetterCaseWhenCpLkIsOn = 0
     }
     if ![0, 1, 2].contains(readingNarrationCoverage) {
       readingNarrationCoverage = 0
