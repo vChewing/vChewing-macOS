@@ -50,6 +50,18 @@ struct DraftManifestTests {
     #expect(m2.contextRunes == 64)
     #expect(m2.maxSyllables == 63)
 
+    let v3 = DOTFSupportTestsData.pksmTestdataURL
+      .appendingPathComponent("synthetic-v3-q4.pksm")
+    let m3 = try buildDraftManifest(
+      targetPath: v3.path,
+      baseDir: DOTFSupportTestsData.resourceRootURL.path
+    )
+    #expect(m3.identifier == "org.vchewing.rerank.pksm.draft")
+    #expect(m3.contextRunes == 128)
+    #expect(m3.minSyllables == 1)
+    #expect(m3.maxSyllables == 64)
+    #expect(m3.modelCRC32.count == 8)
+
     let output = FileManager.default.temporaryDirectory
       .appendingPathComponent("manifest-\(UUID().uuidString).json")
     defer { try? FileManager.default.removeItem(at: output) }

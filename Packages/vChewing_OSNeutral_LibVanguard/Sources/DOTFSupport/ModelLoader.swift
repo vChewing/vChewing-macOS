@@ -11,10 +11,10 @@ func loadModel(modelPath _: String, data: Data) throws -> ModelScorer {
     return try DOTFModel(data: data)
   }
   if bytes.count >= 8,
-     ["PKSM0001", "PKSM0002"].contains(String(bytes: bytes[0 ..< 8], encoding: .ascii) ?? "") {
+     ["PKSM0001", "PKSM0002", "PKSM0003"].contains(String(bytes: bytes[0 ..< 8], encoding: .ascii) ?? "") {
     return try PKSMModel(data: data)
   }
   throw makeError(
-    "model: unsupported format (expected DOTF0001 or PKSM0001/0002)"
+    "model: unsupported format (expected DOTF0001 or PKSM0001/0002/0003)"
   )
 }

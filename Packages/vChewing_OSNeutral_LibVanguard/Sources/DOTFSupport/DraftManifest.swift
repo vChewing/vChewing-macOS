@@ -67,7 +67,7 @@ func buildDraftManifest(targetPath: String, baseDir: String) throws -> RerankMan
   let magic = String(bytes: bytes, encoding: .ascii) ?? ""
   if magic == "DOTF0001" {
     m.identifier = "org.vchewing.rerank.dotf.draft"
-  } else if magic == "PKSM0001" || magic == "PKSM0002" {
+  } else if magic == "PKSM0001" || magic == "PKSM0002" || magic == "PKSM0003" {
     let info: PKSMConfig
     do {
       info = try PKSMModel.inspect(data: raw)
@@ -80,7 +80,7 @@ func buildDraftManifest(targetPath: String, baseDir: String) throws -> RerankMan
     m.maxSyllables = min(max(info.context - 1, 1), 64)
   } else {
     throw makeError(
-      "draft manifest: unsupported model format (expected DOTF0001 or PKSM0001/0002)"
+      "draft manifest: unsupported model format (expected DOTF0001 or PKSM0001/0002/0003)"
     )
   }
   do {

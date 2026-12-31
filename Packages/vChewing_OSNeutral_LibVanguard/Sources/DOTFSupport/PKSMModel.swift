@@ -6,7 +6,7 @@ import Foundation
 
 // MARK: - PKSMConfig
 
-/// Parsed PKSM0001 / PKSM0002 header fields in host byte order.
+/// Parsed PKSM0001 / PKSM0002 / PKSM0003 header fields in host byte order.
 public struct PKSMConfig: Equatable, Sendable {
   // MARK: Lifecycle
 
@@ -48,6 +48,7 @@ public struct PKSMConfig: Equatable, Sendable {
 
 private let pksmMagicV1 = Array("PKSM0001".utf8)
 private let pksmMagicV2 = Array("PKSM0002".utf8)
+private let pksmMagicV3 = Array("PKSM0003".utf8)
 private let pksmClsID = 2
 private let pksmSepID = 3
 private let pksmUnkID = 1
@@ -59,7 +60,9 @@ private let pksmMaxVocab = 1 << 20
 private let pksmMaxLayers = 64
 private let pksmMaxEmbd = 4_096
 private let pksmMaxContext = 4_096
-private let pksmContextPrefixLength = 62
+private let pksmContextPrefixLength = 112
+private let pksmQ4BlockBytes = 18
+private let pksmQ4BlockCols = 32
 private let pksmContextStep = 16
 private let pksmSoftScalars: Set<UInt32> = Set(
   "，、：「」『』（）〈〉《》“”‘’—…·－ 　".unicodeScalars.map(\.value)
@@ -122,19 +125,30 @@ private func pksmValidateDimensions(
   }
 }
 
+// MARK: - PKSMWeightKind
+
+private enum PKSMWeightKind {
+  case fp16
+  case f32
+  case int8
+  case q4
+}
+
 // MARK: - PKSMCursor
 
 private struct PKSMCursor {
+  // MARK: Internal
+
   let bytes: [UInt8]
   var offset: Int
-  let int8Matrices: Bool
+  let floatFields: Bool
 
   mutating func vector(_ count: Int) throws -> [Float] {
     guard count >= 0 else { throw makeError("pksm: negative tensor size") }
     var out = [Float](repeating: 0, count: count)
     for i in 0 ..< count {
       let value: Float
-      if int8Matrices {
+      if floatFields {
         value = try readF32()
       } else {
         value = pksmHalfToFloat(try readHalf())
@@ -145,28 +159,16 @@ private struct PKSMCursor {
     return out
   }
 
-  mutating func matrix(rows: Int, cols: Int) throws -> [Float] {
+  mutating func matrix(rows: Int, cols: Int, kind: PKSMWeightKind) throws -> [Float] {
     guard rows >= 0, cols >= 0 else { throw makeError("pksm: negative tensor shape") }
-    let count = rows * cols
-    if !int8Matrices {
-      return try vector(count)
+    switch kind {
+    case .f32, .fp16:
+      return try vector(rows * cols)
+    case .int8:
+      return try int8Matrix(rows: rows, cols: cols)
+    case .q4:
+      return try q4Matrix(rows: rows, cols: cols)
     }
-    var scales = [Float](repeating: 0, count: rows)
-    for i in 0 ..< rows {
-      let scale = try readF32()
-      guard scale.isFinite else { throw makeError("pksm: non-finite int8 scale") }
-      scales[i] = scale
-    }
-    var out = [Float](repeating: 0, count: count)
-    for row in 0 ..< rows {
-      let scale = scales[row]
-      for col in 0 ..< cols {
-        let value = Float(try readInt8()) * scale
-        guard value.isFinite else { throw makeError("pksm: non-finite dequantized weight") }
-        out[row * cols + col] = value
-      }
-    }
-    return out
   }
 
   mutating func readHalf() throws -> UInt16 {
@@ -188,6 +190,51 @@ private struct PKSMCursor {
     let value = pksmReadF32(bytes, offset)
     offset += 4
     return value
+  }
+
+  // MARK: Private
+
+  private mutating func int8Matrix(rows: Int, cols: Int) throws -> [Float] {
+    let count = rows * cols
+    var scales = [Float](repeating: 0, count: rows)
+    for i in 0 ..< rows {
+      let scale = try readF32()
+      guard scale.isFinite else { throw makeError("pksm: non-finite int8 scale") }
+      scales[i] = scale
+    }
+    var out = [Float](repeating: 0, count: count)
+    for row in 0 ..< rows {
+      let scale = scales[row]
+      for col in 0 ..< cols {
+        let value = Float(try readInt8()) * scale
+        guard value.isFinite else { throw makeError("pksm: non-finite dequantized weight") }
+        out[row * cols + col] = value
+      }
+    }
+    return out
+  }
+
+  private mutating func q4Matrix(rows: Int, cols: Int) throws -> [Float] {
+    guard cols % pksmQ4BlockCols == 0 else {
+      throw makeError("pksm: q4 matrix width \(cols) is not a multiple of 32")
+    }
+    let groups = cols / pksmQ4BlockCols
+    var out = [Float](repeating: 0, count: rows * cols)
+    for row in 0 ..< rows {
+      for group in 0 ..< groups {
+        let scale = pksmHalfToFloat(try readHalf())
+        guard scale.isFinite else { throw makeError("pksm: non-finite q4 scale") }
+        guard offset + 16 <= bytes.count else { throw makeError("pksm: truncated tensor data") }
+        let base = row * cols + group * pksmQ4BlockCols
+        for i in 0 ..< 16 {
+          let packed = bytes[offset + i]
+          out[base + i] = Float(Int(packed & 0x0F) - 8) * scale
+          out[base + 16 + i] = Float(Int(packed >> 4) - 8) * scale
+        }
+        offset += 16
+      }
+    }
+    return out
   }
 }
 
@@ -211,7 +258,8 @@ private struct PKSMLayer {
 // MARK: - PKSMModel
 
 /// Reader and forward pass for Project Key's sentence model files
-/// (PKSM0001 FP16 and PKSM0002 per-row symmetric INT8).
+/// (PKSM0001 FP16, PKSM0002 per-row symmetric INT8, and PKSM0003
+/// Group-32 symmetric INT4 with per-row INT8 token embeddings).
 /// Scores are returned in log10 probability units.
 public final class PKSMModel: ModelScorer {
   // MARK: Lifecycle
@@ -238,7 +286,8 @@ public final class PKSMModel: ModelScorer {
     let magic = Array(blob[0 ..< 8])
     let isV1 = magic == pksmMagicV1
     let isV2 = magic == pksmMagicV2
-    guard isV1 || isV2 else { throw makeError("pksm: bad magic") }
+    let isV3 = magic == pksmMagicV3
+    guard isV1 || isV2 || isV3 else { throw makeError("pksm: bad magic") }
     let headerSize = isV1 ? 28 : 32
     guard blob.count >= headerSize else { throw makeError("pksm: truncated header") }
     let vocab = Int(pksmReadU32(blob, 8))
@@ -249,7 +298,10 @@ public final class PKSMModel: ModelScorer {
     try pksmValidateDimensions(
       vocab: vocab, layers: layers, heads: heads, embd: embd, context: context
     )
-    let flags = isV2 ? Int(pksmReadU32(blob, 28)) : 0
+    if isV3, embd % pksmQ4BlockCols != 0 {
+      throw makeError("pksm: PKSM0003 requires embd divisible by 32")
+    }
+    let flags = (isV2 || isV3) ? Int(pksmReadU32(blob, 28)) : 0
     guard flags & ~pksmFlagSelfNormalized == 0 else {
       throw makeError("pksm: unsupported flags \(flags)")
     }
@@ -265,14 +317,14 @@ public final class PKSMModel: ModelScorer {
       }
     }
     return PKSMConfig(
-      version: isV2 ? 2 : 1,
+      version: isV3 ? 3 : (isV2 ? 2 : 1),
       vocabSize: vocab, layers: layers, heads: heads, embd: embd,
       context: context, flags: flags, selfNormLogZ: selfNormLogZ
     )
   }
 
   /// Tokenizes the context the way Project Key's LatticeDecoder does:
-  /// last 62 Han characters, soft punctuation dropped, other non-Han runs as
+  /// last 112 Han characters, soft punctuation dropped, other non-Han runs as
   /// one boundary pair `[SEP][CLS]`, then trimmed to fit the longest candidate.
   public func contextTokens(for context: String, longestCandidateLength: Int) -> [Int] {
     let maxTokens = max(0, config.context - 1 - longestCandidateLength)
@@ -400,7 +452,8 @@ public final class PKSMModel: ModelScorer {
     let magic = Array(blob[0 ..< 8])
     let isV1 = magic == pksmMagicV1
     let isV2 = magic == pksmMagicV2
-    guard isV1 || isV2 else { throw makeError("pksm: bad magic") }
+    let isV3 = magic == pksmMagicV3
+    guard isV1 || isV2 || isV3 else { throw makeError("pksm: bad magic") }
     let headerSize = isV1 ? 28 : 32
     guard blob.count >= headerSize else { throw makeError("pksm: truncated header") }
     let vocab = Int(pksmReadU32(blob, 8))
@@ -411,14 +464,17 @@ public final class PKSMModel: ModelScorer {
     try pksmValidateDimensions(
       vocab: vocab, layers: layerCount, heads: heads, embd: embd, context: context
     )
+    if isV3, embd % pksmQ4BlockCols != 0 {
+      throw makeError("pksm: PKSM0003 requires embd divisible by 32")
+    }
     var flags = 0
-    if isV2 {
+    if isV2 || isV3 {
       flags = Int(pksmReadU32(blob, 28))
       guard flags & ~pksmFlagSelfNormalized == 0 else {
         throw makeError("pksm: unsupported flags \(flags)")
       }
     }
-    let int8 = isV2
+    let quantized = isV2 || isV3
     let selfNormalized = (flags & pksmFlagSelfNormalized) != 0
 
     var offset = headerSize
@@ -441,45 +497,55 @@ public final class PKSMModel: ModelScorer {
     }
     offset += codePointBytes
 
-    func elementBytes(_ rows: Int, _ cols: Int, matrix: Bool) throws -> UInt64 {
-      if matrix {
-        if !isV2 {
-          return UInt64(rows) * UInt64(cols) * 2
-        }
+    func elementBytes(_ rows: Int, _ cols: Int, kind: PKSMWeightKind) throws -> UInt64 {
+      switch kind {
+      case .fp16:
+        let count = cols == 0 ? rows : rows * cols
+        return UInt64(count) * 2
+      case .f32:
+        let count = cols == 0 ? rows : rows * cols
+        return UInt64(count) * 4
+      case .int8:
         return UInt64(rows) * 4 + UInt64(rows) * UInt64(cols)
+      case .q4:
+        guard cols % pksmQ4BlockCols == 0 else {
+          throw makeError("pksm: q4 matrix width \(cols) is not a multiple of 32")
+        }
+        return UInt64(rows) * UInt64(cols / pksmQ4BlockCols) * UInt64(pksmQ4BlockBytes)
       }
-      let count = cols == 0 ? rows : rows * cols
-      return UInt64(count) * (isV2 ? 4 : 2)
     }
 
+    let vectorKind: PKSMWeightKind = isV1 ? .fp16 : .f32
+    let matrixKind: PKSMWeightKind = isV3 ? .q4 : (isV2 ? .int8 : .fp16)
+    let embeddingKind: PKSMWeightKind = isV1 ? .fp16 : .int8
     var expected = UInt64(offset)
-    func add(_ rows: Int, _ cols: Int, matrix: Bool) throws {
+    func add(_ rows: Int, _ cols: Int, kind: PKSMWeightKind) throws {
       let (size, overflow) = expected.addingReportingOverflow(
-        try elementBytes(rows, cols, matrix: matrix)
+        try elementBytes(rows, cols, kind: kind)
       )
       guard !overflow, size <= UInt64(pksmMaxFile) else {
         throw makeError("pksm: file length overflow")
       }
       expected = size
     }
-    try add(vocab, embd, matrix: true)
-    try add(context, embd, matrix: false)
+    try add(vocab, embd, kind: embeddingKind)
+    try add(context, embd, kind: vectorKind)
     for _ in 0 ..< layerCount {
-      try add(embd, 0, matrix: false)
-      try add(embd, 0, matrix: false)
-      try add(embd, 3 * embd, matrix: true)
-      try add(3 * embd, 0, matrix: false)
-      try add(embd, embd, matrix: true)
-      try add(embd, 0, matrix: false)
-      try add(embd, 0, matrix: false)
-      try add(embd, 0, matrix: false)
-      try add(embd, 4 * embd, matrix: true)
-      try add(4 * embd, 0, matrix: false)
-      try add(4 * embd, embd, matrix: true)
-      try add(embd, 0, matrix: false)
+      try add(embd, 0, kind: vectorKind)
+      try add(embd, 0, kind: vectorKind)
+      try add(embd, 3 * embd, kind: matrixKind)
+      try add(3 * embd, 0, kind: vectorKind)
+      try add(embd, embd, kind: matrixKind)
+      try add(embd, 0, kind: vectorKind)
+      try add(embd, 0, kind: vectorKind)
+      try add(embd, 0, kind: vectorKind)
+      try add(embd, 4 * embd, kind: matrixKind)
+      try add(4 * embd, 0, kind: vectorKind)
+      try add(4 * embd, embd, kind: matrixKind)
+      try add(embd, 0, kind: vectorKind)
     }
-    try add(embd, 0, matrix: false)
-    try add(embd, 0, matrix: false)
+    try add(embd, 0, kind: vectorKind)
+    try add(embd, 0, kind: vectorKind)
     if selfNormalized {
       let (withTail, overflow) = expected.addingReportingOverflow(4)
       guard !overflow, withTail <= UInt64(pksmMaxFile) else {
@@ -492,23 +558,23 @@ public final class PKSMModel: ModelScorer {
     }
 
     var selfNormLogZ = Float(0)
-    var cursor = PKSMCursor(bytes: blob, offset: offset, int8Matrices: int8)
-    let tokenEmbedding = try cursor.matrix(rows: vocab, cols: embd)
+    var cursor = PKSMCursor(bytes: blob, offset: offset, floatFields: quantized)
+    let tokenEmbedding = try cursor.matrix(rows: vocab, cols: embd, kind: embeddingKind)
     let positionEmbedding = try cursor.vector(context * embd)
     var layers = [PKSMLayer]()
     layers.reserveCapacity(layerCount)
     for _ in 0 ..< layerCount {
       let ln1W = try cursor.vector(embd)
       let ln1B = try cursor.vector(embd)
-      let attnW = try cursor.matrix(rows: embd, cols: 3 * embd)
+      let attnW = try cursor.matrix(rows: embd, cols: 3 * embd, kind: matrixKind)
       let attnB = try cursor.vector(3 * embd)
-      let projW = try cursor.matrix(rows: embd, cols: embd)
+      let projW = try cursor.matrix(rows: embd, cols: embd, kind: matrixKind)
       let projB = try cursor.vector(embd)
       let ln2W = try cursor.vector(embd)
       let ln2B = try cursor.vector(embd)
-      let fcW = try cursor.matrix(rows: embd, cols: 4 * embd)
+      let fcW = try cursor.matrix(rows: embd, cols: 4 * embd, kind: matrixKind)
       let fcB = try cursor.vector(4 * embd)
-      let fcProjW = try cursor.matrix(rows: 4 * embd, cols: embd)
+      let fcProjW = try cursor.matrix(rows: 4 * embd, cols: embd, kind: matrixKind)
       let fcProjB = try cursor.vector(embd)
       layers.append(PKSMLayer(
         ln1W: ln1W, ln1B: ln1B, attnW: attnW, attnB: attnB,
@@ -527,7 +593,7 @@ public final class PKSMModel: ModelScorer {
       throw makeError("pksm: trailing bytes after tensors")
     }
     let config = PKSMConfig(
-      version: isV2 ? 2 : 1,
+      version: isV3 ? 3 : (isV2 ? 2 : 1),
       vocabSize: vocab, layers: layerCount, heads: heads, embd: embd,
       context: context, flags: flags, selfNormLogZ: selfNormLogZ
     )

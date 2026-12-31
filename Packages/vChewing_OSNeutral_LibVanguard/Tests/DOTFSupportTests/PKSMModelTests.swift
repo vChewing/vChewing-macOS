@@ -94,6 +94,38 @@ struct PKSMModelTests {
   }
 
   @Test
+  func testGoldenScoresV3() throws {
+    let rows = try pksmTSVRows("items-pksm-v3.tsv", fields: 4)
+    var groups = [(String, [[String]])]()
+    for row in rows {
+      if let last = groups.last, last.0 == row[0] {
+        groups[groups.count - 1].1.append(row)
+      } else {
+        groups.append((row[0], [row]))
+      }
+    }
+    let models = [
+      ("synthetic-v3-q4.pksm", 2),
+      ("synthetic-v3-q4-selfnorm.pksm", 3),
+    ]
+    for (name, column) in models {
+      let model = try pksmFixtureModel(name)
+      for (context, group) in groups {
+        let candidates = group.map { $0[1] }
+        let got = try model.score(context: context, readingChain: ["ignored"], candidates: candidates)
+        #expect(got.count == candidates.count)
+        for (index, row) in group.enumerated() {
+          let want = try #require(Double(row[column]))
+          #expect(
+            abs(got[index] - want) <= 1e-4,
+            "\(name) context=\(context) candidate=\(row[1]) got=\(got[index]) want=\(want)"
+          )
+        }
+      }
+    }
+  }
+
+  @Test
   func testConfigAndHeaders() throws {
     let v1 = try pksmFixtureModel("synthetic-v1-fp16.pksm")
     #expect(v1.config.version == 1)
@@ -116,6 +148,21 @@ struct PKSMModelTests {
     #expect(selfNorm.config.isSelfNormalized)
     #expect(selfNorm.config.selfNormLogZ.isFinite)
 
+    let v3 = try pksmFixtureModel("synthetic-v3-q4.pksm")
+    #expect(v3.config.version == 3)
+    #expect(v3.config.layers == 2)
+    #expect(v3.config.heads == 2)
+    #expect(v3.config.embd == 32)
+    #expect(v3.config.context == 128)
+    #expect(v3.config.flags == 0)
+    #expect(!v3.config.isSelfNormalized)
+
+    let v3SelfNorm = try pksmFixtureModel("synthetic-v3-q4-selfnorm.pksm")
+    #expect(v3SelfNorm.config.version == 3)
+    #expect(v3SelfNorm.config.flags == 2)
+    #expect(v3SelfNorm.config.isSelfNormalized)
+    #expect(v3SelfNorm.config.selfNormLogZ.isFinite)
+
     let favored = try pksmFixtureModel("synthetic-v1-favored.pksm")
     #expect(favored.config.vocabSize == 9)
     #expect(favored.config.layers == 1)
@@ -127,7 +174,8 @@ struct PKSMModelTests {
   func testHeaderInspection() throws {
     for name in [
       "synthetic-v1-fp16.pksm", "synthetic-v2-int8.pksm",
-      "synthetic-v2-int8-selfnorm.pksm", "synthetic-v1-favored.pksm",
+      "synthetic-v2-int8-selfnorm.pksm", "synthetic-v3-q4.pksm",
+      "synthetic-v3-q4-selfnorm.pksm", "synthetic-v1-favored.pksm",
     ] {
       let data = try pksmFixtureData(name)
       let model = try PKSMModel(data: data)
@@ -163,14 +211,22 @@ struct PKSMModelTests {
       #expect(boundaryPairs == 1)
     }
 
-    let long = String(repeating: "非常的新鮮", count: 15)
-    let tail = String(long.suffix(62))
+    let v3 = try pksmFixtureModel("synthetic-v3-q4.pksm")
+    let long = String(repeating: "非常的新鮮", count: 25)
+    let tail = String(long.suffix(112))
     #expect(
-      model.contextTokens(for: long, longestCandidateLength: 0)
-        == model.contextTokens(for: tail, longestCandidateLength: 0)
+      v3.contextTokens(for: long, longestCandidateLength: 0)
+        == v3.contextTokens(for: tail, longestCandidateLength: 0)
     )
-    let tight = model.contextTokens(for: tail, longestCandidateLength: 8)
-    #expect(tight.count <= model.config.context - 1 - 8)
+    let longerTail = String(long.suffix(111))
+    #expect(
+      v3.contextTokens(for: long, longestCandidateLength: 0)
+        != v3.contextTokens(for: longerTail, longestCandidateLength: 0)
+    )
+    let tight = v3.contextTokens(for: tail, longestCandidateLength: 8)
+    #expect(tight.count <= v3.config.context - 1 - 8)
+    let oldTight = model.contextTokens(for: String(long.suffix(62)), longestCandidateLength: 8)
+    #expect(oldTight.count <= model.config.context - 1 - 8)
 
     let withUnknown = model.contextTokens(for: "非常\u{1F600}新鮮", longestCandidateLength: 2)
     let plain = model.contextTokens(for: "非常新鮮", longestCandidateLength: 2)
@@ -224,8 +280,10 @@ struct PKSMModelTests {
   func testLoaderDetectsPKSM() throws {
     let v1Data = try pksmFixtureData("synthetic-v1-fp16.pksm")
     let v2Data = try pksmFixtureData("synthetic-v2-int8.pksm")
+    let v3Data = try pksmFixtureData("synthetic-v3-q4.pksm")
     #expect(try loadModel(modelPath: "model.bin", data: v1Data) is PKSMModel)
     #expect(try loadModel(modelPath: "model.bin", data: v2Data) is PKSMModel)
+    #expect(try loadModel(modelPath: "model.bin", data: v3Data) is PKSMModel)
     #expect(throws: (any Error).self) {
       try loadModel(modelPath: "model.bin", data: Data("not pk".utf8))
     }
@@ -253,6 +311,7 @@ struct PKSMModelTests {
       ]
       for name in [
         "synthetic-v1-fp16.pksm", "synthetic-v2-int8.pksm", "synthetic-v2-int8-selfnorm.pksm",
+        "synthetic-v3-q4.pksm", "synthetic-v3-q4-selfnorm.pksm",
       ] {
         let model = try pksmFixtureModel(name)
         let fast = try model.score(context: context, readingChain: [], candidates: candidates)
@@ -271,6 +330,7 @@ struct PKSMModelTests {
     #if canImport(Accelerate)
       let models = [
         "synthetic-v1-fp16.pksm", "synthetic-v2-int8.pksm", "synthetic-v2-int8-selfnorm.pksm",
+        "synthetic-v3-q4.pksm", "synthetic-v3-q4-selfnorm.pksm",
       ]
       let contexts = [
         "",
@@ -300,7 +360,7 @@ struct PKSMModelTests {
     let path = try #require(ProcessInfo.processInfo.environment["PKSM_MODEL_PATH"])
     let data = try Data(contentsOf: URL(fileURLWithPath: path))
     let config = try PKSMModel.inspect(data: data)
-    #expect(config.version == 2)
+    #expect(config.version == 2 || config.version == 3)
     #expect(config.context > 1)
     let model = try PKSMModel(data: data)
     let scores = try model.score(
@@ -316,8 +376,14 @@ struct PKSMModelTests {
   func testBadFiles() throws {
     let good = try pksmFixtureBytes("synthetic-v1-fp16.pksm")
     let goodV2 = try pksmFixtureBytes("synthetic-v2-int8.pksm")
+    let goodV3 = try pksmFixtureBytes("synthetic-v3-q4.pksm")
     let vocab = Int(pksmReadU32(good, 8))
     let firstWeight = 28 + 4 * vocab
+    let v3Vocab = Int(pksmReadU32(goodV3, 8))
+    let v3Embd = Int(pksmReadU32(goodV3, 20))
+    let v3Ctx = Int(pksmReadU32(goodV3, 24))
+    let v3FirstQ4 = 32 + 4 * v3Vocab + v3Vocab * 4 + v3Vocab * v3Embd
+      + v3Ctx * v3Embd * 4 + v3Embd * 4 * 2
     let nanHalf: [UInt8] = [0x00, 0x7E]
     let nanFloat = pksmLE32(Float.nan.bitPattern)
     let cases: [(String, [UInt8])] = [
@@ -336,6 +402,11 @@ struct PKSMModelTests {
       ("NaN weight", pksmPatch(good, firstWeight, nanHalf)),
       ("v2 flags", pksmPatch(goodV2, 28, pksmLE32(1))),
       ("v2 truncated tail", Array(goodV2.dropLast(1))),
+      ("v3 flags", pksmPatch(goodV3, 28, pksmLE32(1))),
+      ("v3 embd not multiple of 32", pksmPatch(goodV3, 20, pksmLE32(16))),
+      ("v3 truncated tail", Array(goodV3.dropLast(1))),
+      ("v3 trailing byte", goodV3 + [0]),
+      ("v3 NaN q4 scale", pksmPatch(goodV3, v3FirstQ4, nanHalf)),
     ]
     for (name, bytes) in cases {
       #expect(throws: (any Error).self, "case = \(name)") {
@@ -349,6 +420,13 @@ struct PKSMModelTests {
     }
     #expect(throws: (any Error).self, "selfNorm missing tail") {
       _ = try PKSMModel(data: Data(selfNorm.dropLast(4)))
+    }
+    let v3SelfNorm = try pksmFixtureBytes("synthetic-v3-q4-selfnorm.pksm")
+    #expect(throws: (any Error).self, "v3 selfNorm NaN") {
+      _ = try PKSMModel(data: Data(pksmPatch(v3SelfNorm, v3SelfNorm.count - 4, nanFloat)))
+    }
+    #expect(throws: (any Error).self, "v3 selfNorm missing tail") {
+      _ = try PKSMModel(data: Data(v3SelfNorm.dropLast(4)))
     }
   }
 }
