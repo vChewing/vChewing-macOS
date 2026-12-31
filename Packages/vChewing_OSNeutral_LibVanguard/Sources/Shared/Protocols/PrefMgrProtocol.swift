@@ -20,8 +20,6 @@ public protocol PrefMgrProtocol {
   var securityAgentSessionCleanExitAt: Double { get set }
   var securityAgentAbnormalDeathStreak: Int { get set }
   var disableIMKSwiftServerControllerPruning: Bool { get set }
-  var disableIMKSwiftEvictedClientInvalidation: Bool { get set }
-  var disableIMKSwiftClientWrapperTermination: Bool { get set }
   var disableIMKSwiftControllerDelayedDeallocation: Bool { get set }
   var deltaOfCalendarYears: Int { get set }
   var mostRecentInputMode: String { get set }

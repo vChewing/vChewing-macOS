@@ -179,14 +179,11 @@ public enum UserDef: String, CaseIterable, Identifiable, Sendable {
   case kUsingHotKeyInputMode = "UsingHotKeyInputMode"
   case kFilterFactoryKanjisOfNonCurrentInputMode = "FilterFactoryKanjisOfNonCurrentInputMode"
 
-  // MARK: - 診斷開關（DevZone 專用；P299）。一律預設 `false`＝維持現行行為。
+  // MARK: - 診斷開關（DevZone 專用；P299）。
 
-  /// 停用 `IMKSwift` 對 `IMKServer._private._controllers` 之無條件剔除。
+  /// 停用 `IMKSwift` 對 `IMKServer._private._controllers` 之無條件剔除（預設停用，
+  /// 因 IMK 自身之 XPC 失效執行緒會同期變更該字典）。
   case kDisableIMKSwiftServerControllerPruning = "_IMKSwift_disableServerControllerPruning"
-  /// 停用 `IMKSwift` 剔除 controller 時對該筆登記所對應之客體 XPC 連線所施之作廢。
-  case kDisableIMKSwiftEvictedClientInvalidation = "_IMKSwift_disableEvictedClientInvalidation"
-  /// 停用 `IMKSwift` 於 controller 停用 3 秒後對 client wrapper 所施之 XPC 終止。
-  case kDisableIMKSwiftClientWrapperTermination = "_IMKSwift_disableClientWrapperTermination"
   /// 停用 `IMKSwift` 對 controller 之延遲 dealloc（停用 3 秒後之計時器）。
   case kDisableIMKSwiftControllerDelayedDeallocation = "_IMKSwift_disableControllerDelayedDeallocation"
 
@@ -835,9 +832,7 @@ extension UserDef {
     case .kSecurityAgentSessionHeartbeatAt: return .double(0)
     case .kSecurityAgentSessionCleanExitAt: return .double(0)
     case .kSecurityAgentAbnormalDeathStreak: return .integer(0)
-    case .kDisableIMKSwiftServerControllerPruning: return .bool(false)
-    case .kDisableIMKSwiftEvictedClientInvalidation: return .bool(false)
-    case .kDisableIMKSwiftClientWrapperTermination: return .bool(false)
+    case .kDisableIMKSwiftServerControllerPruning: return .bool(true)
     case .kDisableIMKSwiftControllerDelayedDeallocation: return .bool(false)
     case .kDeltaOfCalendarYears: return .integer(-2_000)
     case .kMostRecentInputMode: return .string("")
@@ -1005,16 +1000,6 @@ extension UserDef {
     case .kDisableIMKSwiftServerControllerPruning: return .init(
         userDef: self, shortTitle: "i18n:UserDef.kDisableIMKSwiftServerControllerPruning.shortTitle",
         description: "i18n:UserDef.kDisableIMKSwiftServerControllerPruning.description"
-      )
-    case .kDisableIMKSwiftEvictedClientInvalidation: return .init(
-        userDef: self,
-        shortTitle: "i18n:UserDef.kDisableIMKSwiftEvictedClientInvalidation.shortTitle",
-        description: "i18n:UserDef.kDisableIMKSwiftEvictedClientInvalidation.description"
-      )
-    case .kDisableIMKSwiftClientWrapperTermination: return .init(
-        userDef: self,
-        shortTitle: "i18n:UserDef.kDisableIMKSwiftClientWrapperTermination.shortTitle",
-        description: "i18n:UserDef.kDisableIMKSwiftClientWrapperTermination.description"
       )
     case .kDisableIMKSwiftControllerDelayedDeallocation: return .init(
         userDef: self,

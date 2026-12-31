@@ -34,7 +34,7 @@ struct SettingsUserDefTabsTests {
     ) { source, match in
       (source, match.range(at: 1), match.range(at: 3))
     }
-    #expect(scanned.count == 118, "掃得 \(scanned.count) 筆，應為 118 筆")
+    #expect(scanned.count == 116, "掃得 \(scanned.count) 筆，應為 116 筆")
     let table = SettingsUserDefTabs.appKit
     // 兩條 DOTF 偏好由自訂控件承載（不經 `renderCocoa`），故不在掃描命中內，但須保留搜尋跳頁映射。
     let customMapped: [UserDef: Set<PrefUITabs>] = [

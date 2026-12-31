@@ -5,7 +5,7 @@
     "../../Packages/vChewing_SettingsUI/Sources/SettingsUI/SettingsCocoa"
   ],
   "scannedFileCount": 43,
-  "count": 116,
+  "count": 114,
   "keys": [
     "kAcceptLeadingIntonations",
     "kAllowRescoringSingleKanjiCandidates",
@@ -34,9 +34,7 @@
     "kConsolidateContextOnCandidateSelection",
     "kCoreLexiconMMAPEnabled",
     "kCursorPlacementAfterSelectingCandidate",
-    "kDisableIMKSwiftClientWrapperTermination",
     "kDisableIMKSwiftControllerDelayedDeallocation",
-    "kDisableIMKSwiftEvictedClientInvalidation",
     "kDisableIMKSwiftServerControllerPruning",
     "kDodgeInvalidEdgeCandidateCursorPosition",
     "kDualpinEnabledForPinyinTyping",

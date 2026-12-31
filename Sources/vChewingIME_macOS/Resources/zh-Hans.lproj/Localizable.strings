@@ -579,13 +579,9 @@
 "i18n:UserDef.kCursorPlacementAfterSelectingCandidate.option.1" = "向前推进一格";
 "i18n:UserDef.kCursorPlacementAfterSelectingCandidate.option.2" = "复原呼出选字窗之前的游标位置";
 "i18n:UserDef.kCursorPlacementAfterSelectingCandidate.shortTitle" = "候选字确认后的游标位置:";
-"i18n:UserDef.kDisableIMKSwiftClientWrapperTermination.description" = "输入控制器停用 3 秒后，唯音原本会终止该客体的 XPC 连线；本开关保留该连线（控制器本身的除名照旧）。\n预设情况下，唯音输入法会积极析构被弃用的 Client Object XPC Wrapper，以便让 IMKInputController 无用副本得以被及时析构。";
-"i18n:UserDef.kDisableIMKSwiftClientWrapperTermination.shortTitle" = "停用 IMKInputController 后保留客体连线";
 "i18n:UserDef.kDisableIMKSwiftControllerDelayedDeallocation.description" = "停用「停用 3 秒后的延迟释放」的整个流程（既不除名、也不终止客体连线），改为等待控制器真正解构。\n预设情况下，唯音输入法会在 IMKInputController 停用 3 秒后对该副本施以延迟析构，以便归还其占用的客体 XPC 连线资源。";
 "i18n:UserDef.kDisableIMKSwiftControllerDelayedDeallocation.shortTitle" = "停用对 IMKInputController 副本的延迟释放";
-"i18n:UserDef.kDisableIMKSwiftEvictedClientInvalidation.description" = "停用「唯音剔除 IMKServer 私有控制器登记表之登记时、顺带作废该笔登记之客体 XPC 连线」的动作（剔除本身照旧）。用于判断事件投递失灵是否源于该作废。\n预设情况下，唯音输入法会在剔除控制器登记时一并作废其客体 XPC 连线，以免该连线比控制器活得还久而蓄积。";
-"i18n:UserDef.kDisableIMKSwiftEvictedClientInvalidation.shortTitle" = "剔除控制器时保留客体连线";
-"i18n:UserDef.kDisableIMKSwiftServerControllerPruning.description" = "停用「唯音在每次建立输入控制器时，从 IMKServer 私有控制器登记表剔除一枚最旧且非当前者」的动作。用于判断事件投递失灵是否源于该剔除。\n预设情况下，唯音输入法会主动从 IMKServer 尝试剔除可能失效的 IMKInputController 副本、防止在经常切换客体软体打字时出现 IMKInputController 副本蓄积之现象（会导致记忆体 Heap 占用的只增不减）。";
+"i18n:UserDef.kDisableIMKSwiftServerControllerPruning.description" = "停用「唯音在每次建立输入控制器时，从 IMKServer 私有控制器登记表剔除一枚最旧且非当前者」的动作。用于判断事件投递失灵是否源于该剔除。\n现已预设停用：macOS 27 之控制器登记表改由装饰器包装，且 IMK 自身之 XPC 连线失效队列会同期变更同一字典；重新启用仅供诊断。";
 "i18n:UserDef.kDisableIMKSwiftServerControllerPruning.shortTitle" = "停用 IMKServer 控制器剔除";
 "i18n:UserDef.kDodgeInvalidEdgeCandidateCursorPosition.shortTitle" = "纠正不合理的端点选字游标位置";
 "i18n:UserDef.kDualpinEnabledForPinyinTyping.description" = "启用时，拼音打字会将字母键序按上方所选之双拼方案翻译成读音（两键取一音节）；停用时，拼音打字维持一般拼音（全拼）。此选项仅作用于拼音输入，注音输入不受影响。";

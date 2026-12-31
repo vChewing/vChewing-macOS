@@ -223,21 +223,13 @@ extension SessionControllerSputnik {
 
     // ---- 診斷開關（DevZone；P299）----
     //
-    // 四者皆於「決策當下」被查詢而非快取，故在執行中的行程裡翻動偏好即可
+    // 二者皆於「決策當下」被查詢而非快取，故在執行中的行程裡翻動偏好即可
     // 左右下一次決策——這是把「疑似病灶」就地關掉、以判定因果的手段。
-    // 四者一律預設 false（＝維持既有行為），亦不主動通知任何一方。
+    // 兩者均不主動通知任何一方；剔除預設停用，延遲析構預設啟用。
 
     /// 停用 `IMKServer._private._controllers` 之無條件剔除。
     IMKInputSessionController.configureServerControllerPruningDisabled {
       PrefMgr.shared.disableIMKSwiftServerControllerPruning
-    }
-    /// 停用剔除 controller 時對其客體 XPC 連線所施之作廢（剔除本身照舊）。
-    IMKInputSessionController.configureEvictedClientInvalidationDisabled {
-      PrefMgr.shared.disableIMKSwiftEvictedClientInvalidation
-    }
-    /// 停用 controller 停用 3 秒後對 client wrapper 所施之 XPC 終止。
-    IMKInputSessionController.configureClientWrapperTerminationDisabled {
-      PrefMgr.shared.disableIMKSwiftClientWrapperTermination
     }
     /// 停用對 controller 之延遲 dealloc（停用 3 秒後之計時器）的整個流程。
     IMKInputSessionController.configureControllerDelayedDeallocationDisabled {

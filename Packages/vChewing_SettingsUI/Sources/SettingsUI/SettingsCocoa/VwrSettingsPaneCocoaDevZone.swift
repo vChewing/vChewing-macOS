@@ -73,14 +73,6 @@ extension SettingsPanesCocoa {
             fixWidth: contentWidth,
             prefUITab: .tabDevZone
           )
-          UserDef.kDisableIMKSwiftEvictedClientInvalidation.renderCocoa(
-            fixWidth: contentWidth,
-            prefUITab: .tabDevZone
-          )
-          UserDef.kDisableIMKSwiftClientWrapperTermination.renderCocoa(
-            fixWidth: contentWidth,
-            prefUITab: .tabDevZone
-          )
           UserDef.kDisableIMKSwiftControllerDelayedDeallocation.renderCocoa(
             fixWidth: contentWidth,
             prefUITab: .tabDevZone

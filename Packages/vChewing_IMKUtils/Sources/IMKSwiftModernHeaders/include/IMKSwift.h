@@ -967,26 +967,13 @@
 /// these usable as a live experiment rather than a rebuild-and-hope.
 ///
 /// A block that was never installed (or a `nil` one) leaves its intervention
-/// **enabled**, i.e. the shipping behaviour; a block returning `YES` disables
-/// it.  The four switches are independent, but note the nesting:
+/// **enabled**; a block returning `YES` disables it.  The controller registry
+/// prune is disabled by default through its shipped preference, while
 /// ``configureControllerDelayedDeallocationDisabled(_:)`` suppresses the whole
-/// deferred teardown (so neither the dealloc callback nor the client-wrapper
-/// teardown runs; the Swift-side session stays registered until the
-/// controller's real `-dealloc`), whereas
-/// ``configureClientWrapperTerminationDisabled(_:)`` runs the dealloc
-/// bookkeeping as usual and only spares the client wrapper's XPC connection.
-/// ``configureEvictedClientInvalidationDisabled(_:)`` sits one level deeper
-/// still: the eviction itself (which removes the controller's registration
-/// from `IMKServer`) proceeds, yet the evicted registration's client
-/// connection is spared, i.e. only the aggressive half of the eviction is
-/// switched off.  It therefore has no effect while
-/// ``configureServerControllerPruningDisabled(_:)`` suppresses the eviction.
+/// deferred teardown (the Swift-side session stays registered until the
+/// controller's real `-dealloc`).
 + (void)IMKSwift_configureWithServerControllerPruningDisabled:(nullable BOOL (^)(void))block
     NS_SWIFT_NAME(configureServerControllerPruningDisabled(_:));
-+ (void)IMKSwift_configureWithEvictedClientInvalidationDisabled:(nullable BOOL (^)(void))block
-    NS_SWIFT_NAME(configureEvictedClientInvalidationDisabled(_:));
-+ (void)IMKSwift_configureWithClientWrapperTerminationDisabled:(nullable BOOL (^)(void))block
-    NS_SWIFT_NAME(configureClientWrapperTerminationDisabled(_:));
 + (void)IMKSwift_configureWithControllerDelayedDeallocationDisabled:(nullable BOOL (^)(void))block
     NS_SWIFT_NAME(configureControllerDelayedDeallocationDisabled(_:));
 

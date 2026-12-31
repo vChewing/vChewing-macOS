@@ -24,15 +24,6 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-// Forward-declare private IMK class methods used by the dealloc path.
-// +respondsToSelector: guards call sites at runtime, but the compiler still
-// needs to know the selector signatures to avoid -Wundeclared-selector warnings.
-@interface NSObject (IPMDServerClientWrapperTermination)
-+ (void)terminateForClientXPCConn:(id)client;
-+ (void)terminateForClientDOProxy:(id)client;
-+ (void)terminateForClient:(id)client;
-@end
-
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wincomplete-implementation"
 
@@ -57,14 +48,12 @@ static void (^_IMKSwift_onLogging)(const char *_Nullable);
 /// at each decision point (never cached) so that a running process can be
 /// reconfigured from the preferences; `README`-style docs live in the header.
 static BOOL (^_IMKSwift_serverControllerPruningDisabled)(void);
-static BOOL (^_IMKSwift_evictedClientInvalidationDisabled)(void);
-static BOOL (^_IMKSwift_clientWrapperTerminationDisabled)(void);
 static BOOL (^_IMKSwift_controllerDelayedDeallocationDisabled)(void);
 
-/// Associated-object key marking that `-IMKSwift_delayedDealloc` has already
-/// terminated this controller's client wrapper.  Purely diagnostic: it lets the
-/// activation log tell a fresh controller apart from a resurrected shell whose
-/// client connection was torn down 3 seconds after deactivation.
+/// Associated-object key marking that `-IMKSwift_delayedDealloc` has run for
+/// this controller.  Purely diagnostic: it lets the activation log tell a
+/// fresh controller apart from a resurrected shell whose delayed-dealloc
+/// callback fired 3 seconds after deactivation.
 static char kIMKSwiftClientTerminatedKey;
 
 /// Forwards a formatted diagnostic message to the sink installed from Swift.
@@ -185,18 +174,6 @@ static BOOL IMKSwiftIsDisabled(BOOL (^_Nullable toggle)(void)) {
     _IMKSwift_serverControllerPruningDisabled = [blk copy];
   }
 }
-+ (void)IMKSwift_configureWithEvictedClientInvalidationDisabled:(nullable BOOL (^)(void))blk {
-  if (_IMKSwift_evictedClientInvalidationDisabled != blk) {
-    [_IMKSwift_evictedClientInvalidationDisabled release];
-    _IMKSwift_evictedClientInvalidationDisabled = [blk copy];
-  }
-}
-+ (void)IMKSwift_configureWithClientWrapperTerminationDisabled:(nullable BOOL (^)(void))blk {
-  if (_IMKSwift_clientWrapperTerminationDisabled != blk) {
-    [_IMKSwift_clientWrapperTerminationDisabled release];
-    _IMKSwift_clientWrapperTerminationDisabled = [blk copy];
-  }
-}
 + (void)IMKSwift_configureWithControllerDelayedDeallocationDisabled:(nullable BOOL (^)(void))blk {
   if (_IMKSwift_controllerDelayedDeallocationDisabled != blk) {
     [_IMKSwift_controllerDelayedDeallocationDisabled release];
@@ -218,6 +195,23 @@ static BOOL IMKSwiftIsDisabled(BOOL (^_Nullable toggle)(void)) {
 
 // MARK: - Stale Controller Pruning & Generation Tracking
 
+/// Resolves the tracked `IMKInputSessionController` inside the controller
+/// decorator chain (`IMKSignPostInputController` → `IMKLoggingInputController`
+/// → `IMKTracingInputController` → inner controller) that modern InputMethodKit
+/// stores in `_controllers`.  Returns nil for unknown or non-controller objects.
+static id _Nullable IMKSwift_underlyingController(id controller) {
+  id current = controller;
+  for (NSUInteger depth = 0; depth < 8; depth++) {
+    if (!current) return nil;
+    if ([current isKindOfClass:[IMKInputSessionController class]]) return current;
+    if (![current respondsToSelector:@selector(decoratedInstance)]) return nil;
+    id next = [current performSelector:@selector(decoratedInstance)];
+    if (!next || next == current) return nil;
+    current = next;
+  }
+  return nil;
+}
+
 /// Removes the oldest stale non-current controller from
 /// `IMKServer._private._controllers`, keeping that dictionary bounded.
 ///
@@ -226,6 +220,13 @@ static BOOL IMKSwiftIsDisabled(BOOL (^_Nullable toggle)(void)) {
 /// each toggle creates a new orphan entry — the old proxy is gone and its
 /// `-sessionFinished:` will never fire.  This method evicts the oldest
 /// non-current controller, keeping the dictionary bounded.
+///
+/// This is now **disabled by default** (`_IMKSwift_disableServerControllerPruning`
+/// defaults to `true`).  On macOS 27 the registry values are decorator wrappers,
+/// not the tracked inner controllers, and IMK itself mutates `_controllers` from
+/// its XPC invalidation handler queue; callers who explicitly re-enable pruning
+/// only do so for diagnostics.  Resolve wrappers before consulting the tracker
+/// and never evict an entry whose inner controller cannot be identified.
 ///
 /// - Note: The historical `count` threshold was removed in Phase 113 follow-ups
 ///   (`8a734b4d`); the eviction is now unconditional on every initialisation.
@@ -244,50 +245,40 @@ static BOOL IMKSwiftIsDisabled(BOOL (^_Nullable toggle)(void)) {
     if (!ctls) return;
 
     id currentCtl = [serverPvt valueForKey:@"_currentController"];
+    id currentInner = IMKSwift_underlyingController(currentCtl);
     IMKControllerLifetimeTracker *tracker = [IMKControllerLifetimeTracker shared];
     IMKSwiftLog(@"Prune: controllers=%lu current=%p self=%p", (unsigned long)[ctls count],
                 (void *)currentCtl, (void *)selfController);
 
     // Find the oldest controller (lowest generation) that is safe to evict.
-    id oldest = nil;
+    id oldestKey = nil;
+    id oldestWrapper = nil;
     uint64_t oldestGen = UINT64_MAX;
-    for (id ctl in [ctls allValues]) {
-      if (ctl == currentCtl || ctl == selfController) continue;
-      uint64_t gen = [tracker generationForAddress:(uintptr_t)ctl];
+    for (id key in ctls) {
+      id ctl = [ctls objectForKey:key];
+      if (ctl == currentCtl) continue;
+      id inner = IMKSwift_underlyingController(ctl);
+      if (!inner || inner == selfController || inner == currentInner) continue;
+      uint64_t gen = [tracker generationForAddress:(uintptr_t)inner];
+      if (gen == 0) continue;
       if (gen < oldestGen) {
         oldestGen = gen;
-        oldest = ctl;
+        oldestKey = key;
+        oldestWrapper = ctl;
       }
     }
-    if (!oldest) {
+    if (!oldestKey) {
       IMKSwiftLog(@"Prune: nothing evictable (controllers=%lu)", (unsigned long)[ctls count]);
       return;
     }
 
-    // Find the dictionary key for the oldest controller and remove it.
-    for (id key in [ctls allKeys]) {
-      if ([ctls objectForKey:key] == oldest) {
-        uintptr_t evictedAddr = (uintptr_t)oldest;
-        uint64_t evictedGen = oldestGen;
-        [ctls removeObjectForKey:key];
-        // The invalidation of the registration's client connection is the
-        // aggressive half of the eviction, so it gets its own kill-switch:
-        // the entry still leaves `_controllers`, yet the client connection
-        // survives for whoever still holds it.
-        if (IMKSwiftIsDisabled(_IMKSwift_evictedClientInvalidationDisabled)) {
-          IMKSwiftLog(@"Prune: evicted addr=%p gen=%llu remaining=%lu (client connection kept)",
-                      (void *)evictedAddr, (unsigned long long)evictedGen,
-                      (unsigned long)[ctls count]);
-        } else {
-          if ([key respondsToSelector:@selector(invalidate)]) {
-            [(id)key invalidate];
-          }
-          IMKSwiftLog(@"Prune: evicted addr=%p gen=%llu remaining=%lu", (void *)evictedAddr,
-                      (unsigned long long)evictedGen, (unsigned long)[ctls count]);
-        }
-        break;
-      }
-    }
+    uintptr_t evictedAddr = (uintptr_t)oldestWrapper;
+    [ctls removeObjectForKey:oldestKey];
+    // The registry key is an NSNumber wrapping the client connection address;
+    // there was never an `invalidate` selector on it.  IMK removes client
+    // wrappers through its own `+terminateForClient*` path on session end.
+    IMKSwiftLog(@"Prune: evicted wrapper=%p gen=%llu remaining=%lu", (void *)evictedAddr,
+                (unsigned long long)oldestGen, (unsigned long)[ctls count]);
   }
 }
 
@@ -467,9 +458,17 @@ static BOOL IMKSwiftIsDisabled(BOOL (^_Nullable toggle)(void)) {
                                              object:nil];
 }
 
-/// Triggers the dealloc callback, then terminates the client wrapper to release
-/// the underlying XPC connection.  Block ivars are class-level static — no
+/// Triggers the dealloc callback.  Block ivars are class-level static — no
 /// per-instance release needed.
+///
+/// We no longer call the private `+terminateForClient*:` methods here.
+/// `[self client]` is the decorated client proxy, not the `NSXPCConnection`
+/// that those methods key their global wrapper cache with; the old call was a
+/// wrong-key no-op.  Passing the real connection would be worse: the cached
+/// wrapper is shared with any newer controller for the same connection, so an
+/// old controller's timer must not tear it down.  IMK already calls
+/// `+terminateForClientXPCConn:` / `+terminateForClientDOProxy:` from its own
+/// `sessionFinished_CommonWithClientWrapper:controller:` path.
 - (void)IMKSwift_delayedDealloc {
   @autoreleasepool {
     // Re-checked here as well, so that a timer scheduled before the toggle was
@@ -485,38 +484,6 @@ static BOOL IMKSwiftIsDisabled(BOOL (^_Nullable toggle)(void)) {
                 (unsigned long long)[[IMKControllerLifetimeTracker shared]
                     generationForAddress:(uintptr_t)self]);
     if (_IMKSwift_onDealloc) _IMKSwift_onDealloc((uintptr_t)self);
-    // Terminate the client wrapper so that IMK's global wrapper cache
-    // and the underlying XPC connection are released promptly.  The controller
-    // shell may persist in _controllers until the next prune cycle, but the
-    // heavy XPC resources (~440 bytes per connection) are freed now.
-    id<IMKTextInput> clientProxy = [self client];
-    if (clientProxy) {
-      if (IMKSwiftIsDisabled(_IMKSwift_clientWrapperTerminationDisabled)) {
-        IMKSwiftLog(
-            @"DelayedDealloc: client wrapper kept (disableClientWrapperTermination) addr=%p",
-            (void *)self);
-      } else {
-        // macOS 15 Sequoia split IPMDServerClientWrapper into Modern / Legacy subclasses.
-        // Try both variants, then fall back to the undecorated name for ≤10.15.
-        Class wrapperClass = nil;
-        for (NSString *name in @[
-               @"_IPMDServerClientWrapperModern", @"_IPMDServerClientWrapperLegacy",
-               @"IPMDServerClientWrapper"
-             ]) {
-          wrapperClass = NSClassFromString(name);
-          if (wrapperClass) break;
-        }
-        if (wrapperClass) {
-          if ([wrapperClass respondsToSelector:@selector(terminateForClientXPCConn:)]) {
-            [wrapperClass terminateForClientXPCConn:clientProxy];
-          } else if ([wrapperClass respondsToSelector:@selector(terminateForClientDOProxy:)]) {
-            [wrapperClass terminateForClientDOProxy:clientProxy];
-          } else if ([wrapperClass respondsToSelector:@selector(terminateForClient:)]) {
-            [wrapperClass terminateForClient:clientProxy];
-          }
-        }
-      }
-    }
   }
 }
 

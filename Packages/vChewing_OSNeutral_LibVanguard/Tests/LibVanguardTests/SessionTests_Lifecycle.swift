@@ -333,16 +333,22 @@ extension LibVanguardTestsRoot.InputHandlerTests.Session {
   func test_SS_Lifecycle_012_ActivationClearsStaleInlineMarkedText() throws {
     let originalHardened = testHandler.prefs.securityHardenedCompositionBuffer
     let originalHint = testHandler.prefs.showModeDescriptionOnActivatingServer
+    let originalScheduler = testSession.markedTextAsyncScheduler
+    var scheduled: [() -> ()] = []
     defer {
       testHandler.prefs.securityHardenedCompositionBuffer = originalHardened
       testHandler.prefs.showModeDescriptionOnActivatingServer = originalHint
+      testSession.markedTextAsyncScheduler = originalScheduler
     }
     // `clientMitigationLevel < 2`：標記文字方走客體（≥2 走 PCB 之處置態，測不得）。
     testHandler.prefs.securityHardenedCompositionBuffer = false
     testHandler.prefs.showModeDescriptionOnActivatingServer = false
+    testSession.markedTextAsyncScheduler = { work in scheduled.append(work) }
     InputSession.current = testSession
     testSession.resetInputHandler(forceComposerCleanup: true)
     testSession.performServerActivation()
+    scheduled.forEach { $0() }
+    scheduled.removeAll()
     testClientProxy.clear()
 
     typeSentenceOrCandidates("s")
@@ -352,9 +358,11 @@ extension LibVanguardTestsRoot.InputHandlerTests.Session {
       "組字中應於客體落下標記文字。"
     )
 
-    // 同一客體、同一 Session 之再次啟用（快速路徑）：狀態歸零，客體亦須歸零。
+    // 同一客體、同一 Session 之再次啟用（快速路徑）：狀態歸零，客體亦須於
+    // 非同步清理派送後歸零。
     testSession.performServerActivation()
     #expect(testSession.state.type == .ofEmpty)
+    scheduled.forEach { $0() }
     #expect(
       testClientProxy.markedTexts.last?.isEmpty == true,
       "啟用後客體內文組字區不得殘留未提交之標記文字。"

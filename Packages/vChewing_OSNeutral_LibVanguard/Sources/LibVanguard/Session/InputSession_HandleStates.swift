@@ -108,8 +108,8 @@ extension SessionProtocol {
   }
 
   /// 在處理某些「沒有組字區內容顯示」且「不需要攔截某些按鍵處理」的狀態時使用的函式，會清空螢幕上顯示的組字區。
-  public func clearInlineDisplay() {
-    doSetMarkedText(NSAttributedString(string: ""))
+  public func clearInlineDisplay(forceAsync: Bool = false) {
+    doSetMarkedText(NSAttributedString(string: ""), forceAsync: forceAsync)
   }
 
   /// 遞交組字區內容。
@@ -189,7 +189,11 @@ extension SessionProtocol {
   ///   - string: 要設定顯示的內容，必須得是 NSAttributedString（否則不顯示下劃線）且手動定義過下劃線。
   ///   警告：replacementRange 不要亂填，否則會在 Microsoft Office 等軟體內出現故障。
   ///   該功能是給某些想設計「重新組字」功能的輸入法設計的，但一字多音的漢語在注音/拼音輸入這方面不適用這個輸入法特性。
-  public func doSetMarkedText(_ string: NSAttributedString, allowAsync: Bool = true) {
+  public func doSetMarkedText(
+    _ string: NSAttributedString,
+    allowAsync: Bool = true,
+    forceAsync: Bool = false
+  ) {
     let range = attributedStringSecured.range
     let proxy = clientProxy
     let identity = proxy.map { ObjectIdentifier($0 as AnyObject) }
@@ -261,8 +265,10 @@ extension SessionProtocol {
       clientReportsMarkedRange: inheritedReliability
     )
     let scheduler = (self as? InputSession)?.markedTextAsyncScheduler
-    var async = allowAsync && (scheduler != nil || !OSUtils.isRunningUnitTests)
-    async = async && (isServingIMEItself || !isActivated)
+    var async = allowAsync && (forceAsync || scheduler != nil || !OSUtils.isRunningUnitTests)
+    if !forceAsync {
+      async = async && (isServingIMEItself || !isActivated)
+    }
     let deliver: () -> () = { [weak self] in
       guard let this = self else { return }
       guard let proxy = this.clientProxy,

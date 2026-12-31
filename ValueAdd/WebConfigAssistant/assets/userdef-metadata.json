@@ -1,5 +1,5 @@
 {
-  "count" : 133,
+  "count" : 131,
   "entries" : [
     {
       "default" : false,
@@ -4804,25 +4804,25 @@
       "type" : "bool"
     },
     {
-      "default" : false,
+      "default" : true,
       "defaultsType" : "bool",
       "exchangeBlacklisted" : false,
       "key" : "kDisableIMKSwiftServerControllerPruning",
       "labels" : {
         "en" : {
-          "description" : "Stops vChewing from evicting the oldest non-current entry of IMKServer's private controller registry each time an input controller is initialised. Use it to tell whether event delivery breaks because of that eviction.\nBy default, vChewing proactively tries to evict possibly-stale IMKInputController instances from IMKServer, so that they do not pile up while the user keeps switching among client apps and typing (which would otherwise let the memory heap footprint only grow, never shrink).",
+          "description" : "Stops vChewing from evicting the oldest non-current entry of IMKServer's private controller registry each time an input controller is initialised. Use it to tell whether event delivery breaks because of that eviction.\nDisabled by default: on macOS 27 the registry holds decorator wrappers, and IMK's own XPC invalidation queue mutates the same dictionary concurrently; re-enabling it is for diagnostics only.",
           "shortTitle" : "Disable IMKServer controller pruning"
         },
         "ja" : {
-          "description" : "入力コントローラを初期化するたびに、IMKServer の非公開コントローラ登録簿から最古の（現在使用中でない）一件を間引く処理を止める。イベント配送の不具合がこの間引きに由来するかどうかの切り分け用。\n既定では、唯音入力方式は IMKServer から失効した可能性のある IMKInputController の複製を積極的に間引こうとし、客体ソフトを頻繁に切り替えながら入力する際に複製が蓄積する現象（メモリ Heap の占有が増える一方になる）を防いでいる。",
+          "description" : "入力コントローラを初期化するたびに、IMKServer の非公開コントローラ登録簿から最古の（現在使用中でない）一件を間引く処理を止める。イベント配送の不具合がこの間引きに由来するかどうかの切り分け用。\n既定では無効：macOS 27 の登録簿は装飾ラッパーを保持し、IMK 自身の XPC 無効化キューが同じ辞書を並行して変更するため、再度有効化するのは切り分け目的に限る。",
           "shortTitle" : "IMKServer のコントローラ間引きを停止"
         },
         "zh-Hans" : {
-          "description" : "停用「唯音在每次建立输入控制器时，从 IMKServer 私有控制器登记表剔除一枚最旧且非当前者」的动作。用于判断事件投递失灵是否源于该剔除。\n预设情况下，唯音输入法会主动从 IMKServer 尝试剔除可能失效的 IMKInputController 副本、防止在经常切换客体软体打字时出现 IMKInputController 副本蓄积之现象（会导致记忆体 Heap 占用的只增不减）。",
+          "description" : "停用「唯音在每次建立输入控制器时，从 IMKServer 私有控制器登记表剔除一枚最旧且非当前者」的动作。用于判断事件投递失灵是否源于该剔除。\n现已预设停用：macOS 27 之控制器登记表改由装饰器包装，且 IMK 自身之 XPC 连线失效队列会同期变更同一字典；重新启用仅供诊断。",
           "shortTitle" : "停用 IMKServer 控制器剔除"
         },
         "zh-Hant" : {
-          "description" : "停用「唯音在每次建立輸入控制器時，自 IMKServer 私有控制器登記表剔除一枚最舊且非當前者」的動作。用於判斷事件投遞失靈是否源於該剔除。\n預設情況下，唯音輸入法會主動從 IMKServer 嘗試剔除可能失效的 IMKInputController 副本、防止在經常切換客體軟體打字時出現 IMKInputController 副本蓄積之現象（會導致記憶體 Heap 佔用的只增不減）。",
+          "description" : "停用「唯音在每次建立輸入控制器時，自 IMKServer 私有控制器登記表剔除一枚最舊且非當前者」的動作。用於判斷事件投遞失靈是否源於該剔除。\n現已預設停用：macOS 27 之控制器登記表改由裝飾器包裝，且 IMK 自身之 XPC 連線失效佇列會同期變更同一字典；重新啟用僅供診斷。",
           "shortTitle" : "停用 IMKServer 控制器剔除"
         }
       },
@@ -4833,70 +4833,6 @@
       "optionsKind" : null,
       "range" : null,
       "rawValue" : "_IMKSwift_disableServerControllerPruning",
-      "type" : "bool"
-    },
-    {
-      "default" : false,
-      "defaultsType" : "bool",
-      "exchangeBlacklisted" : false,
-      "key" : "kDisableIMKSwiftEvictedClientInvalidation",
-      "labels" : {
-        "en" : {
-          "description" : "Stops vChewing from invalidating the client XPC connection of a registration while that registration is evicted from IMKServer's private controller registry; the eviction itself still happens. Use it to tell whether event delivery breaks because of that invalidation.\nBy default, vChewing invalidates the client XPC connection along with the evicted controller registration, so that the connection does not outlive the controller and accumulate.",
-          "shortTitle" : "Keep client connections alive when evicting a controller"
-        },
-        "ja" : {
-          "description" : "IMKServer の非公開コントローラ登録簿から登録を間引く際に、その登録の客体 XPC 接続まで無効化する処理を止める（間引き自体は従来どおり行う）。イベント配送の不具合がこの無効化に由来するかどうかの切り分け用。\n既定では、唯音入力方式はコントローラの登録を間引く際にその客体 XPC 接続も併せて無効化し、接続がコントローラより長生きして蓄積するのを防いでいる。",
-          "shortTitle" : "コントローラ間引き時に客体接続を維持"
-        },
-        "zh-Hans" : {
-          "description" : "停用「唯音剔除 IMKServer 私有控制器登记表之登记时、顺带作废该笔登记之客体 XPC 连线」的动作（剔除本身照旧）。用于判断事件投递失灵是否源于该作废。\n预设情况下，唯音输入法会在剔除控制器登记时一并作废其客体 XPC 连线，以免该连线比控制器活得还久而蓄积。",
-          "shortTitle" : "剔除控制器时保留客体连线"
-        },
-        "zh-Hant" : {
-          "description" : "停用「唯音剔除 IMKServer 私有控制器登記表之登記時、順帶作廢該筆登記之客體 XPC 連線」的動作（剔除本身照舊）。用於判斷事件投遞失靈是否源於該作廢。\n預設情況下，唯音輸入法會在剔除控制器登記時一併作廢其客體 XPC 連線，以免該連線比控制器活得還久而蓄積。",
-          "shortTitle" : "剔除控制器時保留客體連線"
-        }
-      },
-      "metadataPending" : false,
-      "metadataPendingReason" : "none",
-      "minimumOS" : 10.9,
-      "options" : null,
-      "optionsKind" : null,
-      "range" : null,
-      "rawValue" : "_IMKSwift_disableEvictedClientInvalidation",
-      "type" : "bool"
-    },
-    {
-      "default" : false,
-      "defaultsType" : "bool",
-      "exchangeBlacklisted" : false,
-      "key" : "kDisableIMKSwiftClientWrapperTermination",
-      "labels" : {
-        "en" : {
-          "description" : "Three seconds after an input controller is deactivated, vChewing normally terminates that client's XPC connection; this switch keeps the connection alive instead. The controller itself is still unregistered from the input method's tables.\nBy default, vChewing aggressively tears down the discarded Client Object XPC Wrapper, so that the useless IMKInputController instances can be deallocated in a timely manner.",
-          "shortTitle" : "Keep client connections alive after deactivating IMKInputController"
-        },
-        "ja" : {
-          "description" : "入力コントローラの停止から 3 秒後に、その客体の XPC 接続を切断する処理を止めて接続を維持する（コントローラ自身の登録解除は従来どおり）。\n既定では、唯音入力方式は使われなくなった Client Object XPC Wrapper を積極的に破棄し、不要な IMKInputController の複製が速やかに解放されるようにしている。",
-          "shortTitle" : "IMKInputController の入力停止後も客体接続を維持"
-        },
-        "zh-Hans" : {
-          "description" : "输入控制器停用 3 秒后，唯音原本会终止该客体的 XPC 连线；本开关保留该连线（控制器本身的除名照旧）。\n预设情况下，唯音输入法会积极析构被弃用的 Client Object XPC Wrapper，以便让 IMKInputController 无用副本得以被及时析构。",
-          "shortTitle" : "停用 IMKInputController 后保留客体连线"
-        },
-        "zh-Hant" : {
-          "description" : "輸入控制器停用 3 秒後，唯音原會終止該客體的 XPC 連線；本開關保留該連線（控制器本身的除名照舊）。\n預設情況下，唯音輸入法會積極析構被棄用的 Client Object XPC Wrapper，以便讓 IMKInputController 無用副本得以被及時析構。",
-          "shortTitle" : "停用 IMKInputController 後保留客體連線"
-        }
-      },
-      "metadataPending" : false,
-      "metadataPendingReason" : "none",
-      "minimumOS" : 10.9,
-      "options" : null,
-      "optionsKind" : null,
-      "range" : null,
-      "rawValue" : "_IMKSwift_disableClientWrapperTermination",
       "type" : "bool"
     },
     {

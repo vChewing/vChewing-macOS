@@ -375,6 +375,46 @@ extension LibVanguardTestsRoot.InputHandlerTests.Session {
     #expect(testClientProxy.markedTexts.count == countAfterDelivery)
   }
 
+  /// 啟用回呼內不得同步清理客體之標記文字：一律強制非同步派送，縮短 IMK
+  /// `activateServer:` 之阻塞窗口（P427）。
+  @Test("SS-MarkedText-012 Activation clears inline display asynchronously")
+  func test_SS_MarkedText_012_ActivationClearIsAsync() throws {
+    let originalHardened = testHandler.prefs.securityHardenedCompositionBuffer
+    let originalTracks = testClientProxy.tracksMarkedRange
+    let originalActivated = testSession.isActivated
+    let originalScheduler = testSession.markedTextAsyncScheduler
+    let originalRecent = testSession.recentMarkedText
+    var scheduled: [() -> ()] = []
+    defer {
+      testHandler.prefs.securityHardenedCompositionBuffer = originalHardened
+      testClientProxy.tracksMarkedRange = originalTracks
+      testSession.isActivated = originalActivated
+      testSession.markedTextAsyncScheduler = originalScheduler
+      testSession.recentMarkedText = originalRecent
+    }
+    testHandler.prefs.securityHardenedCompositionBuffer = false
+    testClientProxy.tracksMarkedRange = true
+    InputSession.current = testSession
+    testSession.resetInputHandler(forceComposerCleanup: true)
+    testSession.isActivated = true
+    testSession.updateClientProxyObjectIdentifier(testSession.clientProxy)
+    testSession.markedTextAsyncScheduler = { work in scheduled.append(work) }
+    testSession.recentMarkedText = RecentMarkedTextState()
+    // 令客體仍殘留 marked text：一般同步路徑會立即送出一筆空字串清理。
+    testClientProxy.markedRangeStorage = NSRange(location: 0, length: 1)
+    let countBefore = testClientProxy.markedTexts.count
+
+    testSession.performServerActivation()
+
+    #expect(
+      testClientProxy.markedTexts.count == countBefore,
+      "啟用回呼不得同步清理客體標記文字。"
+    )
+    #expect(!scheduled.isEmpty, "啟用期之清理須經非同步排程。")
+    scheduled.forEach { $0() }
+    #expect(testClientProxy.markedTexts.last == "", "排程執行後仍須完成清理。")
+  }
+
   /// activation 必須清除只信快取的回退，讓新生命週期重新探測客體。
   @Test("SS-MarkedText-011 Activation resets cache-only fallback")
   func test_SS_MarkedText_011_ActivationResetsCacheFallback() throws {

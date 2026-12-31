@@ -324,7 +324,9 @@ extension SessionProtocol {
       // `.ofInputting` 而放行給客體、亦不示警，該殘留文字遂無以鍵盤清除（Phase 307）。
       // 無殘留時 `doSetMarkedText` 之去重快取會使本呼為空操作。此處只收拾客體內文組字區；
       // 浮動組字窗（PCB）於下一次狀態轉移即自動收起，不在本處理之列（見〈已知界線〉）。
-      clearInlineDisplay()
+      // P427：啟用回呼內不得同步呼叫客體（IMK 之 XPC 失效執行緒可能同期自
+      // `_controllers` 移去本 controller）；故此處強制非同步派送。
+      clearInlineDisplay(forceAsync: true)
       // 免疫值與浮動組字窗之顯示同源；狀態既逕行歸零，此處亦須同步解除，
       // 否則遲到的收合請求會收不掉一個已無組字內容之浮動組字窗（見 SS-Lifecycle-013）。
       syncPopupCompositionBufferRetention()
@@ -407,7 +409,8 @@ extension SessionProtocol {
     this.state = .ofEmpty()
     // 同上：素材與客體顯示皆須手動收斂（詳見快速路徑之註）。
     this.inputHandler?.clear()
-    this.clearInlineDisplay()
+    // P427：同快速路徑；啟用回呼內不得同步呼叫客體。
+    this.clearInlineDisplay(forceAsync: true)
     // 同上：免疫值亦須比照解除（狀態逕行歸零，不會經 `updateCompositionBufferDisplay()`）。
     this.syncPopupCompositionBufferRetention()
     // 閂滯態不越出當前打字會話之 context：本函式不呼 `resetInputHandler()`，

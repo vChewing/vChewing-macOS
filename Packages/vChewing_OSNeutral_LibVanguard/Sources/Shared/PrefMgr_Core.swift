@@ -38,8 +38,6 @@ public final class PrefMgr: PrefMgrProtocol, Sendable {
     _securityAgentSessionCleanExitAt.store = store
     _securityAgentAbnormalDeathStreak.store = store
     _disableIMKSwiftServerControllerPruning.store = store
-    _disableIMKSwiftEvictedClientInvalidation.store = store
-    _disableIMKSwiftClientWrapperTermination.store = store
     _disableIMKSwiftControllerDelayedDeallocation.store = store
     _deltaOfCalendarYears.store = store
     _mostRecentInputMode.store = store
@@ -226,12 +224,6 @@ public final class PrefMgr: PrefMgrProtocol, Sendable {
 
   @AppProperty(userDef: .kDisableIMKSwiftServerControllerPruning)
   public var disableIMKSwiftServerControllerPruning: Bool
-
-  @AppProperty(userDef: .kDisableIMKSwiftEvictedClientInvalidation)
-  public var disableIMKSwiftEvictedClientInvalidation: Bool
-
-  @AppProperty(userDef: .kDisableIMKSwiftClientWrapperTermination)
-  public var disableIMKSwiftClientWrapperTermination: Bool
 
   @AppProperty(userDef: .kDisableIMKSwiftControllerDelayedDeallocation)
   public var disableIMKSwiftControllerDelayedDeallocation: Bool
