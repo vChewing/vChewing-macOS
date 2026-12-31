@@ -1915,16 +1915,16 @@
       "key" : "kCNS11643Enabled",
       "labels" : {
         "en" : {
-          "shortTitle" : "Enable CNS+GBEX Mode Support (2026-11-16)"
+          "shortTitle" : "Enable CNS+GBEX Mode Support (2026-12-28)"
         },
         "ja" : {
-          "shortTitle" : "CNS+GBEXモード支援を有効にする (2026-11-16)"
+          "shortTitle" : "CNS+GBEXモード支援を有効にする (2026-12-28)"
         },
         "zh-Hans" : {
-          "shortTitle" : "启用 CNS+GBEX 模式支援 (2026-11-16)"
+          "shortTitle" : "启用 CNS+GBEX 模式支援 (2026-12-28)"
         },
         "zh-Hant" : {
-          "shortTitle" : "啟用 CNS+GBEX 模式支援 (2026-11-16)"
+          "shortTitle" : "啟用 CNS+GBEX 模式支援 (2026-12-28)"
         }
       },
       "metadataPending" : false,
