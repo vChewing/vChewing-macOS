@@ -375,6 +375,41 @@ extension LibVanguardTestsRoot.InputHandlerTests.Session {
     #expect(testClientProxy.markedTexts.count == countAfterDelivery)
   }
 
+  /// activation 必須清除只信快取的回退，讓新生命週期重新探測客體。
+  @Test("SS-MarkedText-011 Activation resets cache-only fallback")
+  func test_SS_MarkedText_011_ActivationResetsCacheFallback() throws {
+    let originalHardened = testHandler.prefs.securityHardenedCompositionBuffer
+    let originalTracks = testClientProxy.tracksMarkedRange
+    defer {
+      testHandler.prefs.securityHardenedCompositionBuffer = originalHardened
+      testClientProxy.tracksMarkedRange = originalTracks
+    }
+    testHandler.prefs.securityHardenedCompositionBuffer = false
+    testClientProxy.tracksMarkedRange = false
+    InputSession.current = testSession
+    testSession.resetInputHandler(forceComposerCleanup: true)
+    testSession.performServerActivation()
+    resetToEmptyAndClear()
+
+    let attributed = IMEStateParsed.AttrStrULStyle.single.getMarkedAttrStr("你")
+    testSession.doSetMarkedText(attributed)
+    testSession.doSetMarkedText(attributed)
+    #expect(testClientProxy.markedTexts.count == 2)
+    testSession.doSetMarkedText(attributed)
+    #expect(testClientProxy.markedTexts.count == 2)
+
+    testClientProxy.tracksMarkedRange = true
+    testSession.performServerActivation()
+    testSession.doSetMarkedText(attributed)
+    let countBeforeClear = testClientProxy.markedTexts.count
+    testClientProxy.markedRangeStorage = NSRange(location: NSNotFound, length: 0)
+    testSession.doSetMarkedText(attributed)
+    #expect(
+      testClientProxy.markedTexts.count == countBeforeClear + 1,
+      "reactivation 後不得延續前次的只信快取回退，客體自清仍須被偵測。"
+    )
+  }
+
   /// 啟用回呼內不得同步清理客體之標記文字：一律強制非同步派送，縮短 IMK
   /// `activateServer:` 之阻塞窗口（P427）。
   @Test("SS-MarkedText-012 Activation clears inline display asynchronously")
@@ -530,41 +565,6 @@ extension LibVanguardTestsRoot.InputHandlerTests.Session {
     #expect(!testSession.isInServerLifecycleCallback, "回呼結束後旗標不得殘留。")
     scheduled.forEach { $0() }
     #expect(testClientProxy.markedTexts.last == "", "排程執行後仍須完成清理。")
-  }
-
-  /// activation 必須清除只信快取的回退，讓新生命週期重新探測客體。
-  @Test("SS-MarkedText-011 Activation resets cache-only fallback")
-  func test_SS_MarkedText_011_ActivationResetsCacheFallback() throws {
-    let originalHardened = testHandler.prefs.securityHardenedCompositionBuffer
-    let originalTracks = testClientProxy.tracksMarkedRange
-    defer {
-      testHandler.prefs.securityHardenedCompositionBuffer = originalHardened
-      testClientProxy.tracksMarkedRange = originalTracks
-    }
-    testHandler.prefs.securityHardenedCompositionBuffer = false
-    testClientProxy.tracksMarkedRange = false
-    InputSession.current = testSession
-    testSession.resetInputHandler(forceComposerCleanup: true)
-    testSession.performServerActivation()
-    resetToEmptyAndClear()
-
-    let attributed = IMEStateParsed.AttrStrULStyle.single.getMarkedAttrStr("你")
-    testSession.doSetMarkedText(attributed)
-    testSession.doSetMarkedText(attributed)
-    #expect(testClientProxy.markedTexts.count == 2)
-    testSession.doSetMarkedText(attributed)
-    #expect(testClientProxy.markedTexts.count == 2)
-
-    testClientProxy.tracksMarkedRange = true
-    testSession.performServerActivation()
-    testSession.doSetMarkedText(attributed)
-    let countBeforeClear = testClientProxy.markedTexts.count
-    testClientProxy.markedRangeStorage = NSRange(location: NSNotFound, length: 0)
-    testSession.doSetMarkedText(attributed)
-    #expect(
-      testClientProxy.markedTexts.count == countBeforeClear + 1,
-      "reactivation 後不得延續前次的只信快取回退，客體自清仍須被偵測。"
-    )
   }
 
   // MARK: - Test harness
