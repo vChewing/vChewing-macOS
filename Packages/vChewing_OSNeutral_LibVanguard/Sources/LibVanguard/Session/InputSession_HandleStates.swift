@@ -213,6 +213,10 @@ extension SessionProtocol {
     var verifyClientMarkedRangeAfterDelivery = false
 
     if string.string.isEmpty, cachedIsEmpty {
+      // 啟用／停用等 IMK 伺服器回呼內，客體正在等待本輸入法回覆；此時同步反問其
+      // marked range 會令兩邊互等，使客體（如 Logic Pro）卡到逾時（1～3 秒）。
+      // 故此期間恢復 5.2.2 之舊制：快取已空即省略；回呼之外仍照舊探測客體。
+      guard !isInServerLifecycleCallback else { return }
       // 舊制於「快取亦已為空」時直接 no-op；但仍須確認客體未殘留 marked text。
       if let proxy {
         if isSameClient, cached.clientReportsMarkedRange == false { return }
@@ -239,14 +243,17 @@ extension SessionProtocol {
         // 客體無法確認 markedRange 時，維持舊制「只信快取」之省略路徑。
         if cached.clientReportsMarkedRange == false { return }
         if let proxy {
-          switch probeClientMarkedRange(proxy, matching: string) {
-          case .matches:
-            recentMarkedText.clientReportsMarkedRange = true
-            return
-          case .unavailable:
-            return
-          case .mismatch:
-            verifyClientMarkedRangeAfterDelivery = true
+          // 伺服器回呼內不得同步反問客體，改走下方之非同步派送路徑。
+          if !isInServerLifecycleCallback {
+            switch probeClientMarkedRange(proxy, matching: string) {
+            case .matches:
+              recentMarkedText.clientReportsMarkedRange = true
+              return
+            case .unavailable:
+              return
+            case .mismatch:
+              verifyClientMarkedRangeAfterDelivery = true
+            }
           }
         } else {
           return
@@ -265,8 +272,10 @@ extension SessionProtocol {
       clientReportsMarkedRange: inheritedReliability
     )
     let scheduler = (self as? InputSession)?.markedTextAsyncScheduler
-    var async = allowAsync && (forceAsync || scheduler != nil || !OSUtils.isRunningUnitTests)
-    if !forceAsync {
+    // 伺服器回呼內一律非同步派送：回呼期間不得同步呼叫客體。
+    let forceAsyncDelivery = forceAsync || isInServerLifecycleCallback
+    var async = allowAsync && (forceAsyncDelivery || scheduler != nil || !OSUtils.isRunningUnitTests)
+    if !forceAsyncDelivery {
       async = async && (isServingIMEItself || !isActivated)
     }
     let deliver: () -> () = { [weak self] in

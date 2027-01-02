@@ -107,6 +107,11 @@ public final class InputSession: SessionProtocol, Sendable {
   /// 最近一個被 set 的 marked text。
   public var recentMarkedText = RecentMarkedTextState()
 
+  /// 是否正處於 IMK 伺服器回呼（`performServerActivation`／`performServerDeactivation`／
+  /// `commitComposition`／`inputControllerWillClose`）之同步段內。此期間客體正等待本輸入法
+  /// 回覆，不得同步反問客體（例：`clientMarkedRange`），否則兩邊互等，客體卡至逾時。
+  public var isInServerLifecycleCallback = false
+
   /// marked text 派送世代計數器。
   public var markedTextDeliveryGeneration: UInt64 = 0
 
@@ -358,6 +363,9 @@ public final class InputSession: SessionProtocol, Sendable {
   /// 輸入法要被換掉或關掉的時候，要做的事情。
   /// 不過好像因為 IMK 的 Bug 而並不會被執行。
   public func inputControllerWillClose() {
+    let wasInServerLifecycleCallback = isInServerLifecycleCallback
+    isInServerLifecycleCallback = true
+    defer { isInServerLifecycleCallback = wasInServerLifecycleCallback }
     // 防止尚未完成拼寫的注音內容被遞交出去。
     rerankCoordinator?.cancel()
     resetInputHandler()
@@ -385,6 +393,9 @@ public final class InputSession: SessionProtocol, Sendable {
   /// 這時需要在 commitComposition 這一關做一些收尾處理。
   /// - Parameter sender: 呼叫了該函式的客體（無須使用）。
   public func commitComposition() {
+    let wasInServerLifecycleCallback = isInServerLifecycleCallback
+    isInServerLifecycleCallback = true
+    defer { isInServerLifecycleCallback = wasInServerLifecycleCallback }
     rerankCoordinator?.cancel()
     discardPendingRerankContext()
     resetInputHandler()

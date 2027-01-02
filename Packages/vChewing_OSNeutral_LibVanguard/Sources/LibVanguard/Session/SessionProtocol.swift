@@ -95,6 +95,9 @@ public protocol SessionProtocol: AnyObject, CtlCandidateDelegate,
   func rerankScheduleAfterTriage()
   /// 最近一個被 set 的 marked text。
   var recentMarkedText: RecentMarkedTextState { get set }
+  /// 是否正處於 IMK 伺服器回呼（啟用／停用／自動遞交／關閉）之同步段內；
+  /// 此期間不得同步反問客體（見 `InputSession` 同名字段之說明）。
+  var isInServerLifecycleCallback: Bool { get set }
   /// marked text 派送世代計數器（單調遞增，不隨快取失效歸零）。
   var markedTextDeliveryGeneration: UInt64 { get set }
   /// 當前選字窗是否為縱向。（縱排輸入時，只會啟用縱排選字窗。）
@@ -257,6 +260,9 @@ extension SessionProtocol {
   }
 
   public func performServerDeactivation() {
+    let wasInServerLifecycleCallback = isInServerLifecycleCallback
+    isInServerLifecycleCallback = true
+    defer { isInServerLifecycleCallback = wasInServerLifecycleCallback }
     resetRerankScheduling()
     clearRerankContext()
     guard Self.current?.id != id else { return }
@@ -281,6 +287,9 @@ extension SessionProtocol {
   }
 
   public func performServerActivation() {
+    let wasInServerLifecycleCallback = isInServerLifecycleCallback
+    isInServerLifecycleCallback = true
+    defer { isInServerLifecycleCallback = wasInServerLifecycleCallback }
     refreshClientTraits()
     resetRerankScheduling()
     clearRerankContext()

@@ -51,6 +51,8 @@ final class MockClientProxy: NSObject, SessionClientProxy {
   var selectedRangeStorage = NSRange(location: NSNotFound, length: 0)
   /// 被查詢前文的次數，用來確認閘門關閉時不讀客體。
   private(set) var contextQueryCount = 0
+  /// 被同步查詢 marked range 的次數，用來確認伺服器回呼內不反問客體。
+  private(set) var markedRangeQueryCount = 0
 
   func toString() -> String { committedText }
 
@@ -65,6 +67,7 @@ final class MockClientProxy: NSObject, SessionClientProxy {
     markedRangeStorage = NSRange(location: NSNotFound, length: 0)
     selectedRangeStorage = NSRange(location: NSNotFound, length: 0)
     contextQueryCount = 0
+    markedRangeQueryCount = 0
   }
 
   func hasClient() -> Bool { true }
@@ -121,7 +124,8 @@ final class MockClientProxy: NSObject, SessionClientProxy {
   }
 
   func clientMarkedRange() -> NSRange {
-    markedRangeStorage
+    markedRangeQueryCount += 1
+    return markedRangeStorage
   }
 
   func clientSelectedRange() -> NSRange {

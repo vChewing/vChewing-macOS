@@ -399,8 +399,12 @@ extension LibVanguardTestsRoot.InputHandlerTests.Session {
     testSession.isActivated = true
     testSession.updateClientProxyObjectIdentifier(testSession.clientProxy)
     testSession.markedTextAsyncScheduler = { work in scheduled.append(work) }
-    testSession.recentMarkedText = RecentMarkedTextState()
-    // 令客體仍殘留 marked text：一般同步路徑會立即送出一筆空字串清理。
+    // 快取記得曾送出標記文字（唯音自身知情之殘留）：啟用時須清理，但不得同步為之。
+    // 快取已空之情形不在此列——該情形須反問客體方能得知，而回呼內不得反問（見 SS-MarkedText-013）。
+    testSession.recentMarkedText = RecentMarkedTextState(
+      text: NSAttributedString(string: "妳"),
+      clientIdentity: testSession.clientProxy.map { ObjectIdentifier($0 as AnyObject) }
+    )
     testClientProxy.markedRangeStorage = NSRange(location: 0, length: 1)
     let countBefore = testClientProxy.markedTexts.count
 
@@ -411,6 +415,119 @@ extension LibVanguardTestsRoot.InputHandlerTests.Session {
       "啟用回呼不得同步清理客體標記文字。"
     )
     #expect(!scheduled.isEmpty, "啟用期之清理須經非同步排程。")
+    scheduled.forEach { $0() }
+    #expect(testClientProxy.markedTexts.last == "", "排程執行後仍須完成清理。")
+  }
+
+  /// 啟用與停用等伺服器回呼內不得同步反問客體 marked range：客體此時正在等待
+  /// 本輸入法回覆，兩邊互等會令客體（如 Logic Pro）卡到逾時為止。
+  @Test("SS-MarkedText-013 Lifecycle callbacks never query the client synchronously")
+  func test_SS_MarkedText_013_LifecycleCallbacksNeverQueryClient() throws {
+    let originalHardened = testHandler.prefs.securityHardenedCompositionBuffer
+    let originalTracks = testClientProxy.tracksMarkedRange
+    let originalActivated = testSession.isActivated
+    let originalRecent = testSession.recentMarkedText
+    defer {
+      testHandler.prefs.securityHardenedCompositionBuffer = originalHardened
+      testClientProxy.tracksMarkedRange = originalTracks
+      testSession.isActivated = originalActivated
+      testSession.recentMarkedText = originalRecent
+      InputSession.current = testSession
+    }
+    testHandler.prefs.securityHardenedCompositionBuffer = false
+    testClientProxy.tracksMarkedRange = true
+    testSession.resetInputHandler(forceComposerCleanup: true)
+
+    // 完整路徑。
+    InputSession.current = nil
+    testSession.isActivated = false
+    testSession.recentMarkedText = RecentMarkedTextState()
+    var before = testClientProxy.markedRangeQueryCount
+    testSession.performServerActivation()
+    #expect(testClientProxy.markedRangeQueryCount == before, "完整啟用路徑不得反問客體。")
+
+    // 快速路徑。
+    testSession.updateClientProxyObjectIdentifier(testSession.clientProxy)
+    testSession.recentMarkedText = RecentMarkedTextState()
+    before = testClientProxy.markedRangeQueryCount
+    testSession.performServerActivation()
+    #expect(testClientProxy.markedRangeQueryCount == before, "快速啟用路徑不得反問客體。")
+
+    // 停用（現行 Session 已是別人）。
+    InputSession.current = nil
+    testSession.recentMarkedText = RecentMarkedTextState()
+    before = testClientProxy.markedRangeQueryCount
+    testSession.performServerDeactivation()
+    #expect(testClientProxy.markedRangeQueryCount == before, "停用不得反問客體。")
+    #expect(!testSession.isActivated)
+
+    // 回呼結束後，平時的探測須照舊運作。
+    InputSession.current = testSession
+    testSession.performServerActivation()
+    testClientProxy.markedRangeStorage = NSRange(location: 0, length: 1)
+    before = testClientProxy.markedRangeQueryCount
+    testSession.clearInlineDisplay()
+    #expect(testClientProxy.markedRangeQueryCount == before + 1, "回呼之外仍須探測客體。")
+    #expect(testClientProxy.markedTexts.last == "")
+  }
+
+  /// 伺服器回呼內之標記文字派送一律非同步：縱快取非空亦不得同步呼叫客體，
+  /// 且回呼結束後旗標不得殘留而影響平時路徑。
+  @Test("SS-MarkedText-014 Lifecycle callbacks dispatch marked-text changes asynchronously")
+  func test_SS_MarkedText_014_LifecycleCallbacksDispatchAsync() throws {
+    let originalHardened = testHandler.prefs.securityHardenedCompositionBuffer
+    let originalTracks = testClientProxy.tracksMarkedRange
+    let originalActivated = testSession.isActivated
+    let originalScheduler = testSession.markedTextAsyncScheduler
+    let originalRecent = testSession.recentMarkedText
+    var scheduled: [() -> ()] = []
+    defer {
+      testHandler.prefs.securityHardenedCompositionBuffer = originalHardened
+      testClientProxy.tracksMarkedRange = originalTracks
+      testSession.isActivated = originalActivated
+      testSession.markedTextAsyncScheduler = originalScheduler
+      testSession.recentMarkedText = originalRecent
+      InputSession.current = testSession
+    }
+    testHandler.prefs.securityHardenedCompositionBuffer = false
+    testClientProxy.tracksMarkedRange = true
+    testSession.resetInputHandler(forceComposerCleanup: true)
+    testSession.isActivated = true
+    testSession.updateClientProxyObjectIdentifier(testSession.clientProxy)
+    testSession.markedTextAsyncScheduler = { work in scheduled.append(work) }
+    let cached = RecentMarkedTextState(
+      text: NSAttributedString(string: "妳"),
+      clientIdentity: testSession.clientProxy.map { ObjectIdentifier($0 as AnyObject) },
+      clientReportsMarkedRange: true
+    )
+
+    // 停用（現行 Session 已是別人）：快取非空時之清理不得同步送出。
+    InputSession.current = nil
+    testSession.recentMarkedText = cached
+    testClientProxy.markedRangeStorage = NSRange(location: 0, length: 1)
+    var countBefore = testClientProxy.markedTexts.count
+    var queryBefore = testClientProxy.markedRangeQueryCount
+    testSession.performServerDeactivation()
+    #expect(testClientProxy.markedTexts.count == countBefore, "停用回呼不得同步送出清理。")
+    #expect(testClientProxy.markedRangeQueryCount == queryBefore, "停用回呼不得反問客體。")
+    #expect(!scheduled.isEmpty, "停用期之清理須經非同步排程。")
+    #expect(!testSession.isInServerLifecycleCallback, "回呼結束後旗標不得殘留。")
+    scheduled.forEach { $0() }
+    scheduled.removeAll()
+    #expect(testClientProxy.markedTexts.last == "", "排程執行後仍須完成清理。")
+
+    // 自動遞交：同樣不得同步送出或反問客體。
+    InputSession.current = testSession
+    testSession.isActivated = true
+    testSession.recentMarkedText = cached
+    testClientProxy.markedRangeStorage = NSRange(location: 0, length: 1)
+    countBefore = testClientProxy.markedTexts.count
+    queryBefore = testClientProxy.markedRangeQueryCount
+    testSession.commitComposition()
+    #expect(testClientProxy.markedTexts.count == countBefore, "自動遞交回呼不得同步送出清理。")
+    #expect(testClientProxy.markedRangeQueryCount == queryBefore, "自動遞交回呼不得反問客體。")
+    #expect(!scheduled.isEmpty, "自動遞交期之清理須經非同步排程。")
+    #expect(!testSession.isInServerLifecycleCallback, "回呼結束後旗標不得殘留。")
     scheduled.forEach { $0() }
     #expect(testClientProxy.markedTexts.last == "", "排程執行後仍須完成清理。")
   }
